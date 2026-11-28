@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.173" date="2026-11-28">
+      <description>
+        <p>Merge branch 'main' of https://github.com/dguedry/vstenv</p>
+      </description>
+    </release>
     <release version="0.1.172" date="2026-11-28">
       <description>
         <p>Merge branch 'main' of https://github.com/dguedry/vstenv</p>
