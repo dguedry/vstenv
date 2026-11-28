@@ -1,0 +1,37 @@
+--- a/dlls/sechost/service.c	2026-11-28 10:24:15.900708862 -0600
++++ b/dlls/sechost/service.c	2026-11-28 10:24:15.901947204 -0600
+@@ -799,6 +799,7 @@
+             break;
+         case SERVICE_CONFIG_PRESHUTDOWN_INFO:
+         case SERVICE_CONFIG_DELAYED_AUTO_START_INFO:
++        case SERVICE_CONFIG_FAILURE_ACTIONS: /* no strings: see QueryServiceConfig2W */
+             if (buffer && bufferW && *ret_size <= size)
+                 memcpy(buffer, bufferW, *ret_size);
+             break;
+@@ -844,6 +845,26 @@
+         bufptr = buffer;
+         break;
+ 
++    case SERVICE_CONFIG_FAILURE_ACTIONS:
++        /* The service manager accepts failure actions and does not keep them
++         * (svcctl_ChangeServiceConfig2W), so a service has none: an empty
++         * SERVICE_FAILURE_ACTIONS, sized the way Windows reports it. Installers
++         * read the current actions before they set their own (WiX's
++         * util:ServiceConfig) and stop when the query fails. */
++        if (!ret_size)
++        {
++            SetLastError(ERROR_INVALID_ADDRESS);
++            return FALSE;
++        }
++        *ret_size = sizeof(SERVICE_FAILURE_ACTIONSW);
++        if (size < sizeof(SERVICE_FAILURE_ACTIONSW))
++        {
++            SetLastError(ERROR_INSUFFICIENT_BUFFER);
++            return FALSE;
++        }
++        memset(buffer, 0, sizeof(SERVICE_FAILURE_ACTIONSW));
++        return TRUE;
++
+     default:
+         FIXME("Level %ld not implemented\n", level);
+         SetLastError(ERROR_INVALID_LEVEL);

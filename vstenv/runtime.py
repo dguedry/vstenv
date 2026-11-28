@@ -218,7 +218,41 @@ def heal_vc_runtime(p: Prefix, reporter=None) -> bool:
     if not vc_outdated(p): return False
     vc_runtime(p, reporter); return True
 
+# Windows tells a program it runs on Windows 8 unless the program's manifest
+# says it knows Windows 10. Microsoft's rundll32.exe has that manifest; Wine's
+# has none, and Wine reads one from a file beside a program that has none
+# built in. WiX runs an installer's .NET steps inside rundll32, and one that
+# asks .NET for the Windows version got 6.2 ("requires Windows 10 or later":
+# iLok License Support 6, issue #38).
+RUNDLL32_MANIFEST = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+<assemblyIdentity type="win32" name="Wine.Rundll32" version="0.0.0.0"/>
+<compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1">
+    <application>
+        <supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}"/>
+        <supportedOS Id="{1f676c76-80e1-4239-95bb-83d0f6d0da78}"/>
+        <supportedOS Id="{4a2f28e3-53b9-4441-ba9c-d69d4a4a6e38}"/>
+        <supportedOS Id="{35138b9a-5d96-4fbd-8e2d-a2440225f93a}"/>
+    </application>
+</compatibility>
+</assembly>
+"""
+
+def rundll32_manifest(p: Prefix) -> int:
+    """Write the manifest beside both rundll32.exe; the number written now."""
+    n = 0
+    for d in ("system32", "syswow64"):
+        folder = p.drive_c / "windows" / d
+        f = folder / "rundll32.exe.manifest"
+        if not folder.is_dir(): continue
+        try:
+            if f.read_text() == RUNDLL32_MANIFEST: continue
+        except OSError: pass
+        f.write_text(RUNDLL32_MANIFEST); n += 1
+    return n
+
 def install(p: Prefix, reporter=None):
+    rundll32_manifest(p)
     fonts(p, reporter)
     try: fontalias.install(p, reporter)          # needs the network once; dialogs stay blank without it
     except Exception as e:

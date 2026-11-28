@@ -28,7 +28,7 @@ PATCHES=("$HERE"/patches/wine/*-"$VERSION".patch)
 [ -f "${PATCHES[0]}" ] || { echo "no patches for Wine $VERSION under $HERE/patches/wine" >&2; exit 1; }
 # PE modules to rebuild, by file name. Wine keeps a DLL in dlls/<name> and a
 # driver in dlls/<name>.sys, so the source folder is the name minus a .dll suffix.
-MODULES=(d2d1.dll dwrite.dll sensapi.dll dcomp.dll advapi32.dll dxgi.dll ole32.dll wined3d.dll win32u.dll ntdll.dll user32.dll hidparse.sys iphlpapi.dll)
+MODULES=(d2d1.dll dwrite.dll sensapi.dll dcomp.dll advapi32.dll dxgi.dll ole32.dll wined3d.dll win32u.dll ntdll.dll user32.dll hidparse.sys iphlpapi.dll sechost.dll)
 # Unix-side libraries to rebuild (lib/wine/x86_64-unix). winex11.so is the X11
 # driver: a cursor set from another process (WebView2's browser) must show as
 # an arrow rather than nothing. It is built in a second, X-enabled configure
@@ -145,6 +145,22 @@ for f in sys.argv[1:]:
     tag = b"Wine builtin DLL"; b[0x40:0x60] = tag + b"\0" * (0x20 - len(tag))
     open(f, "wb").write(bytes(b))
 EOF
+# 32-bit PE modules (lib/wine/i386-windows). A 32-bit installer step loads the
+# 32-bit DLL: WiX's service configuration runs in a 32-bit helper (iLok License
+# Support 6), so sechost has to be patched there too. The tree is configured a
+# third time, now with the 32-bit PE compiler, and only these are built.
+I386_MODULES=(sechost.dll)
+echo "== configure again, with the 32-bit PE compiler, for the 32-bit modules"
+./configure --enable-archs=i386,x86_64 --disable-tests --without-x --without-freetype --without-fontconfig --without-alsa --without-pulse \
+    --without-vulkan --without-gstreamer --without-opengl --without-wayland --without-dbus --without-usb --without-udev \
+    --without-gnutls --without-krb5 --without-sane --without-gphoto --without-cups --without-netapi \
+    --without-opencl --without-pcap --without-pcsclite --without-capi --without-v4l2 --without-oss --without-ffmpeg \
+    --without-inotify --without-sdl >/dev/null
+for M in "${I386_MODULES[@]}"; do
+    echo "== build $M (32-bit)"
+    make -j"$(nproc)" "dlls/${M%.dll}/i386-windows/$M" >/dev/null
+    i686-w64-mingw32-strip --strip-unneeded -o "$PKG/i386-windows/$M" "$SRC/dlls/${M%.dll}/i386-windows/$M" 2>/dev/null || cp "$SRC/dlls/${M%.dll}/i386-windows/$M" "$PKG/i386-windows/$M"
+done
 # nirescan.exe (tools/nirescan, from ni-wine): a service vendors/ni/rescan.py copies into
 # the prefix. It restarts NI's hardware services when an NI controller arrives, as Wine
 # never tells a service about new devices. Not a Wine module: no builtin tag.

@@ -704,3 +704,47 @@ the driver reads from `HKCU\Software\Wine\WineASIO` when a program opens it.
 Checked with the ASIO client: after `inputs 4`, `fixed-buffer 0`, `buffer 256`
 the driver reports 4 inputs and a 16 to 8192 range with 256 preferred, and
 `ControlPanel()` runs the launcher.
+
+## sechost-query-failure-actions (iLok License Support 6, issue #38)
+
+`sechost-query-failure-actions-11.17.patch` makes
+`QueryServiceConfig2(SERVICE_CONFIG_FAILURE_ACTIONS)` answer. Wine's service
+manager accepts failure actions and drops them, and its client side refused to
+read them (`ERROR_INVALID_LEVEL`). WiX's `util:ServiceConfig` reads a service's
+current actions before it sets its own, so every setup that uses it on an
+existing service stopped:
+
+    ExecServiceConfig:  Error 0x8007007c: Failed to get current service config info.
+
+The query now reports an empty `SERVICE_FAILURE_ACTIONS`, with the usual
+`ERROR_INSUFFICIENT_BUFFER` first when the buffer is too small.
+
+That step runs in a 32-bit helper (`Wix4UtilCA_X86`), so the DLL is built for
+both bitnesses: `scripts/build-wine-fixes.sh` configures the tree a third time
+with `--enable-archs=i386,x86_64` and builds `I386_MODULES` into
+`i386-windows/`.
+
+PACE's installer (`LicenseSupport.exe`, 6.0.2.6879, a WiX v5 Burn bundle) needs
+two more things, both outside Wine's source:
+
+- **A .NET runtime.** Its custom actions are managed code (WiX DTF, `SfxCA`);
+  with `mscoree` disabled, as it is in a prefix without Wine Mono, they fail
+  with "Failed to get requested CLR info" and the property the launch condition
+  reads is never set. `programs.install` installs Wine Mono before it runs a
+  Burn bundle.
+- **rundll32 knowing Windows 10.** `SetCompatibleOSVersion` asks .NET for
+  `Environment.OSVersion.Major >= 10`. SfxCA runs managed actions in
+  `rundll32.exe`; Wine's has no manifest, so `GetVersionEx` gives it 6.2 as
+  Windows does for a program that does not declare Windows 10. Wine reads
+  `<exe>.manifest` beside a program that has none built in, so setup writes
+  `rundll32.exe.manifest` with the supportedOS ids into `system32` and
+  `syswow64` (`runtime.rundll32_manifest`).
+
+Measured in a scratch prefix on 11.17: `msiexec /i LicenseSupport.msi /qn`
+failed at LaunchConditions; with Mono it logged `OSVersion=6 >= 10 == False`;
+with the manifest `OSVersion=10 >= 10 == True` and it failed at
+`Wix4ExecServiceConfig_X86`; with the 32-bit sechost it installed, and so did
+the unmodified bundle (`LicenseSupport.exe /quiet`: "Apply complete, result:
+0x0"). The bundle's Bonjour and VC++ 14.24 packages are not vital; the VC++
+ones exited 0x583 there. Not tested: the bundle's own window, iLok License
+Manager 6 signing in, a USB iLok.
