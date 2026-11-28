@@ -8,7 +8,7 @@
  #ifdef HAVE_SCHED_H
  /* FreeBSD needs this for cpu_set_t instead of its cpuset_t */
  #define _WITH_CPU_SET_T
-@@ -183,11 +184,247 @@
+@@ -183,11 +184,266 @@
  
  #if defined(__linux__) && defined(RLIMIT_NICE)
  static int nice_limit;
@@ -160,9 +160,28 @@
 +    thread->rt_priority = 0;
 +}
 +
-+/* The highest SCHED_FIFO priority the kernel lets the threads of a client have: it checks the
-+ * RLIMIT_RTPRIO of the thread being changed, not the server's. A soft limit below the hard one
-+ * is raised, as the server does for its own. */
++/* Realtime threads are for programs that ask: only a process started with WINE_RT_THREADS=1 in
++ * its environment gets any. A child inherits the variable, and so the answer. Everything else
++ * (installers, vendor hubs, plugin hosts whose audio thread the bridge already made realtime)
++ * keeps the nice mapping. */
++static int process_wants_rt( pid_t pid )
++{
++    char path[64], *var = NULL;
++    size_t size = 0;
++    int ret = 0;
++    FILE *f;
++
++    snprintf( path, sizeof(path), "/proc/%d/environ", pid );
++    if (!(f = fopen( path, "r" ))) return 0;
++    while (!ret && getdelim( &var, &size, 0, f ) != -1) ret = !strcmp( var, "WINE_RT_THREADS=1" );
++    free( var );
++    fclose( f );
++    return ret;
++}
++
++/* The highest SCHED_FIFO priority the kernel lets the threads of a client have, 0 for a client
++ * that did not ask for realtime threads: it checks the RLIMIT_RTPRIO of the thread being changed,
++ * not the server's. A soft limit below the hard one is raised, as the server does for its own. */
 +static int process_rt_limit( struct process *process, pid_t pid )
 +{
 +    struct rlimit rlimit, raised;
@@ -170,7 +189,7 @@
 +    if (process->rt_limit == -1)
 +    {
 +        process->rt_limit = 0;
-+        if (!prlimit( pid, RLIMIT_RTPRIO, NULL, &rlimit ))
++        if (process_wants_rt( pid ) && !prlimit( pid, RLIMIT_RTPRIO, NULL, &rlimit ))
 +        {
 +            raised = rlimit;
 +            raised.rlim_cur = raised.rlim_max;
@@ -256,7 +275,7 @@
      /* if wineserver has cap_sys_nice we are unlimited, but leave -20 to the user */
      if (!setpriority( PRIO_PROCESS, getpid(), -20 )) nice_limit = -19;
      setpriority( PRIO_PROCESS, getpid(), 0 );
-@@ -207,6 +444,16 @@
+@@ -207,6 +463,16 @@
  {
      int min = -nice_limit, max = nice_limit, range = max - min, niceness;
      int effective_priority = get_effective_thread_priority( thread );
@@ -265,7 +284,7 @@
 +    if (thread->unix_tid == -1 || thread->state == TERMINATED) return;
 +    /* priority 15 and up: time-critical, or highest in the high class (Cubase's Audio Prefetch threads)
 +     * run SCHED_FIFO 70-80, below PipeWire's and JACK's own audio threads and the guard */
-+    if (thread->priority >= LOW_REALTIME_PRIORITY - 1)
++    if (rt_guard_prio && thread->priority >= LOW_REALTIME_PRIORITY - 1)
 +        prio = max( 0, min( min( rt_guard_prio - 1, process_rt_limit( thread->process, thread->unix_pid )),
 +                            70 + (effective_priority - 15) * 10 / 16 ));
 +    if (!set_thread_rt_priority( thread, prio )) return;
@@ -273,7 +292,7 @@
  
      if (nice_limit >= 0) return;
  
-@@ -369,6 +616,7 @@
+@@ -369,6 +635,7 @@
      thread->priority        = 0;
      thread->base_priority   = 0;
      thread->disable_boost   = 0;
@@ -281,7 +300,7 @@
      thread->suspend         = 0;
      thread->dbg_hidden      = 0;
      thread->bypass_proc_suspend = 0;
-@@ -1591,6 +1839,9 @@
+@@ -1591,6 +1858,9 @@
  {
      if (thread->state == TERMINATED) return;  /* already killed */
      thread->state = TERMINATED;
@@ -317,7 +336,7 @@
      unsigned short       machine;         /* client machine type */
      unsigned int         page_size;       /* client page size */
      int                  unix_pid;        /* Unix pid for final SIGKILL */
-+    int                  rt_limit;        /* its RLIMIT_RTPRIO (0 to 99), -1 until read */
++    int                  rt_limit;        /* SCHED_FIFO priority its threads may have (0: none, or it did not ask), -1 until read */
      int                  exit_code;       /* process exit code */
      int                  running_threads; /* number of threads running in this process */
      int                  user_threads;    /* number of user threads running in this process */

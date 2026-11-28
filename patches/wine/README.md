@@ -767,6 +767,19 @@ soft limit below the hard one is raised first. `SCHED_RESET_ON_FORK` stops child
 processes inheriting the policy, and a thread returns to `SCHED_OTHER` when its
 priority drops.
 
+**Only programs that ask.** The policy applies to a process started with
+`WINE_RT_THREADS=1` in its environment (the server reads `/proc/<pid>/environ`
+once per process; a child inherits the variable). vstenv sets it for a program
+whose `audio_helpers` setting is on: Cubase by default, any other program through
+Troubleshoot or `vstenv recipe set program NAME audio_helpers=on`
+(`recipes.audio_helpers`, `programs.run`). Why not everywhere: with no gate, SINE
+Player standalone (`REALTIME_PRIORITY_CLASS`) had all 24 of its threads at `FF`
+75 to 80, the window thread, `wined3d_cs` and wininet's among them; 70 to 80 is
+above the kernel's interrupt threads (50) and above yabridge's audio threads (5);
+and a plugin bridged into a Linux DAW gains nothing, since the threads Kontakt 8
+creates in a yabridge host inherit its `FF` 5 already. With the gate, SINE on the
+patched server has no realtime thread.
+
 **Threads left alone.** A thread that is already realtime and that the server did
 not make so stays as it is. WineASIO's callback is one: it runs in
 pipewire-jack's data loop. So does a thread that someone else changed after the
@@ -806,7 +819,8 @@ string.
 ### Tests
 
 `tests/test_wine_rt.py` runs on a real Wine (`VSTENV_RT_WINE=<build root>
-VSTENV_RT_SERVER=<wineserver>`). With a test program calling `SetThreadPriority`:
+VSTENV_RT_SERVER=<wineserver>`), under a limit of 98 or the user's own hard
+`RLIMIT_RTPRIO` when that is lower. With a test program calling `SetThreadPriority`:
 
 - stock: time-critical runs `TS` nice -11; patched: `FF` 70, then `TS` nice 0
   again; in the realtime class `FF` 75 to 80
@@ -814,6 +828,7 @@ VSTENV_RT_SERVER=<wineserver>`). With a test program calling `SetThreadPriority`
 - a time-critical spinner alternates 0.25 s at `FF` 70 with 1 s at `TS`; a thread
   that works 1 ms in 3 stays `FF` 70, also with two spinners and the server
   pinned to the same two CPUs
+- a program without `WINE_RT_THREADS=1` keeps `TS` nice -11
 - `RLIMIT_RTPRIO` 50 with a server of 98 gives `FF` 50; soft 0 with hard 98 gives
   `FF` 70; `prlimit --rtprio=0` leaves `TS` nice -11
 

@@ -115,6 +115,9 @@ _DND_TEXT = {"auto": "Off. Dragging files onto plugins, and dragging sounds or M
 _GL_TEXT = {"auto": "Hardware rendering with the full-frame presentation flags, unless the prefix-wide switch in the menu is on.",
             "on": "The embedded browser draws in software. Try it when its window stays blank or black.",
             "off": "Hardware rendering, whatever the prefix-wide switch says."}
+_AUDIO_TEXT = {"auto": "On for Cubase, off for everything else.",
+               "on": "For a DAW that runs in vstenv and crackles or drops out at small ASIO buffer sizes. Its main audio thread already has priority; this gives the same to the helper threads the DAW splits its work across. Works only where your user is allowed realtime priority, as low-latency audio setups are.",
+               "off": "The helper threads run like the program's other threads."}
 _WHO = {"you": "your choice", "recipe": "a shared recipe", "auto": "what the app detected"}
 
 def remedies_label(settings):
@@ -140,6 +143,7 @@ class TroubleshootDialog(Adw.Dialog):
             self.rows["force_dnd"] = self._combo(g, "Drop files onto the plugin in REAPER", _TRI_LABELS, _DND_TEXT, eff["force_dnd"])
         if kind == "programs":
             self.rows["wm_away"] = self._combo(g, unmanaged.LABEL, _TRI_LABELS, _WM_TEXT, eff["wm_away"])
+            self.rows["audio_helpers"] = self._combo(g, "Give its audio helper threads priority", _TRI_LABELS, _AUDIO_TEXT, eff["audio_helpers"])
             if is_browser:
                 self.rows["browser_software_gl"] = self._combo(g, "Software rendering for its browser window", _TRI_LABELS, _GL_TEXT,
                                                                eff["browser_software_gl"])

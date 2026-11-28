@@ -46,7 +46,7 @@ TRISTATE = ("auto", "on", "off")
 # "installs" are remedies for running an installer file (remedies.py), keyed
 # by the file's name; a key may hold * for the version part of a name.
 KNOBS = {"programs": {"rendering": RENDERING, "wm_away": TRISTATE, "browser_software_gl": TRISTATE,
-                      "desktop_menu_colors": TRISTATE},
+                      "desktop_menu_colors": TRISTATE, "audio_helpers": TRISTATE},
          "plugins": {"rendering": RENDERING, "hide_wine": TRISTATE, "force_dnd": TRISTATE},
          "installs": dict(remedies.KNOBS)}
 KINDS = tuple(KNOBS)
@@ -63,6 +63,7 @@ KNOB_TEXT = {
     "wm_away": "Keep the window manager away (menus that flash and close as soon as they open)",
     "browser_software_gl": "Software rendering for its embedded browser window (a window that stays blank or black)",
     "desktop_menu_colors": "Copy the desktop theme's (Plasma or GNOME) window colours into Wine's menu colours (the native menu bar stays white on a dark theme); off unless set on",
+    "audio_helpers": "Give the program's audio helper threads priority (crackles or dropouts at small ASIO buffer sizes in a DAW running in vstenv, such as Cubase); on for Cubase unless set off",
     "hide_wine": "Hide Wine from the plugin (JUCE 8.0.13 and later: an empty panel, missing artwork; never for iLok plugins)",
     "force_dnd": "Let files be dropped onto the plugin in REAPER (REAPER's FX window catches the drop otherwise)",
 }
@@ -199,6 +200,25 @@ def effective(p: Prefix, kind: str, name: str) -> dict[str, tuple[str, str]]:
         elif knob in theirs: out[knob] = (theirs[knob], "recipe")
         else: out[knob] = ("auto", "auto")
     return out
+
+
+# --- audio helper threads --------------------------------------------------------------------
+# A DAW that runs in Wine splits each buffer across worker threads it marks time-critical, and
+# its audio callback waits for them. The patched wineserver runs such threads SCHED_FIFO, but
+# only in a process started with this variable (patches/wine/README.md, server-realtime-priority):
+# plugins bridged into a Linux DAW already have realtime workers through yabridge, and nothing
+# else gains from it.
+AUDIO_HELPERS_ENV = {"WINE_RT_THREADS": "1"}
+_AUDIO_HELPERS_AUTO = ("cubase",)      # exe name minus its version digits: Cubase14.exe (measured: Cubase 14, 15, 16)
+
+
+def audio_helpers(p: Prefix, exe_name: str) -> bool:
+    """Whether this program is started with realtime audio helper threads: the
+    user's or a recipe's choice, else on for the DAWs it was measured to help."""
+    value = effective(p, "programs", exe_name)["audio_helpers"][0]
+    if value != "auto": return value == "on"
+    stem = exe_name.lower().removesuffix(".exe").rstrip("0123456789")
+    return stem in _AUDIO_HELPERS_AUTO
 
 
 # --- applying ---------------------------------------------------------------------------------

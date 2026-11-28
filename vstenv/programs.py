@@ -357,6 +357,11 @@ def run(p: Prefix, prog: Program, reporter=None):
     if v is not None:
         venv = {k: val for k, val in (v.launch_env(p, prog) or {}).items() if k not in os.environ}
         if venv: env = venv; r.log("launch environment: " + ", ".join(f"{k}={val}" for k, val in venv.items()))
+    try:
+        from . import recipes
+        if recipes.audio_helpers(p, prog.exe.rsplit("\\", 1)[-1]):
+            env = {**(env or {}), **recipes.AUDIO_HELPERS_ENV}; r.log("audio helper threads: realtime where the system allows it")
+    except Exception: pass                      # a setting that cannot be read never blocks a launch
     proc = p.spawn(argv, cwd=str(cwd) if cwd and cwd.is_dir() else None, env=env)
     if v is not None and type(v).watch_program is not vendors.Vendor.watch_program:
         # this vendor observes the live program (Vendor.watch_program). Daemon

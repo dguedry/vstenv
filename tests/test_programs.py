@@ -334,6 +334,23 @@ class WatchProgramThreadTest(unittest.TestCase):
                 proc = programs.run(p, prog)
             self.assertFalse(hasattr(proc, "vstenv_watch"), "no thread for the default no-op")
 
+    def test_only_a_program_with_audio_helpers_gets_the_realtime_variable(self):
+        """The patched wineserver makes threads realtime only in a process started with WINE_RT_THREADS=1."""
+        from unittest import mock
+        from vstenv import recipes
+        from vstenv.wine import Prefix, WineBuild
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(recipes, "FETCHED", Path(tmp) / "none.json"):
+            p = Prefix(Path(tmp) / "prefix", WineBuild(Path(tmp) / "wine")); p.drive_c.mkdir(parents=True)
+            class Proc: pass
+            def env_for(exe):
+                with mock.patch("vstenv.vendors.for_program", return_value=None), mock.patch.object(p, "spawn", return_value=Proc()) as spawn:
+                    programs.run(p, programs.Program(name="X", exe=exe))
+                return spawn.call_args.kwargs["env"] or {}
+            self.assertEqual(env_for(r"C:\Program Files\Steinberg\Cubase 14\Cubase14.exe").get("WINE_RT_THREADS"), "1")
+            self.assertNotIn("WINE_RT_THREADS", env_for(r"C:\x\SINE Player.exe"))
+            recipes.set_choice(p, "programs", "SINE Player.exe", audio_helpers="on")
+            self.assertEqual(env_for(r"C:\x\SINE Player.exe").get("WINE_RT_THREADS"), "1")
+
 
 class CmdArgvTest(unittest.TestCase):
     """A cmd /c line goes through a batch file: Wine's argv quoting mangles its inner quotes."""

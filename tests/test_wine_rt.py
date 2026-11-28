@@ -22,8 +22,15 @@ def _hard_nice() -> int:
     import resource
     return resource.getrlimit(resource.RLIMIT_NICE)[1]
 
-@unittest.skipUnless(WINE and SERVER and shutil.which("x86_64-w64-mingw32-gcc") and shutil.which("prlimit") and shutil.which("taskset"),
-                     "set VSTENV_RT_WINE and VSTENV_RT_SERVER (and install mingw-w64, prlimit, taskset) to run")
+def _rt() -> str:
+    """The realtime limit the checks run under: 98, or this user's hard limit when that is lower (prlimit cannot raise it)."""
+    import resource
+    hard = resource.getrlimit(resource.RLIMIT_RTPRIO)[1]
+    return str(98 if hard == resource.RLIM_INFINITY else min(hard, 98))
+RT = _rt()
+
+@unittest.skipUnless(WINE and SERVER and shutil.which("x86_64-w64-mingw32-gcc") and shutil.which("prlimit") and shutil.which("taskset") and int(RT) >= 83,
+                     "set VSTENV_RT_WINE and VSTENV_RT_SERVER (and install mingw-w64, prlimit, taskset; RLIMIT_RTPRIO 83 or more) to run")
 class WineRealtimeTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -76,13 +83,14 @@ class WineRealtimeTest(unittest.TestCase):
     def tearDown(self):
         self._stop()
 
-    def _start(self, mode, *args, server_rtprio="98", client_rtprio="98", cpus=None, wait=True):
-        """Start a fresh server and rtcheck.exe; returns the client Popen. Both are killed after 20 s."""
+    def _start(self, mode, *args, server_rtprio=RT, client_rtprio=RT, cpus=None, wait=True, asks=True):
+        """Start a fresh server and rtcheck.exe; returns the client Popen. Both are killed after 20 s.
+        The program asks for realtime threads (WINE_RT_THREADS=1) unless asks is False."""
         pin = ["taskset", "-c", ",".join(map(str, cpus))] if cpus else []
         self._stop()
         self._server("-p5", prefix=["prlimit", f"--rtprio={server_rtprio}", *pin])
         p = subprocess.Popen(["prlimit", f"--rtprio={client_rtprio}", *pin, f"{WINE}/bin/wine", str(self.exe), mode, *args],
-                             env=self.env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+                             env={**self.env, **({"WINE_RT_THREADS": "1"} if asks else {})}, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
         self.watch = threading.Timer(20, self._kill_all); self.watch.start()
         self.addCleanup(self.watch.cancel)
         self.addCleanup(lambda: p.poll() is None and p.kill())
@@ -121,6 +129,15 @@ class WineRealtimeTest(unittest.TestCase):
         self.assertEqual(self._sched(t["tc"])[:2], (OTHER, 0))
         self.assertEqual(p.wait(10), 0)
 
+    def test_a_program_that_did_not_ask_gets_the_nice_value(self):
+        """No WINE_RT_THREADS=1 in its environment: the server makes none of its threads realtime."""
+        p = self._start("basic", asks=False); t = self._threads(["tc", "normal"])
+        time.sleep(1.0)
+        policy, _, nice = self._sched(t["tc"])
+        self.assertEqual(policy, OTHER)
+        if _hard_nice() > 20: self.assertLess(nice, 0)
+        self.assertEqual(p.wait(10), 0)
+
     def test_without_rtprio_time_critical_gets_the_nice_value(self):
         p = self._start("basic", server_rtprio="0", client_rtprio="0"); t = self._threads(["tc", "normal"])
         time.sleep(1.0)
@@ -130,14 +147,14 @@ class WineRealtimeTest(unittest.TestCase):
         self.assertEqual(p.wait(10), 0)
 
     def test_the_client_limit_caps_the_priority(self):
-        """RLIMIT_RTPRIO is checked on the thread being changed: the client's 50, not the server's 98."""
+        """RLIMIT_RTPRIO is checked on the thread being changed: the client's 50, not the server's."""
         p = self._start("basic", client_rtprio="50"); t = self._threads(["tc", "normal"])
         time.sleep(1.0)
         self.assertEqual(self._sched(t["tc"])[:2], (FIFO, 50))
         self.assertEqual(p.wait(10), 0)
 
     def test_a_soft_limit_below_the_hard_one_is_raised(self):
-        p = self._start("basic", client_rtprio="0:98"); t = self._threads(["tc", "normal"])
+        p = self._start("basic", client_rtprio=f"0:{RT}"); t = self._threads(["tc", "normal"])
         time.sleep(1.0)
         self.assertEqual(self._sched(t["tc"])[:2], (FIFO, 70))
         self.assertEqual(p.wait(10), 0)
