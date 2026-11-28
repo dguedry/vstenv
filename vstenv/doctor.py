@@ -136,6 +136,10 @@ def run(p: wine.Prefix | None = None, on_check=None) -> list[Check]:
     if rs["prepared"]:
         c.append(Check("real ucrtbase.dll", rs["ucrtbase"], fix="vstenv setup"))
         c.append(Check("VC++ 2022 runtime", rs["vc_runtime"], fix="vstenv setup"))
+        stale = runtime.vc_outdated(p)
+        c.append(Check("VC++ runtime is current", not stale,
+                       f"an installer replaced it with an older one ({', '.join(stale)}); programs built with newer tools crash at start (Native Access's NTKDaemon)" if stale else "",
+                       fix="vstenv setup" if stale else ""))
         c.append(Check("Segoe UI font family for DirectWrite", rs["segoe"], "" if rs["segoe"] else "programs drawing dialog text with DirectWrite (Steinberg's) show blank dialogs", fix="vstenv setup"))
     foreign = p.foreign_dlls()
     c.append(Check("prefix files from this wine", not foreign,
