@@ -83,7 +83,10 @@ done
 # out; reconfigure the same (already patched) tree with them and build only
 # that library. Its import stubs for ntdll.so/win32u.so are made on the way.
 echo "== configure again, with X/OpenGL/Vulkan, for the unix libraries"
-./configure --enable-win64 --disable-tests --without-alsa --without-pulse \
+# ntsync: the server waits on kernel objects through /dev/ntsync. Wine's configure drops it
+# silently when the build machine's linux-libc-dev has no linux/ntsync.h (Ubuntu 24.04's 6.8
+# has none), and every wait then costs a round trip through the server. The header is vendored.
+CPPFLAGS="-I$HERE/patches/wine/include" ./configure --enable-win64 --disable-tests --without-alsa --without-pulse \
     --without-gstreamer --without-wayland --without-dbus --without-usb --without-udev \
     --without-gnutls --without-krb5 --without-sane --without-gphoto --without-cups --without-netapi \
     --without-opencl --without-pcap --without-pcsclite --without-capi --without-v4l2 --without-oss --without-ffmpeg \
@@ -92,7 +95,7 @@ echo "== configure again, with X/OpenGL/Vulkan, for the unix libraries"
 # silently drop one (XInput2 is the mouse, Xcursor the pointer themes).
 for FEATURE in SONAME_LIBXCURSOR SONAME_LIBXI SONAME_LIBXRANDR SONAME_LIBXRENDER SONAME_LIBXFIXES SONAME_LIBXINERAMA \
                SONAME_LIBXCOMPOSITE SONAME_LIBXXF86VM SONAME_LIBVULKAN SONAME_LIBGL HAVE_X11_EXTENSIONS_XINPUT2_H \
-               SONAME_LIBFREETYPE SONAME_LIBFONTCONFIG; do
+               SONAME_LIBFREETYPE SONAME_LIBFONTCONFIG HAVE_LINUX_NTSYNC_H; do
     grep -q "^#define $FEATURE" include/config.h || { echo "winex11: $FEATURE not detected; install its -dev package" >&2; exit 1; }
 done
 mkdir -p "$PKG/x86_64-unix"
@@ -108,6 +111,7 @@ echo "== build wineserver"
 make -j"$(nproc)" server/wineserver >/dev/null
 mkdir -p "$PKG/bin"
 strip --strip-unneeded -o "$PKG/bin/wineserver" server/wineserver
+grep -qa /dev/ntsync "$PKG/bin/wineserver" || { echo "wineserver was built without ntsync" >&2; exit 1; }
 # The pinned build's ntdll talks to the server by request number, so the rebuilt server must list
 # the same requests in the same order as the pinned build's own (a vanilla tree, or a staging
 # set that differs, would fail every program with "version mismatch"). The names are in the
