@@ -46,7 +46,7 @@ TRISTATE = ("auto", "on", "off")
 # "installs" are remedies for running an installer file (remedies.py), keyed
 # by the file's name; a key may hold * for the version part of a name.
 KNOBS = {"programs": {"rendering": RENDERING, "wm_away": TRISTATE, "browser_software_gl": TRISTATE,
-                      "desktop_menu_colors": TRISTATE, "hide_wine": TRISTATE, "winver": remedies.WINVERS},
+                      "desktop_menu_colors": TRISTATE, "hide_wine": TRISTATE, "winver": remedies.WINVERS, "dpi_aware": TRISTATE},
          "plugins": {"rendering": RENDERING, "hide_wine": TRISTATE, "force_dnd": TRISTATE, "dpi_aware": TRISTATE},
          "installs": dict(remedies.KNOBS)}
 KINDS = tuple(KNOBS)
@@ -65,13 +65,13 @@ KNOB_TEXT = {
     "desktop_menu_colors": "Copy the desktop theme's (Plasma or GNOME) window colours into Wine's menu colours (the native menu bar stays white on a dark theme); off unless set on",
     "hide_wine": "Hide Wine from the plugin or program (JUCE 8.0.13 and later: an empty panel, missing artwork; never for iLok-protected ones)",
     "winver": "The Windows version the program is told it runs on (it says this Windows is not supported, or a feature is missing)",
-    "dpi_aware": "Tell the plugin its host handles high-resolution screens (the plugin's window never opens, or opens empty)",
-    "force_dnd": "Let files be dropped onto the plugin in REAPER (REAPER's FX window catches the drop otherwise)",
+    "dpi_aware": "High-resolution screen support (a window that never opens or opens empty; for a program, off is for text and controls that are tiny)",
+    "force_dnd": "Fix dropping files onto the plugin (files dropped onto it never arrive because the DAW's own window catches them; known in REAPER)",
 }
 # Short names for a setting and its values, for the list of what has been tried.
 KNOB_LABEL = {"rendering": "Direct3D", "wm_away": "Keep the window manager away", "browser_software_gl": "Software rendering for its browser window",
               "desktop_menu_colors": "Desktop theme colours in menus", "hide_wine": "Hide Wine", "winver": "Windows version",
-              "force_dnd": "Drop files onto the plugin in REAPER", "dpi_aware": "High-resolution screen support"}
+              "force_dnd": "Fix dropping files onto the plugin", "dpi_aware": "High-resolution screen support"}
 VALUE_LABEL = {"auto": "Auto", "on": "On", "off": "Off", "dxvk": "DXVK", "wine": "Wine's Direct3D", "gdi": "No Direct3D 11",
                "win7": "Windows 7", "win8": "Windows 8", "win10": "Windows 10", "win11": "Windows 11"}
 UNNECESSARY = "Most programs need none of this. Only try a setting when you have the problem it describes."
@@ -352,7 +352,12 @@ def apply_program(p: Prefix, exe_name: str, settings: dict, reporter=None, exe_p
 def program_env(p: Prefix, exe_name: str) -> dict:
     """Variables a program is started with because of its settings (programs.run)."""
     env = {}
-    if effective(p, "programs", exe_name)["hide_wine"][0] == "on": env["WINE_HIDE_WINE_VERSION"] = "1"
+    eff = effective(p, "programs", exe_name)
+    if eff["hide_wine"][0] == "on": env["WINE_HIDE_WINE_VERSION"] = "1"
+    # A program says in its manifest whether it handles high-resolution screens; on and off overrule that
+    # (2: per monitor, 0: unaware, so Wine scales its windows). Its child processes inherit the variable.
+    dpi = eff["dpi_aware"][0]
+    if dpi != "auto": env["WINE_DPI_AWARENESS"] = "2" if dpi == "on" else "0"
     return env
 
 

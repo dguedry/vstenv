@@ -323,13 +323,15 @@ Health lists every check behind these; when one fails it names the fix.
   (`AppDefaults\<exe>\Version`, with a marker so that only a version this
   setting wrote is removed again). For a plugin, *High-resolution screen support*
   (`dpi_aware=on`) runs its host with `WINE_DPI_AWARENESS=2`, which Jamstix 4
-  needs to open its editor and gets on its own.
+  needs to open its editor and gets on its own. A program has the same setting
+  (`dpi_aware=on|off`, the variable set to 2 or 0 at launch), overruling what its
+  manifest declares.
   The dialog also keeps *what you have tried* for each program and plugin
   (`vstenv-recipes-tried.json` in the prefix): every change with the value it
   replaced, the date, and whether it helped. *No, undo it* puts the last change
   back; `vstenv recipe show`, `helped` and `undo` do the same from a terminal. A
   shared recipe carries the list, so a maintainer sees what did not help.
-  *Drop files onto the plugin in REAPER* is yabridge's own `editor_force_dnd`.
+  *Fix dropping files onto the plugin* is yabridge's own `editor_force_dnd`.
   yabridge already handles drag and drop in both directions (X11/XWayland),
   but REAPER's FX window registers itself as a drop target and catches files
   meant for the plugin. vstenv writes this option into a marked block at the

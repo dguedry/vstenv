@@ -17,7 +17,7 @@ vstenv manager <vendor> apply-pending-update   install an update the manager dow
 vstenv wedge [status|clear]        no Wine GUI can open a window: show it, or restart (and boot) the Wine session
 vstenv webview2 software-gl [on|off]   software rendering for WebView2 apps (the ☰ menu checkbox); no value shows it
 vstenv recipe list | show program|plugin NAME | set program|plugin NAME rendering=wine [wm_away=on] [browser_software_gl=on] [desktop_menu_colors=on] [hide_wine=on]
-vstenv recipe set program NAME hide_wine=on | winver=win7|win8|win10|win11      set plugin NAME dpi_aware=on
+vstenv recipe set program NAME hide_wine=on | winver=win7|win8|win10|win11      | dpi_aware=on|off      set plugin NAME dpi_aware=on
 vstenv recipe show program|plugin NAME     its settings, and the list of what has been tried
 vstenv recipe helped | undo program|plugin NAME     the last change helped; or it did not: put it back
 vstenv recipe reset program|plugin NAME | share program|plugin NAME [--symptom "..."] [--failed] | update
@@ -37,7 +37,7 @@ vstenv recipe set plugin NAME hide_wine=on   # a Troubleshoot setting, from a te
 vstenv ntsync [enable]                       # Wine's fast thread synchronization: show it, or turn it on (password prompt)
 vstenv wineasio enable                       # the WineASIO driver, for ASIO-only programs that need less delay (Cubase)
 vstenv wineasio set fixed-buffer 0 && vstenv wineasio set buffer 256   # let the program pick the buffer, and offer 256
-vstenv recipe set plugin NAME force_dnd=on   # REAPER: files dropped onto the plugin reach it
+vstenv recipe set plugin NAME force_dnd=on   # files dropped onto the plugin reach it (needed in REAPER)
 vstenv doctor                                # every Health check, with its fix
 ```
 

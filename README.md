@@ -289,10 +289,10 @@ and drag sounds or MIDI out of a plugin (Kontakt, sample players, drum machines)
 into your DAW or a folder. This works in DAWs running under X11 or XWayland, which
 covers nearly all of them.
 
-**In REAPER**, files dropped onto a plugin land in REAPER's FX window instead of
-the plugin. Click the gear button beside the plugin on the Plugins tab and set
-**Drop files onto the plugin in REAPER** to On. Then remove the plugin and add it
-again in REAPER.
+If files you drop onto a plugin never arrive, the DAW's own window is catching
+them. **REAPER** is the one DAW known to do this. Click the gear button beside
+the plugin on the Plugins tab and set **Fix dropping files onto the plugin** to
+On. Then remove the plugin and add it again in your DAW.
 
 ### Keeping sample libraries on another drive
 
