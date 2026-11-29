@@ -412,8 +412,8 @@ patch counts a target for as long as its window exists, regardless of the
 tick's result, so the thread ends only when all windows of the device are
 gone; and it skips drawing while the target's top-level window is
 minimized or destroyed (the first tick after the restore redraws every
-visual). Candidate fix from reading the source; built, not yet run in Cubase.
-Layers on `dcomp-swapchain-present-offscreen`.
+visual). Run in Cubase 14 with `dcomp-zz-recompose-on-restore`: a minimized and
+restored window is redrawn. Layers on `dcomp-swapchain-present-offscreen`.
 
 ## dcomp-zz-swapchain-alpha-blend-<version>.patch
 
