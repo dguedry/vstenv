@@ -465,3 +465,19 @@ child with its own device, target and virtual surface redrawn every 33 ms by
 another thread; headless KWin Xwayland :3): the strip row without the bar was
 (0,0,0) with the live dcomp.dll and (42,46,51), the image, with this patch;
 the bar stayed visible. In Cubase 14 (Xwayland, KDE Plasma) the splash's progress bar still does not show.
+
+## dcomp-zzz-skip-unchanged-tick-<version>.patch
+
+With the off-screen frame, every compositor tick copied the whole window to
+the screen, also when nothing had changed: a JUCE 8 plugin editor (SINE
+Player in REAPER) went from about 60% to 71-72% of a core, Squash from 121%
+to 124-126% (maintainer's measurement). A target's tick is now skipped unless
+the frame is new or resized, the window became visible, the visual tree was
+committed or a surface was drawn into, a composition swapchain presented
+(wined3d puts its present count in the high half of the
+`__wine_dcomp_comp_size` window property), the composed ancestor of a child
+target drew, or a visual has content that gives no such sign. One tick in 60
+draws anyway. Built; not measured here (no JUCE plugin to run it with). What a
+program paints onto its own window outside the visuals is replaced by the
+retained frame only on a tick that draws (see the limit under
+`dcomp-zz-recompose-on-restore`). Layers on `dcomp-zz-swapchain-alpha-blend`.
