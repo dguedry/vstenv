@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.176" date="2026-11-29">
+      <description>
+        <p>Troubleshoot: high-resolution screen support for programs too; the drop setting no longer reads as REAPER-only</p>
+      </description>
+    </release>
     <release version="0.1.175" date="2026-11-29">
       <description>
         <p>A second yabridge on the system is shown on the Plugins tab, not only in Health (#37)</p>
