@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.178" date="2026-11-29">
+      <description>
+        <p>A shared recipe shows in the app as on the library's page: plain words and a star count</p>
+      </description>
+    </release>
     <release version="0.1.177" date="2026-11-29">
       <description>
         <p>Recipes go to the community library, and come back from it within a day</p>
