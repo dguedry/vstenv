@@ -208,7 +208,11 @@ def all_plugin_host_env(p: Prefix) -> list[tuple[str, str]]:
     what the vendor modules declare, minus plugins someone turned it off for."""
     from . import vendors, recipes, yabridge
     on, off = recipes.plugin_hide_wine(p)
-    out = [(name, yabridge.HIDE_WINE_VERSION) for name in on]
+    dpi_on, dpi_off = recipes.plugin_dpi_aware(p)
+    out = [(name, yabridge.HIDE_WINE_VERSION) for name in on] + [(name, recipes.DPI_AWARE) for name in dpi_on]
+    def turned_off(e):
+        if e[1] == yabridge.HIDE_WINE_VERSION: return any(o in e[0] for o in off)
+        return e[1].startswith("WINE_DPI_AWARENESS=") and any(o.lower() in e[0].lower() or e[0].strip("/").lower() in o.lower() for o in dpi_off)
     for v in vendors.all():
-        out += [e for e in v.plugin_host_env(p) if e not in out and not (e[1] == yabridge.HIDE_WINE_VERSION and any(o in e[0] for o in off))]
+        out += [e for e in v.plugin_host_env(p) if e not in out and not turned_off(e)]
     return out

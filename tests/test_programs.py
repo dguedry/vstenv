@@ -334,8 +334,8 @@ class WatchProgramThreadTest(unittest.TestCase):
                 proc = programs.run(p, prog)
             self.assertFalse(hasattr(proc, "vstenv_watch"), "no thread for the default no-op")
 
-    def test_only_a_program_with_audio_helpers_gets_the_realtime_variable(self):
-        """The patched wineserver makes threads realtime only in a process started with WINE_RT_THREADS=1."""
+    def test_a_programs_settings_reach_its_environment(self):
+        """Hide Wine for a program is a variable it is started with (recipes.program_env)."""
         from unittest import mock
         from vstenv import recipes
         from vstenv.wine import Prefix, WineBuild
@@ -346,10 +346,9 @@ class WatchProgramThreadTest(unittest.TestCase):
                 with mock.patch("vstenv.vendors.for_program", return_value=None), mock.patch.object(p, "spawn", return_value=Proc()) as spawn:
                     programs.run(p, programs.Program(name="X", exe=exe))
                 return spawn.call_args.kwargs["env"] or {}
-            self.assertNotIn("WINE_RT_THREADS", env_for(r"C:\Program Files\Steinberg\Cubase 14\Cubase14.exe"))   # nothing is guessed from a name
-            self.assertNotIn("WINE_RT_THREADS", env_for(r"C:\x\SINE Player.exe"))
-            recipes.set_choice(p, "programs", "SINE Player.exe", audio_helpers="on")
-            self.assertEqual(env_for(r"C:\x\SINE Player.exe").get("WINE_RT_THREADS"), "1")
+            self.assertNotIn("WINE_HIDE_WINE_VERSION", env_for(r"C:\x\App.exe"))
+            recipes.set_choice(p, "programs", "App.exe", hide_wine="on")
+            self.assertEqual(env_for(r"C:\x\App.exe").get("WINE_HIDE_WINE_VERSION"), "1")
 
 
 class CmdArgvTest(unittest.TestCase):

@@ -16,7 +16,10 @@ vstenv doctor | report | rescue-install | finish-installs | dxvk | wine-fixes | 
 vstenv manager <vendor> apply-pending-update   install an update the manager downloaded for itself but did not install
 vstenv wedge [status|clear]        no Wine GUI can open a window: show it, or restart (and boot) the Wine session
 vstenv webview2 software-gl [on|off]   software rendering for WebView2 apps (the ☰ menu checkbox); no value shows it
-vstenv recipe list | show program|plugin NAME | set program|plugin NAME rendering=wine [wm_away=on] [browser_software_gl=on] [desktop_menu_colors=on] [audio_helpers=on] [hide_wine=on]
+vstenv recipe list | show program|plugin NAME | set program|plugin NAME rendering=wine [wm_away=on] [browser_software_gl=on] [desktop_menu_colors=on] [hide_wine=on]
+vstenv recipe set program NAME hide_wine=on | winver=win7|win8|win10|win11      | audio_helpers=on      set plugin NAME dpi_aware=on
+vstenv recipe show program|plugin NAME     its settings, and the list of what has been tried
+vstenv recipe helped | undo program|plugin NAME     the last change helped; or it did not: put it back
 vstenv recipe reset program|plugin NAME | share program|plugin NAME [--symptom "..."] [--failed] | update
 vstenv wineasio [status|enable|disable] | set NAME VALUE | settings    an ASIO driver over PipeWire/JACK, off by default (Health → Audio)
 ```

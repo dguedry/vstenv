@@ -46,8 +46,8 @@ TRISTATE = ("auto", "on", "off")
 # "installs" are remedies for running an installer file (remedies.py), keyed
 # by the file's name; a key may hold * for the version part of a name.
 KNOBS = {"programs": {"rendering": RENDERING, "wm_away": TRISTATE, "browser_software_gl": TRISTATE,
-                      "desktop_menu_colors": TRISTATE, "audio_helpers": TRISTATE},
-         "plugins": {"rendering": RENDERING, "hide_wine": TRISTATE, "force_dnd": TRISTATE},
+                      "desktop_menu_colors": TRISTATE, "hide_wine": TRISTATE, "winver": remedies.WINVERS, "audio_helpers": TRISTATE},
+         "plugins": {"rendering": RENDERING, "hide_wine": TRISTATE, "force_dnd": TRISTATE, "dpi_aware": TRISTATE},
          "installs": dict(remedies.KNOBS)}
 KINDS = tuple(KNOBS)
 
@@ -63,17 +63,31 @@ KNOB_TEXT = {
     "wm_away": "Keep the window manager away (menus that flash and close as soon as they open)",
     "browser_software_gl": "Software rendering for its embedded browser window (a window that stays blank or black)",
     "desktop_menu_colors": "Copy the desktop theme's (Plasma or GNOME) window colours into Wine's menu colours (the native menu bar stays white on a dark theme); off unless set on",
+    "hide_wine": "Hide Wine from the plugin or program (JUCE 8.0.13 and later: an empty panel, missing artwork; never for iLok-protected ones)",
     "audio_helpers": "Give the program's audio helper threads priority (crackles or dropouts at small ASIO buffer sizes in a DAW running in vstenv, such as Cubase); off unless set on",
-    "hide_wine": "Hide Wine from the plugin (JUCE 8.0.13 and later: an empty panel, missing artwork; never for iLok plugins)",
+    "winver": "The Windows version the program is told it runs on (it says this Windows is not supported, or a feature is missing)",
+    "dpi_aware": "Tell the plugin its host handles high-resolution screens (the plugin's window never opens, or opens empty)",
     "force_dnd": "Let files be dropped onto the plugin in REAPER (REAPER's FX window catches the drop otherwise)",
 }
+# Short names for a setting and its values, for the list of what has been tried.
+KNOB_LABEL = {"rendering": "Direct3D", "wm_away": "Keep the window manager away", "browser_software_gl": "Software rendering for its browser window",
+              "desktop_menu_colors": "Desktop theme colours in menus", "hide_wine": "Hide Wine", "winver": "Windows version",
+              "audio_helpers": "Priority for its audio helper threads",
+              "force_dnd": "Drop files onto the plugin in REAPER", "dpi_aware": "High-resolution screen support"}
+VALUE_LABEL = {"auto": "Auto", "on": "On", "off": "Off", "dxvk": "DXVK", "wine": "Wine's Direct3D", "gdi": "No Direct3D 11",
+               "win7": "Windows 7", "win8": "Windows 8", "win10": "Windows 10", "win11": "Windows 11"}
 UNNECESSARY = "Most programs need none of this. Only try a setting when you have the problem it describes."
 
 CHOICES = "vstenv-recipes.json"                     # in drive_c: this prefix's own choices
+TRIED = "vstenv-recipes-tried.json"                 # in drive_c: what was changed for each program or plugin, and whether it helped
+TRIED_KEPT = 30                                     # per program or plugin
 SHIPPED = Path(__file__).with_name("recipes.json")  # the table that comes with the app
 FETCHED = paths.DATA / "recipes.json"               # a newer table from the repository
 TABLE_URL = "https://raw.githubusercontent.com/dguedry/vstenv/main/vstenv/recipes.json"
 ISSUES_URL = "https://github.com/dguedry/vstenv/issues/new"
+
+WINVER_MARK = "vstenv-recipe-version"                # beside the per-exe Version this module wrote
+DPI_AWARE = "WINE_DPI_AWARENESS=2"                  # per monitor (patches/wine: user32-dpi-awareness-env)
 
 # Registry values each rendering choice means for a program's exe.
 _D3D = ("d3d10core", "d3d11", "dxgi")
@@ -148,14 +162,16 @@ def _write_choices(p: Prefix, data: dict):
     (p.drive_c / CHOICES).write_text(json.dumps({k: data[k] for k in KINDS}, indent=1))
 
 
-def set_choice(p: Prefix, kind: str, name: str, **settings) -> dict:
+def set_choice(p: Prefix, kind: str, name: str, record: bool = True, **settings) -> dict:
     """Record settings for one program or plugin ('auto' for a knob forgets it).
-    Returns what is recorded for it afterwards."""
+    Returns what is recorded for it afterwards. What changed goes on the list
+    of what has been tried (tried()), unless record is False."""
     if kind not in KINDS: raise ValueError(f"no such kind: {kind}")
     for knob, v in settings.items():
         if knob not in KNOBS[kind]: raise ValueError(f"{kind} have no setting '{knob}'")
         if v not in KNOBS[kind][knob]: raise ValueError(f"{knob} can be {', '.join(KNOBS[kind][knob])}, not '{v}'")
     data = choices(p)
+    before = _values(p, kind, name)
     cur = dict(data[kind].get(name, {}))
     for knob, v in settings.items():
         if v == "auto": cur.pop(knob, None)
@@ -163,13 +179,88 @@ def set_choice(p: Prefix, kind: str, name: str, **settings) -> dict:
     if cur: data[kind][name] = cur
     else: data[kind].pop(name, None)
     _write_choices(p, data)
+    if record: _record_try(p, kind, name, before, _values(p, kind, name))
     return cur
 
 
 def reset(p: Prefix, kind: str, name: str) -> bool:
     data = choices(p)
     if name not in data[kind]: return False
-    del data[kind][name]; _write_choices(p, data); return True
+    before = _values(p, kind, name)
+    del data[kind][name]; _write_choices(p, data)
+    _record_try(p, kind, name, before, _values(p, kind, name))
+    return True
+
+
+# --- what has been tried --------------------------------------------------------------------
+# Finding the setting that helps is trial and error: change one, start the program, look. The
+# list keeps what was changed and when, and what the person said about it, so nobody has to
+# remember which combination they are on, and a shared recipe can say what did not help.
+def _values(p: Prefix, kind: str, name: str) -> dict:
+    return {knob: v for knob, (v, _who) in effective(p, kind, name).items()}
+
+
+def _read_tried(p: Prefix) -> dict:
+    try: data = json.loads((p.drive_c / TRIED).read_text(encoding="utf-8"))
+    except (OSError, ValueError): data = {}
+    return {kind: (data.get(kind) if isinstance(data.get(kind), dict) else {}) for kind in KINDS} if isinstance(data, dict) else {k: {} for k in KINDS}
+
+
+def _write_tried(p: Prefix, data: dict):
+    try: (p.drive_c / TRIED).write_text(json.dumps(data, indent=1))
+    except OSError: pass                      # the list is a convenience: never fail a change over it
+
+
+def _record_try(p: Prefix, kind: str, name: str, before: dict, after: dict):
+    if kind == "installs": return             # an installer's attempts are kept with the install (programs.history)
+    changes = {k: [before.get(k, "auto"), after.get(k, "auto")] for k in KNOBS[kind] if before.get(k, "auto") != after.get(k, "auto")}
+    if not changes: return
+    from datetime import date
+    data = _read_tried(p)
+    entries = [e for e in data[kind].get(name, []) if isinstance(e, dict)]
+    entries.append({"when": date.today().isoformat(), "changes": changes, "verdict": ""})
+    data[kind][name] = entries[-TRIED_KEPT:]; _write_tried(p, data)
+
+
+def tried(p: Prefix, kind: str, name: str) -> list[dict]:
+    """What was changed for this program or plugin, oldest first: {when, changes:
+    {knob: [from, to]}, verdict: '' | 'helped' | 'no'}."""
+    out = []
+    for e in _read_tried(p).get(kind, {}).get(name, []):
+        if not isinstance(e, dict) or not isinstance(e.get("changes"), dict): continue
+        changes = {k: v for k, v in e["changes"].items() if k in KNOBS.get(kind, {}) and isinstance(v, list) and len(v) == 2}
+        if changes: out.append({"when": str(e.get("when", "")), "changes": changes, "verdict": e.get("verdict") if e.get("verdict") in ("helped", "no") else ""})
+    return out
+
+
+def change_text(entry: dict) -> str:
+    """'Hide Wine: Auto → On' for one entry of tried()."""
+    return "; ".join(f"{KNOB_LABEL.get(k, k)}: {VALUE_LABEL.get(a, a)} → {VALUE_LABEL.get(b, b)}" for k, (a, b) in entry["changes"].items())
+
+
+def tried_lines(p: Prefix, kind: str, name: str) -> list[str]:
+    said = {"helped": "helped", "no": "did not help", "": "no verdict yet"}
+    return [f"{e['when']}: {change_text(e)} ({said[e['verdict']]})" for e in tried(p, kind, name)]
+
+
+def set_verdict(p: Prefix, kind: str, name: str, index: int, verdict: str) -> bool:
+    """Say whether entry `index` of tried() helped ('helped' or 'no')."""
+    if verdict not in ("helped", "no"): raise ValueError("a verdict is 'helped' or 'no'")
+    data = _read_tried(p); entries = data.get(kind, {}).get(name, [])
+    if not -len(entries) <= index < len(entries) or not isinstance(entries[index], dict): return False
+    entries[index]["verdict"] = verdict; _write_tried(p, data); return True
+
+
+def undo_try(p: Prefix, kind: str, name: str, index: int = -1) -> dict:
+    """Entry `index` did not help: mark it so and put its settings back the way
+    they were. Returns what is recorded for the program or plugin afterwards."""
+    entries = tried(p, kind, name)
+    if not entries: return dict(choices(p)[kind].get(name, {}))
+    back = {k: a for k, (a, _b) in entries[index]["changes"].items()}
+    set_verdict(p, kind, name, index, "no")
+    theirs = table()[kind].get(name, {})
+    # "auto" forgets a choice; where a recipe sets the knob, going back to detection has to be said as a choice
+    return set_choice(p, kind, name, record=False, **{k: v for k, v in back.items() if not (v == "auto" and k in theirs)})
 
 
 def pinned(p: Prefix, kind: str, name: str, knob: str) -> bool:
@@ -200,22 +291,6 @@ def effective(p: Prefix, kind: str, name: str) -> dict[str, tuple[str, str]]:
         elif knob in theirs: out[knob] = (theirs[knob], "recipe")
         else: out[knob] = ("auto", "auto")
     return out
-
-
-# --- audio helper threads --------------------------------------------------------------------
-# A DAW that runs in Wine splits each buffer across worker threads it marks time-critical, and
-# its audio callback waits for them. The patched wineserver runs such threads SCHED_FIFO, but
-# only in a process started with this variable, which a program gets when this setting is on (patches/wine/README.md, server-realtime-priority):
-# plugins bridged into a Linux DAW already have realtime workers through yabridge, and nothing
-# else gains from it.
-AUDIO_HELPERS_ENV = {"WINE_RT_THREADS": "1"}
-
-
-def audio_helpers(p: Prefix, exe_name: str) -> bool:
-    """Whether this program is started with realtime audio helper threads: only
-    when the user's choice or a shared recipe says on. Nothing is guessed from
-    the program's name; a DAW it helps gets a recipe in the table."""
-    return effective(p, "programs", exe_name)["audio_helpers"][0] == "on"
 
 
 # --- applying ---------------------------------------------------------------------------------
@@ -257,6 +332,14 @@ def apply_program(p: Prefix, exe_name: str, settings: dict, reporter=None, exe_p
         except Exception: pass
         if have.get(exe_name) != flags:
             p.reg_add(webview2.POLICY_KEY, exe_name, flags); done.append(f"browser_software_gl={gl}")
+    ver = settings.get("winver", "auto"); vkey = remedies.winver_key(exe_name)
+    try: have = p.reg_query(vkey)
+    except Exception: have = {}
+    if ver != "auto":
+        if have.get("Version") != ver or have.get(WINVER_MARK) != ver:
+            p.reg_add(vkey, "Version", ver); p.reg_add(vkey, WINVER_MARK, ver); done.append(f"winver={ver}")
+    elif WINVER_MARK in have:               # only a version this setting wrote is taken back: a vendor module may have set one
+        p.reg_delete_value(vkey, "Version"); p.reg_delete_value(vkey, WINVER_MARK); done.append("winver=auto")
     if settings.get("desktop_menu_colors") == "on":
         from . import menu_colors
         if menu_colors.apply(p): done.append("desktop_menu_colors=on")
@@ -266,6 +349,20 @@ def apply_program(p: Prefix, exe_name: str, settings: dict, reporter=None, exe_p
     if done:
         r.step(f"Recipe for {exe_name}"); r.ok(", ".join(done))
     return done
+
+
+def program_env(p: Prefix, exe_name: str) -> dict:
+    """Variables a program is started with because of its settings (programs.run)."""
+    env = {}
+    eff = effective(p, "programs", exe_name)
+    if eff["hide_wine"][0] == "on": env["WINE_HIDE_WINE_VERSION"] = "1"
+    # A DAW that runs in Wine splits each buffer across worker threads it marks time-critical, and its
+    # audio callback waits for them. The patched wineserver runs such threads SCHED_FIFO, but only in a
+    # process started with this variable (patches/wine/README.md, server-realtime-priority): plugins
+    # bridged into a Linux DAW already have realtime workers through yabridge, and nothing else gains.
+    # Nothing is guessed from the program's name; a DAW it helps gets a recipe in the table.
+    if eff["audio_helpers"][0] == "on": env["WINE_RT_THREADS"] = "1"
+    return env
 
 
 def apply_all(p: Prefix, reporter=None) -> list[str]:
@@ -300,6 +397,17 @@ def plugin_hide_wine(p: Prefix) -> tuple[list[str], list[str]]:
     on, off = [], []
     for name in sorted(set(mine) | set(theirs)):
         v = mine.get(name, {}).get("hide_wine") or theirs.get(name, {}).get("hide_wine")
+        if v == "on": on.append(name)
+        elif v == "off": off.append(name)
+    return on, off
+
+
+def plugin_dpi_aware(p: Prefix) -> tuple[list[str], list[str]]:
+    """Plugin names whose host is made DPI-aware, and names it is turned off for, choices over the table."""
+    mine, theirs = choices(p)["plugins"], table()["plugins"]
+    on, off = [], []
+    for name in sorted(set(mine) | set(theirs)):
+        v = mine.get(name, {}).get("dpi_aware") or theirs.get(name, {}).get("dpi_aware")
         if v == "on": on.append(name)
         elif v == "off": off.append(name)
     return on, off

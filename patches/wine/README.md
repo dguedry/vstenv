@@ -772,7 +772,7 @@ priority drops.
 once per process; a child inherits the variable). vstenv sets it for a program
 whose `audio_helpers` setting is on: off by default, set per program in
 Troubleshoot, by a shared recipe, or with `vstenv recipe set program NAME audio_helpers=on`
-(`recipes.audio_helpers`, `programs.run`). Why not everywhere: with no gate, SINE
+(`recipes.program_env`, `programs.run`). Why not everywhere: with no gate, SINE
 Player standalone (`REALTIME_PRIORITY_CLASS`) had all 24 of its threads at `FF`
 75 to 80, the window thread, `wined3d_cs` and wininet's among them; 70 to 80 is
 above the kernel's interrupt threads (50) and above yabridge's audio threads (5);
