@@ -330,7 +330,7 @@ def cmd_recipe(a):
         if not a.settings or a.settings[0] not in ("helped", "failed"): sys.exit(f"usage: {APP_NAME} recipe vote {a.kind} \"{a.name}\" helped|failed")
         try: r = library.vote(entry["id"], a.settings[0] == "helped", recipes.environment(p))
         except library.LibraryError as e: sys.exit(str(e))
-        print(f"{label}: noted; {r.get('helped', 0)} said it helped, {r.get('failed', 0)} that it did not")
+        print(f"{label}: noted; " + recipes.tally_text(r.get("helped", 0), r.get("failed", 0)))
         return
 
 def cmd_run(a):

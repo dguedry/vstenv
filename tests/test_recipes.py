@@ -301,3 +301,14 @@ class TriedTest(unittest.TestCase):
             recipes.set_choice(p, "programs", "X.exe", hide_wine="on")
             _title, body = recipes.share_text(p, "programs", "X.exe", {"hide_wine": "on"}, history=recipes.tried_lines(p, "programs", "X.exe"))
             self.assertIn("Hide Wine: Auto → On", body)
+
+
+class SharedRecipeWordsTest(unittest.TestCase):
+    """The app shows a shared recipe as the library's page does: the dialog's words for its settings, a star per person it worked for."""
+    def test_settings_in_the_dialogs_words(self):
+        self.assertEqual(recipes.settings_text({"rendering": "wine", "hide_wine": "on"}), "Direct3D: Wine's Direct3D; Hide Wine: On")
+        self.assertEqual(recipes.settings_text({"new_knob": "x"}), "new_knob: x")
+    def test_the_tally_counts_stars(self):
+        self.assertEqual(recipes.tally_text(1, 0), "★ 1 person says it worked")
+        self.assertEqual(recipes.tally_text(12, 1), "★ 12 people say it worked · 1 says it did not")
+        self.assertEqual(recipes.tally_text(3, 2), "★ 3 people say it worked · 2 say it did not")

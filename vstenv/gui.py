@@ -233,9 +233,10 @@ class TroubleshootDialog(Adw.Dialog):
                                  description="What is applied here unless you choose otherwise above. Say whether it helped you: "
                                              "a recipe more people found wanting than helped by is withdrawn by itself.")
         helped, failed = int(entry.get("helped", 0)), int(entry.get("failed", 0))
-        row = Adw.ActionRow(title=GLib.markup_escape_text(", ".join(f"{k}={v}" for k, v in settings.items())), title_lines=0,
+        # The same words and the same star as the library's page (stagerig.org/library.html#recipes)
+        row = Adw.ActionRow(title=GLib.markup_escape_text(recipes.settings_text(settings)), title_lines=0,
                             subtitle=GLib.markup_escape_text((f"{entry['why']} · " if entry.get("why") else "") + f"shared by {entry.get('by', 'a player')} · "
-                                                             f"{helped} said it helped" + (f", {failed} that it did not" if failed else "")), subtitle_lines=0)
+                                                             + recipes.tally_text(helped, failed)), subtitle_lines=0)
         yes = Gtk.Button(label="It helped", valign=Gtk.Align.CENTER, css_classes=["flat"])
         no = Gtk.Button(label="It did not help", valign=Gtk.Align.CENTER, css_classes=["flat"])
         yes.connect("clicked", lambda *_: self.vote(entry["id"], True)); no.connect("clicked", lambda *_: self.vote(entry["id"], False))
@@ -244,7 +245,7 @@ class TroubleshootDialog(Adw.Dialog):
 
     def vote(self, recipe_id, helped):
         self.win.library_call(lambda: library.vote(recipe_id, helped, recipes.environment(self.win.prefix)),
-                              lambda r: f"Noted, thank you: {r.get('helped', 0)} said it helped, {r.get('failed', 0)} that it did not")
+                              lambda r: "Noted, thank you: " + recipes.tally_text(r.get("helped", 0), r.get("failed", 0)))
 
     def undo_last(self):
         cur = recipes.undo_try(self.win.prefix, self.kind, self.key)

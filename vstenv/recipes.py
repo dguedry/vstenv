@@ -73,7 +73,8 @@ KNOB_TEXT = {
 # Short names for a setting and its values, for the list of what has been tried.
 KNOB_LABEL = {"rendering": "Direct3D", "wm_away": "Keep the window manager away", "browser_software_gl": "Software rendering for its browser window",
               "desktop_menu_colors": "Desktop theme colours in menus", "hide_wine": "Hide Wine", "winver": "Windows version",
-              "force_dnd": "Fix dropping files onto the plugin", "dpi_aware": "High-resolution screen support"}
+              "force_dnd": "Fix dropping files onto the plugin", "dpi_aware": "High-resolution screen support",
+              "silent": "Install without its windows", "disable_dll": "Wine component switched off", "as_program": "Kept as a program, not run as a setup"}
 VALUE_LABEL = {"auto": "Auto", "on": "On", "off": "Off", "dxvk": "DXVK", "wine": "Wine's Direct3D", "gdi": "No Direct3D 11",
                "win7": "Windows 7", "win8": "Windows 8", "win10": "Windows 10", "win11": "Windows 11"}
 UNNECESSARY = "Most programs need none of this. Only try a setting when you have the problem it describes."
@@ -243,6 +244,18 @@ def tried(p: Prefix, kind: str, name: str) -> list[dict]:
         changes = {k: v for k, v in e["changes"].items() if k in KNOBS.get(kind, {}) and isinstance(v, list) and len(v) == 2}
         if changes: out.append({"when": str(e.get("when", "")), "changes": changes, "verdict": e.get("verdict") if e.get("verdict") in ("helped", "no") else ""})
     return out
+
+
+def settings_text(settings: dict) -> str:
+    """'Direct3D: Wine's Direct3D; Hide Wine: On' for a recipe's settings, in the dialog's words."""
+    return "; ".join(f"{KNOB_LABEL.get(k, k)}: {VALUE_LABEL.get(v, v)}" for k, v in settings.items())
+
+
+def tally_text(helped: int, failed: int) -> str:
+    """'★ 12 people say it worked · 1 says it did not': a star is one person it worked for, as on the library's page."""
+    helped, failed = int(helped or 0), int(failed or 0)
+    text = f"★ {helped} {'person says' if helped == 1 else 'people say'} it worked"
+    return text + (f" · {failed} say{'s' if failed == 1 else ''} it did not" if failed else "")
 
 
 def change_text(entry: dict) -> str:
