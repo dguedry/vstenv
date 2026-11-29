@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.175" date="2026-11-29">
+      <description>
+        <p>A second yabridge on the system is shown on the Plugins tab, not only in Health (#37)</p>
+      </description>
+    </release>
     <release version="0.1.174" date="2026-11-29">
       <description>
         <p>Troubleshoot: three more settings to try, and a list of what was tried</p>
