@@ -23,6 +23,9 @@ recipe block into it by hand, for a recipe worth shipping with the app.
 Against a library running locally (`wrangler dev` in
 stagerig.org/library/worker, with `DEV_FAKE_GOOGLE=1`):
 `VSTENV_LIBRARY_URL=http://127.0.0.1:8787/v1 VSTENV_LIBRARY_FAKE_UID=me vstenv recipe share ...`.
+The email sign-in against the same local library, started with
+`wrangler dev --var DEV_FAKE_MAIL:1` (no mail is sent; the code comes back and is filled in):
+`VSTENV_LIBRARY_URL=http://127.0.0.1:8787/v1 vstenv recipe signin --email you@example.org`.
 
 An install report (*Share this fix…* after a remedy worked, *Share this
 failure…* after one did not) also carries **The file** (size, installer

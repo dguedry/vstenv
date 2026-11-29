@@ -149,6 +149,28 @@ def _google(open_url, timeout) -> dict:
     return request("POST", "/session", {"googleCode": got["code"], "codeVerifier": verifier, "redirectUri": redirect, "client": "vstenv"}, auth=False)
 
 
+# --- signing in with a code sent by email -----------------------------------------------
+# For people without a Google account: the library mails six digits to the
+# address and the person types them here. The address goes to the library once,
+# to send that mail; the library does not keep it, and nor does this app.
+def sign_in_ways() -> dict:
+    """{"google": True, "email": bool}: what this library can sign people in with.
+    A library that does not say (an older one, or one that cannot be reached) offers Google."""
+    try: ways = request("GET", "/signin", auth=False, timeout=10)
+    except LibraryError: ways = {}
+    return {"google": True, "email": bool(ways.get("email"))}
+
+def email_start(email: str, name: str = "") -> dict:
+    """Asks the library to mail a code; {request, minutes}. Keep `request` for email_finish."""
+    return request("POST", "/session/email", {"email": email.strip(), "name": name.strip()}, auth=False)
+
+def email_finish(request_id: str, code: str) -> dict:
+    """The digits from the mail: signs in and keeps the session; {uid, name, admin, banned}."""
+    who = request("POST", "/session", {"emailRequest": request_id, "emailCode": "".join(code.split())}, auth=False)
+    _save(who)
+    return who
+
+
 # --- recipes ---------------------------------------------------------------------------
 def share(kind: str, name: str, settings: dict, why: str = "", version=None, env: dict | None = None) -> dict:
     """Shares a recipe; {id, same, helped, failed}. `same` when the library

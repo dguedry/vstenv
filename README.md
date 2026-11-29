@@ -173,9 +173,9 @@ loads these plugins too.
    back. **Share this recipe…** sends your fix to the community library. Recipes
    other people shared for the same program or plugin are listed there too,
    the most starred first. None is used unless you press **Use it**; if it
-   works for you, give it a star so the next person knows which to trust. Sharing signs you in with Google,
-   once, in your browser; nothing about you goes with a recipe but your first
-   name.
+   works for you, give it a star so the next person knows which to trust. Sharing and starring sign you in once: with Google in your browser, or,
+   without a Google account, with a six-digit code the library mails to your
+   address. Nothing about you goes with a recipe but your first name.
 3. **An installer that fails:** the app explains what went wrong where it can,
    and offers ways to run it again, with the most likely one first. A way that
    worked can be shared like a recipe; **Share this failure…** reports one that

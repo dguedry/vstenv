@@ -264,7 +264,15 @@ def cmd_recipe(a):
     if a.action == "update":
         recipes.update(ConsoleReporter()); return
     if a.action == "signin":
-        who = library.sign_in()
+        try:
+            if a.email:
+                r = library.email_start(a.email, a.as_name or "")
+                print(f"A six-digit code is on its way to {a.email}. It works once, for {r.get('minutes', 15)} minutes.")
+                who = library.email_finish(r["request"], r.get("devCode") or input("The code: "))
+            else:
+                if library.sign_in_ways()["email"]: print(f"(no Google account? {APP_NAME} recipe signin --email you@example.org)")
+                who = library.sign_in()
+        except library.LibraryError as e: sys.exit(str(e))
         print(f"signed in to the library as {who.get('name', '?')}"); return
     if a.action == "signout":
         library.sign_out(); print("signed out of the library"); return
@@ -543,6 +551,8 @@ def main(argv=None):
     s.add_argument("name", nargs="?", help="program name (or part of it), a bridged plugin's file name, or an installer's file name")
     s.add_argument("settings", nargs="*", help="for set: rendering=wine wm_away=on hide_wine=on winver=win11 (a plugin: dpi_aware=on); for an install: silent=on winver=win8 ...")
     s.add_argument("--symptom", help="for share: what was wrong, in a sentence")
+    s.add_argument("--email", help="for signin: sign in with a code mailed to this address, without a Google account")
+    s.add_argument("--as-name", help="for signin --email, the first time: the name shown on what you share (as a first name and an initial)")
     s.add_argument("--failed", action="store_true", help="for share: nothing helped; opens a report on GitHub instead of sharing a recipe")
     s.set_defaults(f=cmd_recipe)
     s = sp.add_parser("unmanaged", help=f"{unmanaged.LABEL.lower()} for one program (menus that flash and close)",

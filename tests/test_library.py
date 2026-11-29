@@ -25,7 +25,14 @@ class FakeLibrary(BaseHTTPRequestHandler):
                 who = json.loads(body["googleIdToken"]); return self._send(200, {"token": "tok-" + who["sub"], "uid": who["sub"], "name": who["name"], "admin": False, "banned": False})
             if body.get("googleCode") == "good" and body.get("client") == "vstenv" and body.get("redirectUri", "").startswith("http://127.0.0.1:"):
                 return self._send(200, {"token": "tok-g", "uid": "g-1", "name": "Gee P.", "admin": False, "banned": False})
+            if "emailRequest" in body:
+                if (body["emailRequest"], body.get("emailCode")) == ("req-1", "123456"):
+                    return self._send(200, {"token": "tok-e", "uid": "eABC", "name": "Pat J.", "admin": False, "banned": False})
+                return self._send(401, {"error": "That is not the code in the mail: check it and try again"})
             return self._send(401, {"error": "Google would not finish the sign-in"})
+        if self.path == "/v1/session/email":
+            if "@" not in body.get("email", ""): return self._send(400, {"error": "That does not look like an email address"})
+            return self._send(202, {"request": "req-1", "minutes": 15})
         if self.path == "/v1/recipes":
             if self.headers.get("Authorization") == "Bearer expired": return self._send(401, {"error": "Sign in"})
             if not self.headers.get("Authorization"): return self._send(401, {"error": "Sign in to share"})
@@ -38,7 +45,9 @@ class FakeLibrary(BaseHTTPRequestHandler):
     def do_GET(self):
         FakeLibrary.calls.append(("GET", self.path, None, self.headers.get("Authorization")))
         if self.path == "/v1/recipes/table": return self._send(200, {"version": 1, "programs": {"X.exe": {"rendering": "wine", "id": "r1", "helped": 2, "failed": 0, "by": "Al B.", "why": "blank"}}, "plugins": {}, "installs": {}})
+        if self.path == "/v1/signin" and FakeLibrary.mails: return self._send(200, {"google": True, "email": True})
         self._send(404, {"error": "no"})
+    mails = True
     def log_message(self, *a): pass
 
 
@@ -105,6 +114,25 @@ class LibraryTest(unittest.TestCase):
         import urllib.parse
         with self.assertRaises(library.LibraryError): library.sign_in(open_url=browser, timeout=10)
         self.assertFalse(library.signed_in())
+
+    def test_a_code_by_email_signs_in_without_google(self):
+        self.assertEqual(library.sign_in_ways(), {"google": True, "email": True})
+        with self.assertRaises(library.LibraryError): library.email_start("not an address")
+        r = library.email_start("  Pat@Example.org ", " Pat Jones ")
+        self.assertEqual(FakeLibrary.calls[-1][2], {"email": "Pat@Example.org", "name": "Pat Jones"})
+        with self.assertRaises(library.LibraryError) as bad: library.email_finish(r["request"], "000000")
+        self.assertIn("not the code", str(bad.exception)); self.assertFalse(library.signed_in())
+        who = library.email_finish(r["request"], " 123 456 ")                       # as people type it
+        self.assertEqual((who["uid"], library.signed_in_name()), ("eABC", "Pat J."))
+        self.assertNotIn("example.org", library.SESSION.read_text().lower())       # the address is not kept here either
+        self.assertEqual(library.share("programs", "X.exe", {"rendering": "gdi"}, "x")["id"], "r1")
+        self.assertEqual(FakeLibrary.calls[-1][3], "Bearer tok-e")
+
+    def test_a_library_that_does_not_say_offers_google_only(self):
+        with mock.patch.object(FakeLibrary, "mails", False):
+            self.assertEqual(library.sign_in_ways(), {"google": True, "email": False})
+        with mock.patch.object(library, "BASE", "http://127.0.0.1:9/v1"):
+            self.assertEqual(library.sign_in_ways(), {"google": True, "email": False})
 
     def test_the_table_comes_from_the_library_and_is_cleaned(self):
         f = Path(self.tmp.name) / "fetched.json"

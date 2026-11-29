@@ -362,7 +362,12 @@ Health lists every check behind these; when one fails it names the fix.
   Google once, in the browser (the same loopback flow StageRig uses: Google
   sends the browser back to a page the app serves on 127.0.0.1 for a moment,
   and the library trades the code for a session, since Google's desktop
-  clients need a secret for that and the secret lives only there). A recipe
+  clients need a secret for that and the secret lives only there). Where the
+  library can send mail, the sign-in dialog also offers a code by email, for
+  people without a Google account: the library mails six digits, typed into
+  the dialog (`library.email_start` / `email_finish`; `vstenv recipe signin
+  --email you@example.org`). The address is sent to the library for that one
+  mail and kept by neither side. A recipe
   can only set values from the fixed menu above — no commands, no paths —
   and the app cleans the fetched table against that menu again, so the worst
   a bad one can do is make one program draw wrong until it is reset. The

@@ -286,6 +286,68 @@ class TroubleshootDialog(Adw.Dialog):
                               after=lambda: threading.Thread(target=lambda: recipes.update(), daemon=True).start())
 
 
+class SignInDialog(Adw.Dialog):
+    """Sharing and starring need to know who you are. Google in the browser, or,
+    for people without a Google account, six digits the library mails to an
+    address. `done(how)` is called once: "google", "email" (signed in) or None."""
+    def __init__(self, win, done):
+        super().__init__(title="Sign in to the library", content_width=520)
+        self.win, self.done, self.request, self.answered = win, done, None, False
+        tv = Adw.ToolbarView(); tv.add_top_bar(Adw.HeaderBar())
+        page = Adw.PreferencesPage()
+        g = Adw.PreferencesGroup(description="Sharing a recipe or giving one a star needs a sign-in, once. Only your first name and an initial are shown.")
+        google = Adw.ActionRow(title="Sign in with Google", subtitle="Opens your browser", activatable=True)
+        google.add_suffix(Gtk.Image(icon_name="go-next-symbolic")); google.connect("activated", lambda *_: self.answer("google"))
+        g.add(google); page.add(g)
+        self.mail = Adw.PreferencesGroup(title="Or with a code by email",
+                                         description="No Google account needed. The library sends six digits to your address; type them here. "
+                                                     "The address is used for that one mail and is not kept.")
+        self.address = Adw.EntryRow(title="Your email address"); self.address.set_input_purpose(Gtk.InputPurpose.EMAIL)
+        self.name = Adw.EntryRow(title="Name to show on what you share (the first time)")
+        self.code = Adw.EntryRow(title="The six-digit code from the mail", visible=False); self.code.set_input_purpose(Gtk.InputPurpose.DIGITS)
+        self.note = Adw.ActionRow(title="", title_lines=0, visible=False)
+        for row in (self.address, self.name, self.note, self.code): self.mail.add(row)
+        self.address.connect("entry-activated", lambda *_: self.go()); self.code.connect("entry-activated", lambda *_: self.go())
+        page.add(self.mail)
+        tv.set_content(page)
+        bar = Gtk.Box(spacing=8, margin_top=6, margin_bottom=12, margin_start=12, margin_end=12, halign=Gtk.Align.END)
+        self.button = Gtk.Button(label="Send me a code", css_classes=["suggested-action"]); self.button.connect("clicked", lambda *_: self.go()); bar.append(self.button)
+        tv.add_bottom_bar(bar)
+        self.set_child(tv)
+        self.connect("closed", lambda *_: self.answer(None))
+
+    def answer(self, how):
+        if self.answered: return
+        self.answered = True; self.done(how); self.close()
+
+    def say(self, text):
+        self.note.set_title(GLib.markup_escape_text(text)); self.note.set_visible(bool(text))
+
+    def go(self):
+        """Send the code, or, once it is sent, sign in with the digits typed."""
+        self.button.set_sensitive(False)
+        address, name, code, request = self.address.get_text().strip(), self.name.get_text().strip(), self.code.get_text(), self.request
+        def work():
+            try:
+                if request is None:
+                    if not address: raise library.LibraryError("Type your email address.")
+                    r = library.email_start(address, name)
+                    def sent():
+                        self.request = r["request"]
+                        self.say(f"A code is on its way to {address}. It works once, for {r.get('minutes', 15)} minutes. Look in the spam folder if it does not come.")
+                        self.address.set_visible(False); self.name.set_visible(False); self.code.set_visible(True)
+                        self.code.set_text(r.get("devCode") or ""); self.code.grab_focus(); self.button.set_label("Sign in")
+                    ui(sent)
+                else:
+                    if not "".join(code.split()): raise library.LibraryError("Type the six digits from the mail.")
+                    library.email_finish(request, code)
+                    ui(lambda: self.answer("email")); return
+            except library.LibraryError as e: ui(lambda e=e: self.say(str(e)))
+            except Exception as e: ui(lambda e=e: self.say(f"That did not work: {e}"))
+            ui(lambda: self.button.set_sensitive(True))
+        threading.Thread(target=work, daemon=True).start()
+
+
 class InstallFailedDialog(Adw.Dialog):
     """A failed install ends here: what the failure says, the remedies worth
     trying (the fitting ones first), and a way to send the failure in."""
@@ -963,6 +1025,15 @@ class Window(Adw.ApplicationWindow):
                                                else f"Shared, thank you: {name}'s fix is offered to everyone who installs it within a day"))
         d.connect("response", resp); d.present(self)
 
+    def ask_sign_in(self):
+        """Called off the main thread: shows the sign-in dialog and waits for it.
+        Returns "google" (the person chose it), "email" (they are signed in now) or None (they closed it)."""
+        chosen = {}; done = threading.Event()
+        def finish(how): chosen.setdefault("how", how); done.set()
+        ui(lambda: SignInDialog(self, finish).present(self))
+        done.wait()
+        return chosen.get("how")
+
     def library_call(self, work, said, after=None):
         """Runs `work()` (a library call) off the main thread, signing in first
         when there is no session -- the browser opens, and the call waits for it
@@ -970,8 +1041,12 @@ class Window(Adw.ApplicationWindow):
         def go():
             try:
                 if not library.signed_in():
-                    self.toast("Your browser is opening Google's sign-in page. Choose an account there and come back.", timeout=8)
-                    library.sign_in(lambda url: ui(lambda: Gtk.UriLauncher(uri=url).launch(self, None, None)))
+                    # Google, or (where the library can send mail) a code by email for people without a Google account
+                    how = self.ask_sign_in() if library.sign_in_ways()["email"] else "google"
+                    if how is None: return
+                    if how == "google":
+                        self.toast("Your browser is opening Google's sign-in page. Choose an account there and come back.", timeout=8)
+                        library.sign_in(lambda url: ui(lambda: Gtk.UriLauncher(uri=url).launch(self, None, None)))
                 result = work()
             except library.LibraryError as e: self.toast(str(e), timeout=8); return
             except Exception as e: self.toast(f"The library call failed: {e}", timeout=8); return
