@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.179" date="2026-11-29">
+      <description>
+        <p>A shared recipe is used only when the person chooses it</p>
+      </description>
+    </release>
     <release version="0.1.178" date="2026-11-29">
       <description>
         <p>A shared recipe shows in the app as on the library's page: plain words and a star count</p>
