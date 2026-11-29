@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.174" date="2026-11-29">
+      <description>
+        <p>Troubleshoot: three more settings to try, and a list of what was tried</p>
+      </description>
+    </release>
     <release version="0.1.173" date="2026-11-28">
       <description>
         <p>Merge branch 'main' of https://github.com/dguedry/vstenv</p>
