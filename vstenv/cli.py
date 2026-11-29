@@ -268,7 +268,18 @@ def cmd_recipe(a):
     if a.action == "show":
         for knob, (v, who) in recipes.effective(p, kind, key).items():
             print(f"{label}: {knob} = {v} ({'your choice' if who == 'you' else 'from a recipe' if who == 'recipe' else 'detected'})")
+        lines = recipes.tried_lines(p, kind, key) if kind != "installs" else []
+        if lines: print("tried so far:\n" + "\n".join("  " + l for l in lines))
         return
+    if a.action in ("helped", "undo"):
+        if kind == "installs" or not recipes.tried(p, kind, key): sys.exit(f"{label}: nothing has been tried yet")
+        last = recipes.change_text(recipes.tried(p, kind, key)[-1])
+        if a.action == "helped":
+            recipes.set_verdict(p, kind, key, -1, "helped"); print(f"{label}: noted that this helped: {last}"); return
+        cur = recipes.undo_try(p, kind, key)
+        if kind == "programs": recipes.apply_program(p, key, cur, ConsoleReporter(), exe_path)
+        else: setup.after_change(p, ConsoleReporter(), force=True)
+        print(f"{label}: put back and noted as not helping: {last}"); return
     if a.action == "reset":
         changed = recipes.reset(p, kind, key)
         if kind == "programs": recipes.apply_program(p, key, {}, ConsoleReporter(), exe_path)
@@ -293,7 +304,8 @@ def cmd_recipe(a):
         return
     if a.action == "share":
         settings = {k: v for k, (v, who) in recipes.effective(p, kind, key).items() if who == "you"}
-        url = recipes.share_url(p, kind, key, settings, a.symptom or "", prog.version if prog else None, worked=not a.failed)
+        url = recipes.share_url(p, kind, key, settings, a.symptom or "", prog.version if prog else None, worked=not a.failed,
+                                history=(recipes.tried_lines(p, kind, key)[-10:] if kind != "installs" else None))
         print("Open this link to send the recipe in (nothing is sent until you press Submit there):\n" + url)
         return
 
@@ -490,10 +502,10 @@ def main(argv=None):
                       description=f"{recipes.UNNECESSARY}\n\nSettings: " + "; ".join(f"{k}: {', '.join(v)}" for k, v in recipes.KNOBS['programs'].items())
                                   + "\n\n" + "\n".join(f"rendering={k}: {v}" for k, v in recipes.RENDERING_TEXT.items()),
                       formatter_class=argparse.RawDescriptionHelpFormatter)
-    s.add_argument("action", choices=["list", "show", "set", "reset", "share", "update"])
+    s.add_argument("action", choices=["list", "show", "set", "reset", "helped", "undo", "share", "update"])
     s.add_argument("kind", nargs="?", choices=["program", "plugin", "install"])
     s.add_argument("name", nargs="?", help="program name (or part of it), a bridged plugin's file name, or an installer's file name")
-    s.add_argument("settings", nargs="*", help="for set: rendering=wine wm_away=on browser_software_gl=on; for an install: silent=on winver=win8 ...")
+    s.add_argument("settings", nargs="*", help="for set: rendering=wine wm_away=on hide_wine=on winver=win11 (a plugin: dpi_aware=on); for an install: silent=on winver=win8 ...")
     s.add_argument("--symptom", help="for share: what you saw, in a sentence")
     s.add_argument("--failed", action="store_true", help="for share: report that the setting did not help")
     s.set_defaults(f=cmd_recipe)

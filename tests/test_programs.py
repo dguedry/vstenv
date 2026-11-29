@@ -334,6 +334,22 @@ class WatchProgramThreadTest(unittest.TestCase):
                 proc = programs.run(p, prog)
             self.assertFalse(hasattr(proc, "vstenv_watch"), "no thread for the default no-op")
 
+    def test_a_programs_settings_reach_its_environment(self):
+        """Hide Wine for a program is a variable it is started with (recipes.program_env)."""
+        from unittest import mock
+        from vstenv import recipes
+        from vstenv.wine import Prefix, WineBuild
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(recipes, "FETCHED", Path(tmp) / "none.json"):
+            p = Prefix(Path(tmp) / "prefix", WineBuild(Path(tmp) / "wine")); p.drive_c.mkdir(parents=True)
+            class Proc: pass
+            def env_for(exe):
+                with mock.patch("vstenv.vendors.for_program", return_value=None), mock.patch.object(p, "spawn", return_value=Proc()) as spawn:
+                    programs.run(p, programs.Program(name="X", exe=exe))
+                return spawn.call_args.kwargs["env"] or {}
+            self.assertNotIn("WINE_HIDE_WINE_VERSION", env_for(r"C:\x\App.exe"))
+            recipes.set_choice(p, "programs", "App.exe", hide_wine="on")
+            self.assertEqual(env_for(r"C:\x\App.exe").get("WINE_HIDE_WINE_VERSION"), "1")
+
 
 class CmdArgvTest(unittest.TestCase):
     """A cmd /c line goes through a batch file: Wine's argv quoting mangles its inner quotes."""

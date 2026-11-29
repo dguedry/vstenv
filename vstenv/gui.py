@@ -115,6 +115,18 @@ _DND_TEXT = {"auto": "Off. Dragging files onto plugins, and dragging sounds or M
 _GL_TEXT = {"auto": "Hardware rendering with the full-frame presentation flags, unless the prefix-wide switch in the menu is on.",
             "on": "The embedded browser draws in software. Try it when its window stays blank or black.",
             "off": "Hardware rendering, whatever the prefix-wide switch says."}
+_HIDE_WINE_PROGRAM_TEXT = {"auto": "Off.",
+                           "on": "Try it for a program whose panels or artwork stay empty (JUCE 8.0.13 or later). Never for iLok-protected programs: they stop working.",
+                           "off": "The program can see it runs under Wine."}
+_WINVER_LABELS = {"auto": "Auto", "win7": "Windows 7", "win8": "Windows 8", "win10": "Windows 10", "win11": "Windows 11"}
+_WINVER_TEXT = {"auto": "The version the whole Wine setup reports (Windows 10).",
+                "win7": "Try it when the program wants an older Windows.", "win8": "Try it when the program wants an older Windows.",
+                "win10": "Windows 10, whatever the rest of the setup reports.",
+                "win11": "Try it when the program says this Windows is too old or not supported."}
+_DPI_TEXT = {"auto": "What the app detected: on for Jamstix 4, off for the rest.",
+             "on": "Try it when the plugin's window never opens, or opens empty: some plugins wait for a DAW that handles high-resolution screens.",
+             "off": "The plugin is not told anything about high-resolution screens."}
+_VERDICT = {"helped": "helped", "no": "did not help", "": "no verdict yet"}
 _WHO = {"you": "your choice", "recipe": "a shared recipe", "auto": "what the app detected"}
 
 def remedies_label(settings):
@@ -138,12 +150,16 @@ class TroubleshootDialog(Adw.Dialog):
         if kind == "plugins":
             self.rows["hide_wine"] = self._combo(g, "Hide Wine from the plugin", _TRI_LABELS, _HIDE_WINE_TEXT, eff["hide_wine"])
             self.rows["force_dnd"] = self._combo(g, "Drop files onto the plugin in REAPER", _TRI_LABELS, _DND_TEXT, eff["force_dnd"])
+            self.rows["dpi_aware"] = self._combo(g, "High-resolution screen support", _TRI_LABELS, _DPI_TEXT, eff["dpi_aware"])
         if kind == "programs":
             self.rows["wm_away"] = self._combo(g, unmanaged.LABEL, _TRI_LABELS, _WM_TEXT, eff["wm_away"])
+            self.rows["hide_wine"] = self._combo(g, "Hide Wine from the program", _TRI_LABELS, _HIDE_WINE_PROGRAM_TEXT, eff["hide_wine"])
+            self.rows["winver"] = self._combo(g, "Windows version it sees", _WINVER_LABELS, _WINVER_TEXT, eff["winver"])
             if is_browser:
                 self.rows["browser_software_gl"] = self._combo(g, "Software rendering for its browser window", _TRI_LABELS, _GL_TEXT,
                                                                eff["browser_software_gl"])
         page.add(g)
+        page.add(self._tried_group())
         g2 = Adw.PreferencesGroup(title="Share what you found",
                                   description="A setting that fixed something here can help the next person. Share opens a "
                                               "prefilled issue on the project's GitHub in your browser; nothing is sent until "
@@ -174,6 +190,35 @@ class TroubleshootDialog(Adw.Dialog):
         group.add(row)
         return row
 
+    def _tried_group(self):
+        """What has been changed for this program or plugin, newest first, and whether
+        it helped. The newest change without a verdict asks for one: 'No, undo it'
+        puts the setting back, so settings that did nothing do not pile up."""
+        entries = recipes.tried(self.win.prefix, self.kind, self.key)
+        what = "program" if self.kind == "programs" else "plugin"
+        g = Adw.PreferencesGroup(title="What you have tried",
+                                 description="Change one setting at a time, press Apply, then start the " + what + " and look. "
+                                             + ("Nothing has been tried yet." if not entries else "Newest first."))
+        last = len(entries) - 1
+        for i in range(last, max(last - 8, -1), -1):
+            e = entries[i]
+            row = Adw.ActionRow(title=GLib.markup_escape_text(recipes.change_text(e)), title_lines=0, subtitle=f"{e['when']} · {_VERDICT[e['verdict']]}")
+            if i == last and not e["verdict"]:
+                row.set_subtitle(f"{e['when']} · did it help?")
+                yes = Gtk.Button(label="It helped", valign=Gtk.Align.CENTER, css_classes=["flat"])
+                no = Gtk.Button(label="No, undo it", valign=Gtk.Align.CENTER, css_classes=["flat"])
+                def helped(_b, row=row, e=e, yes=yes, no=no):
+                    recipes.set_verdict(self.win.prefix, self.kind, self.key, -1, "helped")
+                    row.set_subtitle(f"{e['when']} · helped"); yes.set_visible(False); no.set_visible(False)
+                yes.connect("clicked", helped); no.connect("clicked", lambda *_: self.undo_last())
+                row.add_suffix(yes); row.add_suffix(no)
+            g.add(row)
+        return g
+
+    def undo_last(self):
+        cur = recipes.undo_try(self.win.prefix, self.kind, self.key)
+        self.close(); self.win.apply_recipe(self.kind, self.key, self.label, cur, self.exe_path)
+
     def values(self) -> dict:
         return {knob: row.vstenv_keys[row.get_selected()] for knob, row in self.rows.items()}
 
@@ -188,7 +233,8 @@ class TroubleshootDialog(Adw.Dialog):
         self.close(); self.win.apply_recipe(self.kind, self.key, self.label, {}, self.exe_path)
 
     def share(self):
-        url = recipes.share_url(self.win.prefix, self.kind, self.key, self.values(), self.symptom.get_text().strip(), self.version)
+        url = recipes.share_url(self.win.prefix, self.kind, self.key, self.values(), self.symptom.get_text().strip(), self.version,
+                                history=recipes.tried_lines(self.win.prefix, self.kind, self.key)[-10:])
         Gtk.UriLauncher(uri=url).launch(self.win, None, None)
 
 

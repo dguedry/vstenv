@@ -167,8 +167,11 @@ loads these plugins too.
 2. **A program or plugin that draws wrong, flickers or misbehaves:** click the
    gear button beside it (on the Programs tab, or beside a plugin on the Plugins
    tab). **Troubleshoot** offers a few settings to try, each with a line on when
-   it helps. Keep the one that works. **Share this recipe…** sends your fix to
-   the project, so it can reach everyone else too.
+   it helps. Change one at a time, press **Apply**, then start the program (or
+   reload the plugin) and look. The dialog keeps a list of **what you have
+   tried**: say **It helped** to keep a change, or **No, undo it** to put it
+   back. **Share this recipe…** sends your fix to the project, so it can reach
+   everyone else too.
 3. **An installer that fails:** the app explains what went wrong where it can,
    and offers ways to run it again, with the most likely one first. **Share this
    failure…** reports it.

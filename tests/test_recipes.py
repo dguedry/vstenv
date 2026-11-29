@@ -193,3 +193,100 @@ class ShareTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MoreKnobsTest(unittest.TestCase):
+    """Fixes that were one vendor's alone, as settings anyone can try: hide Wine and the
+    Windows version for a program, a DPI-aware host for a plugin."""
+    def test_hide_wine_for_a_program_is_a_launch_variable(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(recipes, "FETCHED", Path(tmp) / "none.json"):
+            p = FakePrefix(tmp)
+            self.assertEqual(recipes.program_env(p, "X.exe"), {})
+            recipes.set_choice(p, "programs", "X.exe", hide_wine="on")
+            self.assertEqual(recipes.program_env(p, "X.exe"), {"WINE_HIDE_WINE_VERSION": "1"})
+            self.assertEqual(recipes.program_env(p, "Y.exe"), {})
+
+    def test_windows_version_is_written_for_the_exe_and_taken_back(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(recipes, "FETCHED", Path(tmp) / "none.json"):
+            p = FakePrefix(tmp); key = r"HKCU\Software\Wine\AppDefaults\X.exe"
+            self.assertIn("winver=win11", recipes.apply_program(p, "X.exe", {"winver": "win11"}))
+            self.assertEqual(p.values[key]["Version"], "win11")
+            self.assertEqual(recipes.apply_program(p, "X.exe", {"winver": "win11"}), [])        # in place: nothing to do
+            self.assertIn("winver=auto", recipes.apply_program(p, "X.exe", {}))
+            self.assertNotIn("Version", p.values[key])
+
+    def test_a_version_someone_else_wrote_is_left_alone(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(recipes, "FETCHED", Path(tmp) / "none.json"):
+            p = FakePrefix(tmp); key = r"HKCU\Software\Wine\AppDefaults\V.exe"
+            p.reg_add(key, "Version", "win81")                                                   # a vendor module's
+            self.assertEqual(recipes.apply_program(p, "V.exe", {}), [])
+            self.assertEqual(p.values[key]["Version"], "win81")
+
+    def test_a_dpi_aware_host_for_a_plugin_and_off_for_a_vendors(self):
+        from vstenv import dcomp
+        class V:
+            def plugin_host_env(self, p): return [("/jamstix4.", "WINE_DPI_AWARENESS=2"), ("/jamstix4.", "WINEDLLOVERRIDES=rtscom=d")]
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(recipes, "FETCHED", Path(tmp) / "none.json"), \
+             mock.patch("vstenv.vendors.all", return_value=[V()]):
+            p = FakePrefix(tmp)
+            recipes.set_choice(p, "plugins", "Other.vst3", dpi_aware="on")
+            env = dcomp.all_plugin_host_env(p)
+            self.assertIn(("Other.vst3", "WINE_DPI_AWARENESS=2"), env); self.assertIn(("/jamstix4.", "WINE_DPI_AWARENESS=2"), env)
+            recipes.set_choice(p, "plugins", "Jamstix4.dll", dpi_aware="off")
+            env = dcomp.all_plugin_host_env(p)
+            self.assertNotIn(("/jamstix4.", "WINE_DPI_AWARENESS=2"), env)
+            self.assertIn(("/jamstix4.", "WINEDLLOVERRIDES=rtscom=d"), env)                      # only that variable is turned off
+
+
+class TriedTest(unittest.TestCase):
+    """A running list of what was changed for a program or plugin, and whether it helped."""
+    def test_every_change_is_listed_with_what_it_was_before(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(recipes, "FETCHED", Path(tmp) / "none.json"):
+            p = FakePrefix(tmp)
+            recipes.set_choice(p, "programs", "X.exe", hide_wine="on")
+            recipes.set_choice(p, "programs", "X.exe", hide_wine="on")                           # nothing changed: not listed again
+            recipes.set_choice(p, "programs", "X.exe", rendering="wine", winver="win8")
+            t = recipes.tried(p, "programs", "X.exe")
+            self.assertEqual([e["changes"] for e in t], [{"hide_wine": ["auto", "on"]}, {"rendering": ["auto", "wine"], "winver": ["auto", "win8"]}])
+            self.assertEqual(recipes.change_text(t[0]), "Hide Wine: Auto → On")
+            self.assertEqual(recipes.tried(p, "programs", "Other.exe"), [])
+            self.assertIn("no verdict yet", recipes.tried_lines(p, "programs", "X.exe")[0])
+
+    def test_a_reset_is_listed_too(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(recipes, "FETCHED", Path(tmp) / "none.json"):
+            p = FakePrefix(tmp)
+            recipes.set_choice(p, "plugins", "S.vst3", dpi_aware="on"); recipes.reset(p, "plugins", "S.vst3")
+            self.assertEqual(recipes.tried(p, "plugins", "S.vst3")[-1]["changes"], {"dpi_aware": ["on", "auto"]})
+
+    def test_helped_is_remembered(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(recipes, "FETCHED", Path(tmp) / "none.json"):
+            p = FakePrefix(tmp)
+            recipes.set_choice(p, "programs", "X.exe", hide_wine="on")
+            self.assertTrue(recipes.set_verdict(p, "programs", "X.exe", -1, "helped"))
+            self.assertEqual(recipes.tried(p, "programs", "X.exe")[-1]["verdict"], "helped")
+            self.assertFalse(recipes.set_verdict(p, "programs", "Nothing.exe", -1, "helped"))
+
+    def test_undo_puts_the_setting_back_and_says_it_did_not_help(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(recipes, "FETCHED", Path(tmp) / "none.json"):
+            p = FakePrefix(tmp)
+            recipes.set_choice(p, "programs", "X.exe", rendering="wine")
+            recipes.set_choice(p, "programs", "X.exe", hide_wine="on")
+            cur = recipes.undo_try(p, "programs", "X.exe")
+            self.assertEqual(cur, {"rendering": "wine"})                                          # only the last change went back
+            t = recipes.tried(p, "programs", "X.exe")
+            self.assertEqual(len(t), 2); self.assertEqual(t[-1]["verdict"], "no")                 # the undo is not a new entry
+
+    def test_a_damaged_list_reads_as_empty_and_an_installers_remedy_is_not_listed(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(recipes, "FETCHED", Path(tmp) / "none.json"):
+            p = FakePrefix(tmp); (p.drive_c / recipes.TRIED).write_text("{not json")
+            self.assertEqual(recipes.tried(p, "programs", "X.exe"), [])
+            recipes.set_choice(p, "installs", "Setup.exe", winver="win8")
+            self.assertEqual(recipes.tried(p, "installs", "Setup.exe"), [])
+
+    def test_a_shared_recipe_carries_what_was_tried(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(recipes, "FETCHED", Path(tmp) / "none.json"), \
+             mock.patch.object(recipes, "environment", return_value={"vstenv": "0", "gpu": "g", "session": "s"}):
+            p = FakePrefix(tmp)
+            recipes.set_choice(p, "programs", "X.exe", hide_wine="on")
+            _title, body = recipes.share_text(p, "programs", "X.exe", {"hide_wine": "on"}, history=recipes.tried_lines(p, "programs", "X.exe"))
+            self.assertIn("Hide Wine: Auto → On", body)

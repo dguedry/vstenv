@@ -315,6 +315,20 @@ Health lists every check behind these; when one fails it names the fix.
   window colours (Plasma) or set to GNOME's light or dark window colours (from
   `gsettings` color-scheme, else a `-dark` gtk-theme), and only written when
   they changed. `XDG_CURRENT_DESKTOP` decides which source is tried first.
+  Three fixes that began as one vendor's are settings anyone can try. *Hide Wine
+  from the program* (`hide_wine=on`) starts a standalone program with
+  `WINE_HIDE_WINE_VERSION=1`, as *Hide Wine from the plugin* does for a plugin's
+  host; never for iLok-protected programs. *Windows version it sees*
+  (`winver=win7|win8|win10|win11`) writes the version for that exe alone
+  (`AppDefaults\<exe>\Version`, with a marker so that only a version this
+  setting wrote is removed again). For a plugin, *High-resolution screen support*
+  (`dpi_aware=on`) runs its host with `WINE_DPI_AWARENESS=2`, which Jamstix 4
+  needs to open its editor and gets on its own.
+  The dialog also keeps *what you have tried* for each program and plugin
+  (`vstenv-recipes-tried.json` in the prefix): every change with the value it
+  replaced, the date, and whether it helped. *No, undo it* puts the last change
+  back; `vstenv recipe show`, `helped` and `undo` do the same from a terminal. A
+  shared recipe carries the list, so a maintainer sees what did not help.
   *Drop files onto the plugin in REAPER* is yabridge's own `editor_force_dnd`.
   yabridge already handles drag and drop in both directions (X11/XWayland),
   but REAPER's FX window registers itself as a drop target and catches files
