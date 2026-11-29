@@ -490,6 +490,10 @@ class Window(Adw.ApplicationWindow):
     def build_plugins(self):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self.daw_banner = Adw.Banner(revealed=False); box.append(self.daw_banner)
+        # A yabridge from a distribution package (or the AUR) beside ours: the DAW may load that one and run
+        # the plugins with the system Wine. Health has said so since v0.1.142, where it was missed (#37).
+        self.sysyab_banner = Adw.Banner(revealed=False, button_label="Details"); box.append(self.sysyab_banner)
+        self.sysyab_banner.connect("button-clicked", lambda *_: self.stack.set_visible_child_name("health"))
         bar, self.plugins_search = _search_bar(lambda: self.refresh_plugins(cached=True))
         box.append(bar)
         page = Adw.PreferencesPage(vexpand=True); box.append(page)
@@ -506,10 +510,13 @@ class Window(Adw.ApplicationWindow):
     def _plugin_filter(self) -> Filter:
         return Filter(self.plugins_search.get_text() if hasattr(self, "plugins_search") else "")
 
-    def _draw_plugins(self, prods, notes, progs, bridged, dc, state):
+    def _draw_plugins(self, prods, notes, progs, bridged, dc, state, sysyab=()):
         """Draw the plugins page from data already fetched. Separate from the
         fetch so the search box can re-draw without touching the prefix."""
-        self._plugins_data = dict(prods=prods, notes=notes, progs=progs, bridged=bridged, dc=dc, state=state)
+        self._plugins_data = dict(prods=prods, notes=notes, progs=progs, bridged=bridged, dc=dc, state=state, sysyab=sysyab)
+        if sysyab: self.sysyab_banner.set_title(f"A second yabridge is installed on this system ({sysyab[0]}). Your DAW may use it and run "
+                                                "plugins with the wrong Wine: uninstall your distribution's yabridge package.")
+        self.sysyab_banner.set_revealed(bool(sysyab))
         if state == "missing": self.daw_banner.set_title("Plugins are not bridged: a DAW would run them with the host's wine and damage the prefix — run Re-run setup / repair.")
         self.daw_banner.set_revealed(state != "active")
         for vid, g in self.product_groups.items():
@@ -579,7 +586,9 @@ class Window(Adw.ApplicationWindow):
             state, detail = yabridge.plugin_wine_status(self.prefix)
             try: dc = dcomp.program_exes(self.prefix)
             except Exception: dc = []
-            ui(lambda: self._draw_plugins(prods, notes, progs, bridged, dc, state))
+            try: sysyab = tuple(yabridge.system_installs())
+            except Exception: sysyab = ()
+            ui(lambda: self._draw_plugins(prods, notes, progs, bridged, dc, state, sysyab))
         threading.Thread(target=work, daemon=True).start()
 
     # ---- programs page ------------------------------------------------------------------
