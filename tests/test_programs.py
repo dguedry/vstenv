@@ -346,7 +346,7 @@ class WatchProgramThreadTest(unittest.TestCase):
                 with mock.patch("vstenv.vendors.for_program", return_value=None), mock.patch.object(p, "spawn", return_value=Proc()) as spawn:
                     programs.run(p, programs.Program(name="X", exe=exe))
                 return spawn.call_args.kwargs["env"] or {}
-            self.assertEqual(env_for(r"C:\Program Files\Steinberg\Cubase 14\Cubase14.exe").get("WINE_RT_THREADS"), "1")
+            self.assertNotIn("WINE_RT_THREADS", env_for(r"C:\Program Files\Steinberg\Cubase 14\Cubase14.exe"))   # nothing is guessed from a name
             self.assertNotIn("WINE_RT_THREADS", env_for(r"C:\x\SINE Player.exe"))
             recipes.set_choice(p, "programs", "SINE Player.exe", audio_helpers="on")
             self.assertEqual(env_for(r"C:\x\SINE Player.exe").get("WINE_RT_THREADS"), "1")

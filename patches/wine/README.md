@@ -770,8 +770,8 @@ priority drops.
 **Only programs that ask.** The policy applies to a process started with
 `WINE_RT_THREADS=1` in its environment (the server reads `/proc/<pid>/environ`
 once per process; a child inherits the variable). vstenv sets it for a program
-whose `audio_helpers` setting is on: Cubase by default, any other program through
-Troubleshoot or `vstenv recipe set program NAME audio_helpers=on`
+whose `audio_helpers` setting is on: off by default, set per program in
+Troubleshoot, by a shared recipe, or with `vstenv recipe set program NAME audio_helpers=on`
 (`recipes.audio_helpers`, `programs.run`). Why not everywhere: with no gate, SINE
 Player standalone (`REALTIME_PRIORITY_CLASS`) had all 24 of its threads at `FF`
 75 to 80, the window thread, `wined3d_cs` and wininet's among them; 70 to 80 is

@@ -196,17 +196,17 @@ if __name__ == "__main__":
 
 
 class AudioHelpersTest(unittest.TestCase):
-    """Realtime audio helper threads are per program: on for Cubase, off for the rest, and the user's choice wins."""
-    def test_on_for_cubase_and_off_for_everything_else(self):
+    """Realtime audio helper threads are per program and off until the user or a shared recipe turns them on: no guessing by name."""
+    def test_off_for_every_program_by_default(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(recipes, "FETCHED", Path(tmp) / "none.json"):
             p = FakePrefix(tmp)
-            for exe in ("Cubase14.exe", "Cubase16.exe", "cubase15.EXE"): self.assertTrue(recipes.audio_helpers(p, exe), exe)
-            for exe in ("SINE Player.exe", "Native Access.exe", "CubaseSetup.exe", "Kontakt 8.exe"): self.assertFalse(recipes.audio_helpers(p, exe), exe)
-    def test_the_users_choice_wins_both_ways(self):
-        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(recipes, "FETCHED", Path(tmp) / "none.json"):
+            for exe in ("Cubase14.exe", "SINE Player.exe", "Native Access.exe"): self.assertFalse(recipes.audio_helpers(p, exe), exe)
+    def test_a_shared_recipe_turns_it_on_and_the_users_choice_wins(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(recipes, "FETCHED", _table(tmp, {"programs": {"Daw.exe": {"audio_helpers": "on"}}})):
             p = FakePrefix(tmp)
-            recipes.set_choice(p, "programs", "Cubase14.exe", audio_helpers="off"); self.assertFalse(recipes.audio_helpers(p, "Cubase14.exe"))
-            recipes.set_choice(p, "programs", "Reaper.exe", audio_helpers="on"); self.assertTrue(recipes.audio_helpers(p, "Reaper.exe"))
+            self.assertTrue(recipes.audio_helpers(p, "Daw.exe")); self.assertFalse(recipes.audio_helpers(p, "Other.exe"))
+            recipes.set_choice(p, "programs", "Daw.exe", audio_helpers="off"); self.assertFalse(recipes.audio_helpers(p, "Daw.exe"))
+            recipes.set_choice(p, "programs", "Other.exe", audio_helpers="on"); self.assertTrue(recipes.audio_helpers(p, "Other.exe"))
     def test_the_knob_is_for_programs_only_and_has_its_text(self):
         self.assertIn("audio_helpers", recipes.KNOBS["programs"]); self.assertNotIn("audio_helpers", recipes.KNOBS["plugins"])
         self.assertIn("audio_helpers", recipes.KNOB_TEXT)
