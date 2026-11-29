@@ -1,7 +1,7 @@
 """Command-line front end. Every subcommand is a thin call into the package."""
 import argparse, sys, time
 from pathlib import Path
-from . import __version__, APP_NAME, paths, wine, yabridge, doctor, prefixes, programs, setup, vendors, menu, unmanaged, recipes
+from . import __version__, APP_NAME, paths, wine, yabridge, doctor, prefixes, programs, setup, vendors, menu, unmanaged, recipes, library
 from .progress import ConsoleReporter
 
 def _prefix(create=False) -> wine.Prefix:
@@ -263,6 +263,11 @@ def cmd_recipe(a):
         return
     if a.action == "update":
         recipes.update(ConsoleReporter()); return
+    if a.action == "signin":
+        who = library.sign_in()
+        print(f"signed in to the library as {who.get('name', '?')}"); return
+    if a.action == "signout":
+        library.sign_out(); print("signed out of the library"); return
     if not a.kind or not a.name: sys.exit(f"usage: {APP_NAME} recipe {a.action} program|plugin <name> ...")
     key, label, prog, exe_path = _recipe_target(p, a.kind, a.name)
     if a.action == "show":
@@ -304,9 +309,28 @@ def cmd_recipe(a):
         return
     if a.action == "share":
         settings = {k: v for k, (v, who) in recipes.effective(p, kind, key).items() if who == "you"}
-        url = recipes.share_url(p, kind, key, settings, a.symptom or "", prog.version if prog else None, worked=not a.failed,
-                                history=(recipes.tried_lines(p, kind, key)[-10:] if kind != "installs" else None))
-        print("Open this link to send the recipe in (nothing is sent until you press Submit there):\n" + url)
+        if a.failed:
+            # Nothing worked: that is a report for a person, on GitHub, not a recipe
+            url = recipes.share_url(p, kind, key, settings, a.symptom or "", prog.version if prog else None, worked=False,
+                                    history=(recipes.tried_lines(p, kind, key)[-10:] if kind != "installs" else None))
+            print("Open this link to send the report in (nothing is sent until you press Submit there):\n" + url)
+            return
+        if not settings: sys.exit(f"{label}: nothing to share -- every setting is still what the app detected")
+        if not a.symptom: sys.exit("say what was wrong: --symptom \"...\"")
+        if not library.signed_in(): print("your browser is opening Google's sign-in page; choose an account there and come back")
+        try: r = library.share(kind, key, settings, a.symptom, prog.version if prog else None, recipes.environment(p))
+        except library.LibraryError as e: sys.exit(str(e))
+        print(f"{label}: " + ("the library already had this recipe, and now knows it helped you too" if r.get("same")
+                              else "shared; it reaches every VST Environment within a day"))
+        recipes.update()
+        return
+    if a.action == "vote":
+        entry = recipes.table()[kind].get(key)
+        if not entry or not entry.get("id"): sys.exit(f"{label}: the library has no recipe for it")
+        if not a.settings or a.settings[0] not in ("helped", "failed"): sys.exit(f"usage: {APP_NAME} recipe vote {a.kind} \"{a.name}\" helped|failed")
+        try: r = library.vote(entry["id"], a.settings[0] == "helped", recipes.environment(p))
+        except library.LibraryError as e: sys.exit(str(e))
+        print(f"{label}: noted; {r.get('helped', 0)} said it helped, {r.get('failed', 0)} that it did not")
         return
 
 def cmd_run(a):
@@ -502,12 +526,12 @@ def main(argv=None):
                       description=f"{recipes.UNNECESSARY}\n\nSettings: " + "; ".join(f"{k}: {', '.join(v)}" for k, v in recipes.KNOBS['programs'].items())
                                   + "\n\n" + "\n".join(f"rendering={k}: {v}" for k, v in recipes.RENDERING_TEXT.items()),
                       formatter_class=argparse.RawDescriptionHelpFormatter)
-    s.add_argument("action", choices=["list", "show", "set", "reset", "helped", "undo", "share", "update"])
+    s.add_argument("action", choices=["list", "show", "set", "reset", "helped", "undo", "share", "vote", "update", "signin", "signout"])
     s.add_argument("kind", nargs="?", choices=["program", "plugin", "install"])
     s.add_argument("name", nargs="?", help="program name (or part of it), a bridged plugin's file name, or an installer's file name")
     s.add_argument("settings", nargs="*", help="for set: rendering=wine wm_away=on hide_wine=on winver=win11 (a plugin: dpi_aware=on); for an install: silent=on winver=win8 ...")
-    s.add_argument("--symptom", help="for share: what you saw, in a sentence")
-    s.add_argument("--failed", action="store_true", help="for share: report that the setting did not help")
+    s.add_argument("--symptom", help="for share: what was wrong, in a sentence")
+    s.add_argument("--failed", action="store_true", help="for share: nothing helped; opens a report on GitHub instead of sharing a recipe")
     s.set_defaults(f=cmd_recipe)
     s = sp.add_parser("unmanaged", help=f"{unmanaged.LABEL.lower()} for one program (menus that flash and close)",
                       description=unmanaged.EXPLAIN)

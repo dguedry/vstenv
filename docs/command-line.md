@@ -20,7 +20,8 @@ vstenv recipe list | show program|plugin NAME | set program|plugin NAME renderin
 vstenv recipe set program NAME hide_wine=on | winver=win7|win8|win10|win11      | dpi_aware=on|off      set plugin NAME dpi_aware=on
 vstenv recipe show program|plugin NAME     its settings, and the list of what has been tried
 vstenv recipe helped | undo program|plugin NAME     the last change helped; or it did not: put it back
-vstenv recipe reset program|plugin NAME | share program|plugin NAME [--symptom "..."] [--failed] | update
+vstenv recipe reset program|plugin NAME | share program|plugin NAME --symptom "..." | vote program|plugin NAME helped|failed | update
+vstenv recipe share ... --failed     nothing helped: opens a report on GitHub instead     | signin | signout     (the community library)
 vstenv wineasio [status|enable|disable] | set NAME VALUE | settings    an ASIO driver over PipeWire/JACK, off by default (Health → Audio)
 ```
 

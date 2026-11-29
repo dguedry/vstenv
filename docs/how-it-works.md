@@ -339,18 +339,30 @@ Health lists every check behind these; when one fails it names the fix.
   `yabridge.toml`. yabridge applies the first section that matches, so any
   section you write yourself above that block still takes precedence.
 - **Recipes** — a setting that fixed something for you can fix it for the
-  next person. *Share this recipe…* in the Troubleshoot dialog opens a
-  prefilled issue on this project's GitHub in your browser, with the
-  settings, your one-line description of the symptom and the facts a
-  maintainer needs (vstenv, Wine and DXVK versions, GPU, session type);
-  nothing is sent until you press Submit there. Merged recipes live in
-  [`vstenv/recipes.json`](../vstenv/recipes.json); the app ships a copy and
-  fetches a newer one from the repository at setup, so a recipe reaches
-  everyone without a release. A recipe can only set values from the fixed
-  menu above — no commands, no paths — so the worst a bad one can do is make
-  one program draw wrong until it is reset. The built-in detection stays the
-  default; a recipe narrows it for one named program or plugin. No recipe is
-  needed for the vendor fixes in "What needs help": those are not settings.
+  next person. *Share this recipe…* in the Troubleshoot dialog sends it to
+  the community library (`library.stagerig.org`, the same service that keeps
+  StageRig's shared sounds; `vstenv/library.py` is the client, and the API is
+  described in stagerig.org's `library/SCHEMA.md`): the settings, your
+  one-line description of the symptom and the facts the next person needs
+  (vstenv, Wine and DXVK versions, GPU, session type, distribution). It is
+  published the moment it is sent. The app fetches the library's table at
+  setup and once a day (`~/.local/share/vstenv/recipes.json`, over the copy
+  shipped in [`vstenv/recipes.json`](../vstenv/recipes.json)), so a recipe
+  reaches everyone within a day, without a release. For each program the
+  table carries the one recipe that stands: the most people said helped,
+  minus those who said it did not; the Troubleshoot dialog shows it, with
+  *It helped* and *It did not help*, and a recipe more people found wanting
+  than helped by is withdrawn by itself. Sharing and voting sign you in with
+  Google once, in the browser (the same loopback flow StageRig uses: Google
+  sends the browser back to a page the app serves on 127.0.0.1 for a moment,
+  and the library trades the code for a session, since Google's desktop
+  clients need a secret for that and the secret lives only there). A recipe
+  can only set values from the fixed menu above — no commands, no paths —
+  and the app cleans the fetched table against that menu again, so the worst
+  a bad one can do is make one program draw wrong until it is reset. The
+  built-in detection stays the default; a recipe narrows it for one named
+  program or plugin. No recipe is needed for the vendor fixes in "What needs
+  help": those are not settings.
 - **A failed install ends in things to try, not a toast.** The installer's
   output is kept (`logs/install-<file>.log`) and every attempt is journaled
   (`logs/installs.jsonl`). When one fails, the app says what the exit code and

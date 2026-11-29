@@ -47,12 +47,16 @@ class TableTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             f = Path(tmp) / "dl" / "recipes.json"
             with mock.patch.object(recipes, "FETCHED", f), \
-                 mock.patch("vstenv.download.text", return_value=json.dumps({"programs": {"A.exe": {"rendering": "wine", "evil": 1}}})):
+                 mock.patch("vstenv.library.table_text", return_value=json.dumps({"programs": {"A.exe": {"rendering": "wine", "evil": 1, "id": "abc", "helped": 3, "failed": 1, "by": "Al B."}}})):
                 self.assertTrue(recipes.update())
-            self.assertEqual(json.loads(f.read_text())["programs"], {"A.exe": {"rendering": "wine"}})
-            with mock.patch.object(recipes, "FETCHED", f), mock.patch("vstenv.download.text", side_effect=OSError("offline")):
+            self.assertEqual(json.loads(f.read_text())["programs"], {"A.exe": {"rendering": "wine", "id": "abc", "helped": 3, "failed": 1, "by": "Al B."}})
+            with mock.patch.object(recipes, "FETCHED", f), mock.patch("vstenv.library.table_text", side_effect=OSError("offline")):
                 self.assertFalse(recipes.update())
             self.assertTrue(f.exists())            # the earlier copy stays
+            # Fetched once a day: a fresh copy is left alone, a stale one is fetched again
+            with mock.patch.object(recipes, "FETCHED", f), mock.patch("vstenv.library.table_text", return_value="{}") as t:
+                self.assertFalse(recipes.update_if_stale()); t.assert_not_called()
+                self.assertTrue(recipes.update_if_stale(max_age=0)); t.assert_called_once()
 
 
 class ChoicesTest(unittest.TestCase):

@@ -5,7 +5,7 @@ from pathlib import Path
 import gi
 gi.require_version("Gtk", "4.0"); gi.require_version("Adw", "1")
 from gi.repository import Adw, GLib, Gtk, Gio, Gdk
-from . import __version__, APP_ID, APP_NAME, paths, wine, yabridge, doctor, programs, setup, vendors, menu, runtime, dcomp, unmanaged, recipes, webview2, plugfiles
+from . import __version__, APP_ID, APP_NAME, paths, wine, yabridge, doctor, programs, setup, vendors, menu, runtime, dcomp, unmanaged, recipes, webview2, plugfiles, library
 from .progress import Reporter, OK, FAIL, SKIP, RUN
 from .filtering import Filter
 
@@ -164,10 +164,13 @@ class TroubleshootDialog(Adw.Dialog):
                                                                eff["browser_software_gl"])
         page.add(g)
         page.add(self._tried_group())
+        shared = self._shared_group()
+        if shared is not None: page.add(shared)
         g2 = Adw.PreferencesGroup(title="Share what you found",
-                                  description="A setting that fixed something here can help the next person. Share opens a "
-                                              "prefilled issue on the project's GitHub in your browser; nothing is sent until "
-                                              "you press Submit there.")
+                                  description="A setting that fixed something here can help the next person. Share sends it to the "
+                                              "community library, where every VST Environment picks it up within a day: the settings "
+                                              "above, your sentence, and this machine's graphics, desktop and versions. Nothing about "
+                                              "you but your first name. The first time, your browser asks you to sign in with Google.")
         self.symptom = Adw.EntryRow(title="What was wrong, in a sentence"); g2.add(self.symptom)
         share = Adw.ActionRow(title="Share this recipe…", subtitle="With the settings chosen above", activatable=True)
         share.add_suffix(Gtk.Image(icon_name="go-next-symbolic")); share.connect("activated", lambda *_: self.share())
@@ -219,6 +222,30 @@ class TroubleshootDialog(Adw.Dialog):
             g.add(row)
         return g
 
+    def _shared_group(self):
+        """The recipe other players settled on for this program or plugin, when
+        the library has one: what it sets, who shared it, how many it helped; and
+        the two buttons that keep the count honest."""
+        entry = recipes.table()[self.kind].get(self.key)
+        if not entry or not entry.get("id"): return None
+        settings = {k: v for k, v in entry.items() if k in recipes.KNOBS[self.kind]}
+        g = Adw.PreferencesGroup(title="From other players",
+                                 description="What is applied here unless you choose otherwise above. Say whether it helped you: "
+                                             "a recipe more people found wanting than helped by is withdrawn by itself.")
+        helped, failed = int(entry.get("helped", 0)), int(entry.get("failed", 0))
+        row = Adw.ActionRow(title=GLib.markup_escape_text(", ".join(f"{k}={v}" for k, v in settings.items())), title_lines=0,
+                            subtitle=GLib.markup_escape_text((f"{entry['why']} · " if entry.get("why") else "") + f"shared by {entry.get('by', 'a player')} · "
+                                                             f"{helped} said it helped" + (f", {failed} that it did not" if failed else "")), subtitle_lines=0)
+        yes = Gtk.Button(label="It helped", valign=Gtk.Align.CENTER, css_classes=["flat"])
+        no = Gtk.Button(label="It did not help", valign=Gtk.Align.CENTER, css_classes=["flat"])
+        yes.connect("clicked", lambda *_: self.vote(entry["id"], True)); no.connect("clicked", lambda *_: self.vote(entry["id"], False))
+        row.add_suffix(yes); row.add_suffix(no); g.add(row)
+        return g
+
+    def vote(self, recipe_id, helped):
+        self.win.library_call(lambda: library.vote(recipe_id, helped, recipes.environment(self.win.prefix)),
+                              lambda r: f"Noted, thank you: {r.get('helped', 0)} said it helped, {r.get('failed', 0)} that it did not")
+
     def undo_last(self):
         cur = recipes.undo_try(self.win.prefix, self.kind, self.key)
         self.close(); self.win.apply_recipe(self.kind, self.key, self.label, cur, self.exe_path)
@@ -237,9 +264,14 @@ class TroubleshootDialog(Adw.Dialog):
         self.close(); self.win.apply_recipe(self.kind, self.key, self.label, {}, self.exe_path)
 
     def share(self):
-        url = recipes.share_url(self.win.prefix, self.kind, self.key, self.values(), self.symptom.get_text().strip(), self.version,
-                                history=recipes.tried_lines(self.win.prefix, self.kind, self.key)[-10:])
-        Gtk.UriLauncher(uri=url).launch(self.win, None, None)
+        settings = {k: v for k, v in self.values().items() if v != "auto"}
+        if not settings: self.win.toast("Nothing to share: every setting is still what the app detected"); return
+        why = self.symptom.get_text().strip()
+        if not why: self.win.toast("Say what was wrong, in a sentence: without it nobody can tell what the recipe fixes"); self.symptom.grab_focus(); return
+        self.win.library_call(lambda: library.share(self.kind, self.key, settings, why, self.version, recipes.environment(self.win.prefix)),
+                              lambda r: ("Thank you: the library already had this recipe, and now knows it helped you too" if r.get("same")
+                                         else f"Shared, thank you: {self.label}'s recipe reaches every VST Environment within a day"),
+                              after=lambda: threading.Thread(target=lambda: recipes.update(), daemon=True).start())
 
 
 class InstallFailedDialog(Adw.Dialog):
@@ -360,6 +392,8 @@ class Window(Adw.ApplicationWindow):
             # launcher blocks, registry keys) without waiting for a manual repair
             self.run_bg("Applying this update's fixes", lambda r: setup.upgrade_pass(self.prefix, r))
         else: self.refresh_all()
+        # The recipe table, once a day: a recipe shared anywhere reaches this app by tomorrow
+        if self.prefix is not None: threading.Thread(target=recipes.update_if_stale, daemon=True).start()
         if os.environ.get("VSTENV_PAGE"): self.stack.set_visible_child_name(os.environ["VSTENV_PAGE"])
         act = os.environ.get("VSTENV_ACTION")   # test hook: run an action at startup
         if act: GLib.timeout_add(500, lambda: ({"sync": self.sync, "setup": self.run_setup}[act](), False)[1])
@@ -895,22 +929,36 @@ class Window(Adw.ApplicationWindow):
         except Exception: pass
         d = Adw.AlertDialog(heading=f"{name} installed",
                             body=f"It worked with: {remedies_label(remedy)}. That is kept for this file, so installing it again "
-                                 "just works.\n\nShare it? That opens a prefilled issue on the project's GitHub in your browser; once "
-                                 "merged, everyone's app applies it to this installer by itself. It carries the file's name, size, maker "
-                                 "and version, how each attempt at it ended, and this machine's graphics and desktop. Nothing is sent "
-                                 "until you press Submit there.")
-        # Without this a reviewer sees that something worked, and not what was wrong.
+                                 "just works.\n\nShare it? It goes to the community library, and every VST Environment applies it to "
+                                 "this installer by itself from tomorrow. It carries the file's name, your sentence, and this machine's "
+                                 "graphics, desktop and versions; nothing about you but your first name. The first time, your browser "
+                                 "asks you to sign in with Google.")
+        # Without this the next person sees that something worked, and not what was wrong.
         symptom = Gtk.Entry(placeholder_text="What went wrong before, in a sentence"); d.set_extra_child(symptom)
         d.add_response("later", "Not now"); d.add_response("share", "Share this fix…")
         d.set_response_appearance("share", Adw.ResponseAppearance.SUGGESTED); d.set_default_response("share"); d.set_close_response("later")
         def resp(_d, r):
             if r == "share":
-                from . import report, remedies
-                try: tail = report.scrub(programs.log_path(Path(path)).read_text(errors="replace")[-6000:])
-                except OSError: tail = ""
-                Gtk.UriLauncher(uri=recipes.share_url(self.prefix, "installs", name, remedy, symptom.get_text().strip(), worked=True, extra=tail,
-                                                      facts=remedies.file_facts(Path(path)), history=programs.history(name))).launch(self, None, None)
+                self.library_call(lambda: library.share("installs", name, remedy, symptom.get_text().strip(), None, recipes.environment(self.prefix)),
+                                  lambda res: ("Thank you: the library already had this fix, and now knows it worked for you too" if res.get("same")
+                                               else f"Shared, thank you: {name}'s fix reaches every VST Environment within a day"))
         d.connect("response", resp); d.present(self)
+
+    def library_call(self, work, said, after=None):
+        """Runs `work()` (a library call) off the main thread, signing in first
+        when there is no session -- the browser opens, and the call waits for it
+        -- and toasts `said(result)`, or what went wrong."""
+        def go():
+            try:
+                if not library.signed_in():
+                    self.toast("Your browser is opening Google's sign-in page. Choose an account there and come back.", timeout=8)
+                    library.sign_in(lambda url: ui(lambda: Gtk.UriLauncher(uri=url).launch(self, None, None)))
+                result = work()
+            except library.LibraryError as e: self.toast(str(e), timeout=8); return
+            except Exception as e: self.toast(f"The library call failed: {e}", timeout=8); return
+            self.toast(said(result), timeout=8)
+            if after: after()
+        threading.Thread(target=go, daemon=True).start()
 
     # ---- install page -------------------------------------------------------------------
     def build_install(self):

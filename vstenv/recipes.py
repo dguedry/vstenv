@@ -16,14 +16,16 @@ Three layers, the first that speaks wins:
 
 1. the user's own choices for this prefix (drive_c/vstenv-recipes.json);
 2. the recipe table: the copy shipped with the app, overlaid by a newer copy
-   fetched from the repository at setup, so a merged recipe reaches people
-   without a release;
+   fetched from the community library (library.py) at setup and once a day,
+   so a recipe reaches people the day it is shared, without a release;
 3. detection ("auto"), which is what every program gets until someone says
    otherwise.
 
 A recipe can only set values from the fixed menus below -- no commands, no
 paths -- so the worst a bad one can do is make one program draw wrong until
-it is reset. Plugins have no exe of their own (they run inside yabridge's
+it is reset. A recipe that worked is shared to the library from the app
+(library.share), where it is published at once; the next person says whether
+it helped them too, and the table keeps the recipe that stands. Plugins have no exe of their own (they run inside yabridge's
 host), so their one knob, rendering, travels as a DLL override the host
 launcher applies when the plugin it loads matches by name.
 """
@@ -80,9 +82,12 @@ CHOICES = "vstenv-recipes.json"                     # in drive_c: this prefix's 
 TRIED = "vstenv-recipes-tried.json"                 # in drive_c: what was changed for each program or plugin, and whether it helped
 TRIED_KEPT = 30                                     # per program or plugin
 SHIPPED = Path(__file__).with_name("recipes.json")  # the table that comes with the app
-FETCHED = paths.DATA / "recipes.json"               # a newer table from the repository
-TABLE_URL = "https://raw.githubusercontent.com/dguedry/vstenv/main/vstenv/recipes.json"
+FETCHED = paths.DATA / "recipes.json"               # a newer table from the library
+FETCH_EVERY = 86400.0                               # how old the fetched copy may get before it is fetched again
 ISSUES_URL = "https://github.com/dguedry/vstenv/issues/new"
+# What a table entry may carry beside its settings: the symptom, who shared
+# it, the library's id (to vote on it) and how many it helped or did not.
+EXTRAS = ("why", "confirmed", "id", "by", "helped", "failed")
 
 WINVER_MARK = "vstenv-recipe-version"                # beside the per-exe Version this module wrote
 DPI_AWARE = "WINE_DPI_AWARENESS=2"                  # per monitor (patches/wine: user32-dpi-awareness-env)
@@ -114,7 +119,7 @@ def _clean(raw) -> dict:
                 v = settings.get(knob)
                 if isinstance(v, str) and v in allowed and v != "auto": keep[knob] = v
             if keep:
-                for extra in ("why", "confirmed"):
+                for extra in EXTRAS:
                     if extra in settings: keep[extra] = settings[extra]
                 out[kind][name] = keep
     return out
@@ -134,21 +139,30 @@ def table() -> dict:
 
 
 def update(reporter=None, timeout=10) -> bool:
-    """A newer table from the repository, kept beside the app's data. Quiet on
-    any failure: the shipped copy is always there."""
-    from .download import text
+    """A newer table from the library, kept beside the app's data. Quiet on
+    any failure: the shipped copy, and the last fetched one, are always there."""
+    from . import library
     r = null_reporter(reporter)
     try:
-        body = text(TABLE_URL, timeout=timeout)
-        cleaned = _clean(json.loads(body))
+        cleaned = _clean(json.loads(library.table_text(timeout=timeout)))
         FETCHED.parent.mkdir(parents=True, exist_ok=True)
         FETCHED.write_text(json.dumps(cleaned, indent=1))
         n = sum(len(cleaned[k]) for k in KINDS)
-        r.step("Recipe table"); r.ok(f"{n} from the repository")
+        r.step("Recipe table"); r.ok(f"{n} from the library")
         return True
     except Exception as e:
-        r.step("Recipe table"); r.skip(f"shipped copy ({str(e)[:60]})")
+        r.step("Recipe table"); r.skip(f"the copy here ({str(e)[:60]})")
         return False
+
+
+def update_if_stale(max_age: float = FETCH_EVERY) -> bool:
+    """update(), unless the fetched copy is younger than `max_age` seconds:
+    what the app calls at launch, so a shared recipe reaches it within a day."""
+    import time
+    try:
+        if time.time() - FETCHED.stat().st_mtime < max_age: return False
+    except OSError: pass
+    return update()
 
 
 # --- the user's choices ---------------------------------------------------------------------

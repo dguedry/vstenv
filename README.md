@@ -170,11 +170,16 @@ loads these plugins too.
    it helps. Change one at a time, press **Apply**, then start the program (or
    reload the plugin) and look. The dialog keeps a list of **what you have
    tried**: say **It helped** to keep a change, or **No, undo it** to put it
-   back. **Share this recipe…** sends your fix to the project, so it can reach
-   everyone else too.
+   back. **Share this recipe…** sends your fix to the community library, where
+   every VST Environment picks it up within a day; a recipe other players
+   settled on is shown there too, applied unless you choose otherwise, with
+   buttons to say whether it helped you. Sharing signs you in with Google,
+   once, in your browser; nothing about you goes with a recipe but your first
+   name.
 3. **An installer that fails:** the app explains what went wrong where it can,
-   and offers ways to run it again, with the most likely one first. **Share this
-   failure…** reports it.
+   and offers ways to run it again, with the most likely one first. A way that
+   worked can be shared like a recipe; **Share this failure…** reports one that
+   did not, as an issue on GitHub.
 4. **Still stuck?** Click **Save a diagnostic report** on the Health tab, and
    [open an issue](https://github.com/dguedry/vstenv/issues) with it attached.
    The report leaves out your serial numbers, licence tokens and home folder path.
