@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.180" date="2026-11-29">
+      <description>
+        <p>Sign in to the library with a code by email, without a Google account</p>
+      </description>
+    </release>
     <release version="0.1.179" date="2026-11-29">
       <description>
         <p>A shared recipe is used only when the person chooses it</p>
