@@ -345,14 +345,20 @@ Health lists every check behind these; when one fails it names the fix.
   described in stagerig.org's `library/SCHEMA.md`): the settings, your
   one-line description of the symptom and the facts the next person needs
   (vstenv, Wine and DXVK versions, GPU, session type, distribution). It is
-  published the moment it is sent. The app fetches the library's table at
-  setup and once a day (`~/.local/share/vstenv/recipes.json`, over the copy
-  shipped in [`vstenv/recipes.json`](../vstenv/recipes.json)), so a recipe
-  reaches everyone within a day, without a release. For each program the
-  table carries the one recipe that stands: the most people said helped,
-  minus those who said it did not; the Troubleshoot dialog shows it, with
-  *It helped* and *It did not help*, and a recipe more people found wanting
-  than helped by is withdrawn by itself. Sharing and voting sign you in with
+  published the moment it is sent. The app fetches what the library has at
+  setup and once a day (`~/.local/share/vstenv/recipes.json`, the most starred
+  recipe per program, and `recipes-offered.json`, every recipe per program), so
+  a recipe is offered to everyone within a day, without a release. Offered, not
+  applied: the app applies by itself only what ships with it
+  ([`vstenv/recipes.json`](../vstenv/recipes.json), the project's own). The
+  Troubleshoot dialog lists the library's recipes for that program under *From
+  other players*, the most starred first (a star is one person it worked for,
+  less those who said it did not; one more people found wanting than helped by
+  is not shown). *Use it* copies a recipe's settings into your own choices, so
+  it goes on the list of what you tried and *No, undo it* takes it back; a
+  recipe for an installer is the first option when that installer fails. *★ It
+  worked* and *It did not* are your vote. From a terminal: `vstenv recipe show`
+  lists the offer, `recipe use` takes it, `recipe vote` votes. Sharing and voting sign you in with
   Google once, in the browser (the same loopback flow StageRig uses: Google
   sends the browser back to a page the app serves on 127.0.0.1 for a moment,
   and the library trades the code for a session, since Google's desktop

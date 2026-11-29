@@ -273,8 +273,20 @@ def cmd_recipe(a):
     if a.action == "show":
         for knob, (v, who) in recipes.effective(p, kind, key).items():
             print(f"{label}: {knob} = {v} ({'your choice' if who == 'you' else 'from a recipe' if who == 'recipe' else 'detected'})")
+        entry = recipes.offered_for(kind, key)
+        if entry:
+            print(f"shared by {entry.get('by', 'a player')}: {recipes.settings_text(recipes.offered_settings(kind, key))} ({recipes.tally_text(entry.get('helped', 0), entry.get('failed', 0))})"
+                  + ("; in use" if recipes.using_offered(p, kind, key) else f"; not used unless you run: {APP_NAME} recipe use {a.kind} \"{a.name}\""))
         lines = recipes.tried_lines(p, kind, key) if kind != "installs" else []
         if lines: print("tried so far:\n" + "\n".join("  " + l for l in lines))
+        return
+    if a.action == "use":
+        try: cur = recipes.use_offered(p, kind, key)
+        except ValueError as e: sys.exit(f"{label}: {e}")
+        said = recipes.settings_text({k: v for k, v in cur.items() if k in recipes.KNOBS[kind]})
+        if kind == "programs": recipes.apply_program(p, key, cur, ConsoleReporter(), exe_path); print(f"{label}: {said}. Restart it to see the change.")
+        elif kind == "installs": print(f"{label}: {said}. Used the next time this file is installed.")
+        else: setup.after_change(p, ConsoleReporter(), force=True); print(f"{label}: {said}. Reload the plugin in your DAW to see the change.")
         return
     if a.action in ("helped", "undo"):
         if kind == "installs" or not recipes.tried(p, kind, key): sys.exit(f"{label}: nothing has been tried yet")
@@ -321,12 +333,12 @@ def cmd_recipe(a):
         try: r = library.share(kind, key, settings, a.symptom, prog.version if prog else None, recipes.environment(p))
         except library.LibraryError as e: sys.exit(str(e))
         print(f"{label}: " + ("the library already had this recipe, and now knows it helped you too" if r.get("same")
-                              else "shared; it reaches every VST Environment within a day"))
+                              else "shared; within a day it is offered to everyone who has it"))
         recipes.update()
         return
     if a.action == "vote":
-        entry = recipes.table()[kind].get(key)
-        if not entry or not entry.get("id"): sys.exit(f"{label}: the library has no recipe for it")
+        entry = recipes.offered_for(kind, key)
+        if not entry: sys.exit(f"{label}: the library has no recipe for it")
         if not a.settings or a.settings[0] not in ("helped", "failed"): sys.exit(f"usage: {APP_NAME} recipe vote {a.kind} \"{a.name}\" helped|failed")
         try: r = library.vote(entry["id"], a.settings[0] == "helped", recipes.environment(p))
         except library.LibraryError as e: sys.exit(str(e))
@@ -526,7 +538,7 @@ def main(argv=None):
                       description=f"{recipes.UNNECESSARY}\n\nSettings: " + "; ".join(f"{k}: {', '.join(v)}" for k, v in recipes.KNOBS['programs'].items())
                                   + "\n\n" + "\n".join(f"rendering={k}: {v}" for k, v in recipes.RENDERING_TEXT.items()),
                       formatter_class=argparse.RawDescriptionHelpFormatter)
-    s.add_argument("action", choices=["list", "show", "set", "reset", "helped", "undo", "share", "vote", "update", "signin", "signout"])
+    s.add_argument("action", choices=["list", "show", "set", "reset", "helped", "undo", "use", "share", "vote", "update", "signin", "signout"])
     s.add_argument("kind", nargs="?", choices=["program", "plugin", "install"])
     s.add_argument("name", nargs="?", help="program name (or part of it), a bridged plugin's file name, or an installer's file name")
     s.add_argument("settings", nargs="*", help="for set: rendering=wine wm_away=on hide_wine=on winver=win11 (a plugin: dpi_aware=on); for an install: silent=on winver=win8 ...")

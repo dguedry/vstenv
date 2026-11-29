@@ -168,7 +168,7 @@ class TroubleshootDialog(Adw.Dialog):
         if shared is not None: page.add(shared)
         g2 = Adw.PreferencesGroup(title="Share what you found",
                                   description="A setting that fixed something here can help the next person. Share sends it to the "
-                                              "community library, where every VST Environment picks it up within a day: the settings "
+                                              "community library, where it is offered to everyone who has the same program or plugin: the settings "
                                               "above, your sentence, and this machine's graphics, desktop and versions. Nothing about "
                                               "you but your first name. The first time, your browser asks you to sign in with Google.")
         self.symptom = Adw.EntryRow(title="What was wrong, in a sentence"); g2.add(self.symptom)
@@ -226,22 +226,33 @@ class TroubleshootDialog(Adw.Dialog):
         """The recipe other players settled on for this program or plugin, when
         the library has one: what it sets, who shared it, how many it helped; and
         the two buttons that keep the count honest."""
-        entry = recipes.table()[self.kind].get(self.key)
-        if not entry or not entry.get("id"): return None
-        settings = {k: v for k, v in entry.items() if k in recipes.KNOBS[self.kind]}
+        entries = recipes.offered_all(self.kind, self.key)
+        if not entries: return None
         g = Adw.PreferencesGroup(title="From other players",
-                                 description="What is applied here unless you choose otherwise above. Say whether it helped you: "
-                                             "a recipe more people found wanting than helped by is withdrawn by itself.")
-        helped, failed = int(entry.get("helped", 0)), int(entry.get("failed", 0))
-        # The same words and the same star as the library's page (stagerig.org/library.html#recipes)
-        row = Adw.ActionRow(title=GLib.markup_escape_text(recipes.settings_text(settings)), title_lines=0,
-                            subtitle=GLib.markup_escape_text((f"{entry['why']} · " if entry.get("why") else "") + f"shared by {entry.get('by', 'a player')} · "
-                                                             + recipes.tally_text(helped, failed)), subtitle_lines=0)
-        yes = Gtk.Button(label="It helped", valign=Gtk.Align.CENTER, css_classes=["flat"])
-        no = Gtk.Button(label="It did not help", valign=Gtk.Align.CENTER, css_classes=["flat"])
-        yes.connect("clicked", lambda *_: self.vote(entry["id"], True)); no.connect("clicked", lambda *_: self.vote(entry["id"], False))
-        row.add_suffix(yes); row.add_suffix(no); g.add(row)
+                                 description="Recipes people shared for this, the most starred first: a star is one person it worked for. "
+                                             "Nothing changes here unless you press Use it. Afterwards, give it a star if it worked for "
+                                             "you, so the next person knows which one to trust.")
+        for entry in entries[:5]:
+            settings = {k: v for k, v in entry.items() if k in recipes.KNOBS[self.kind]}
+            using = recipes.using_offered(self.win.prefix, self.kind, self.key, entry["id"])
+            helped, failed = int(entry.get("helped", 0)), int(entry.get("failed", 0))
+            # The same words and the same star as the library's page (stagerig.org/library.html#recipes)
+            row = Adw.ActionRow(title=GLib.markup_escape_text(recipes.settings_text(settings)), title_lines=0,
+                                subtitle=GLib.markup_escape_text((f"{entry['why']} · " if entry.get("why") else "") + f"shared by {entry.get('by', 'a player')} · "
+                                                                 + recipes.tally_text(helped, failed)), subtitle_lines=0)
+            use = Gtk.Button(label="In use" if using else "Use it", sensitive=not using, valign=Gtk.Align.CENTER, css_classes=["flat"] if using else ["suggested-action"])
+            use.connect("clicked", lambda *_, rid=entry["id"]: self.use_shared(rid))
+            yes = Gtk.Button(label="★ It worked", tooltip_text="Give it a star: it worked for me", valign=Gtk.Align.CENTER, css_classes=["flat"])
+            no = Gtk.Button(label="It did not", tooltip_text="I tried it and it did not help", valign=Gtk.Align.CENTER, css_classes=["flat"])
+            yes.connect("clicked", lambda *_, rid=entry["id"]: self.vote(rid, True)); no.connect("clicked", lambda *_, rid=entry["id"]: self.vote(rid, False))
+            row.add_suffix(use); row.add_suffix(yes); row.add_suffix(no); g.add(row)
         return g
+
+    def use_shared(self, recipe_id=None):
+        """The person's decision: that shared recipe's settings become their own choices."""
+        try: cur = recipes.use_offered(self.win.prefix, self.kind, self.key, recipe_id)
+        except ValueError as e: self.win.toast(str(e)); return
+        self.close(); self.win.apply_recipe(self.kind, self.key, self.label, cur, self.exe_path)
 
     def vote(self, recipe_id, helped):
         self.win.library_call(lambda: library.vote(recipe_id, helped, recipes.environment(self.win.prefix)),
@@ -271,7 +282,7 @@ class TroubleshootDialog(Adw.Dialog):
         if not why: self.win.toast("Say what was wrong, in a sentence: without it nobody can tell what the recipe fixes"); self.symptom.grab_focus(); return
         self.win.library_call(lambda: library.share(self.kind, self.key, settings, why, self.version, recipes.environment(self.win.prefix)),
                               lambda r: ("Thank you: the library already had this recipe, and now knows it helped you too" if r.get("same")
-                                         else f"Shared, thank you: {self.label}'s recipe reaches every VST Environment within a day"),
+                                         else f"Shared, thank you: {self.label}'s recipe is offered to everyone who has it within a day"),
                               after=lambda: threading.Thread(target=lambda: recipes.update(), daemon=True).start())
 
 
@@ -292,6 +303,13 @@ class InstallFailedDialog(Adw.Dialog):
             g.add(Adw.ActionRow(title=GLib.markup_escape_text(line), title_lines=0))
         page.add(g)
         g2 = Adw.PreferencesGroup(title="Try one", description="Each runs the installer again with one change. Pick the one whose description matches what you saw.")
+        shared = recipes.offered_for("installs", self.path.name)      # what made this file install for someone else: offered first, never run unasked
+        if shared:
+            fix = recipes.offered_settings("installs", self.path.name)
+            row = Adw.ActionRow(title=GLib.markup_escape_text("What worked for other people: " + recipes.settings_text(fix)), title_lines=0, activatable=True,
+                                subtitle=GLib.markup_escape_text((f"{shared['why']} · " if shared.get("why") else "") + f"shared by {shared.get('by', 'a player')} · "
+                                                                 + recipes.tally_text(shared.get("helped", 0), shared.get("failed", 0))), subtitle_lines=0)
+            row.add_suffix(Gtk.Image(icon_name="go-next-symbolic")); row.connect("activated", lambda *_, s=fix: self.retry(s)); g2.add(row)
         for rid, lab, when, settings, suggested in remedies.options(tech, code, getattr(err, "log_tail", lambda: "")()):
             row = Adw.ActionRow(title=lab, subtitle=when, subtitle_lines=0, activatable=True)
             if suggested: row.add_suffix(_pill("patched")); row.set_title(lab + "  (fits this failure)")
@@ -942,7 +960,7 @@ class Window(Adw.ApplicationWindow):
             if r == "share":
                 self.library_call(lambda: library.share("installs", name, remedy, symptom.get_text().strip(), None, recipes.environment(self.prefix)),
                                   lambda res: ("Thank you: the library already had this fix, and now knows it worked for you too" if res.get("same")
-                                               else f"Shared, thank you: {name}'s fix reaches every VST Environment within a day"))
+                                               else f"Shared, thank you: {name}'s fix is offered to everyone who installs it within a day"))
         d.connect("response", resp); d.present(self)
 
     def library_call(self, work, said, after=None):

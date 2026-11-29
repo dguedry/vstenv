@@ -170,10 +170,10 @@ loads these plugins too.
    it helps. Change one at a time, press **Apply**, then start the program (or
    reload the plugin) and look. The dialog keeps a list of **what you have
    tried**: say **It helped** to keep a change, or **No, undo it** to put it
-   back. **Share this recipe…** sends your fix to the community library, where
-   every VST Environment picks it up within a day; a recipe other players
-   settled on is shown there too, applied unless you choose otherwise, with
-   buttons to say whether it helped you. Sharing signs you in with Google,
+   back. **Share this recipe…** sends your fix to the community library. Recipes
+   other people shared for the same program or plugin are listed there too,
+   the most starred first. None is used unless you press **Use it**; if it
+   works for you, give it a star so the next person knows which to trust. Sharing signs you in with Google,
    once, in your browser; nothing about you goes with a recipe but your first
    name.
 3. **An installer that fails:** the app explains what went wrong where it can,

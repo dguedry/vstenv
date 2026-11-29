@@ -110,4 +110,4 @@ class LibraryTest(unittest.TestCase):
         f = Path(self.tmp.name) / "fetched.json"
         with mock.patch.object(recipes, "FETCHED", f):
             self.assertTrue(recipes.update())
-            self.assertEqual(recipes.table()["programs"]["X.exe"], {"rendering": "wine", "id": "r1", "helped": 2, "failed": 0, "by": "Al B.", "why": "blank"})
+            self.assertEqual(recipes.offered()["programs"]["X.exe"], {"rendering": "wine", "id": "r1", "helped": 2, "failed": 0, "by": "Al B.", "why": "blank"})

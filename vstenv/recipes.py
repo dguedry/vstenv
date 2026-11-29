@@ -80,6 +80,7 @@ VALUE_LABEL = {"auto": "Auto", "on": "On", "off": "Off", "dxvk": "DXVK", "wine":
 UNNECESSARY = "Most programs need none of this. Only try a setting when you have the problem it describes."
 
 CHOICES = "vstenv-recipes.json"                     # in drive_c: this prefix's own choices
+OFFERED_ALL = None                                  # every recipe the library shows, per program, with its stars; None: beside FETCHED
 TRIED = "vstenv-recipes-tried.json"                 # in drive_c: what was changed for each program or plugin, and whether it helped
 TRIED_KEPT = 30                                     # per program or plugin
 SHIPPED = Path(__file__).with_name("recipes.json")  # the table that comes with the app
@@ -132,11 +133,90 @@ def _read(path: Path) -> dict:
 
 
 def table() -> dict:
-    """The recipe table: the shipped copy, with the fetched one laid over it."""
-    out = _read(SHIPPED)
-    fetched = _read(FETCHED)
-    for kind in KINDS: out[kind].update(fetched[kind])
+    """The recipes the app applies by itself: only the ones that ship with it
+    (recipes.json), which are the project's own. What other people shared in
+    the library is offered(), and is used only when a person chooses it."""
+    return _read(SHIPPED)
+
+
+def offered() -> dict:
+    """What the library has for each program, plugin and installer: the recipe
+    most people said worked. Never applied by itself: Troubleshoot shows it
+    with its stars, and the person decides (use_offered)."""
+    return _read(FETCHED)
+
+
+def _offered_all_path() -> Path:
+    return OFFERED_ALL if OFFERED_ALL is not None else FETCHED.with_name("recipes-offered.json")
+
+
+def _fetch_all(library, timeout=10):
+    """Keep every recipe the library shows, grouped by program, the most starred
+    first (stars less the people it did not work for), each cleaned against the
+    menus like the table; one more people found wanting than helped by is left out."""
+    data = json.loads(library.recipes_text(timeout=timeout))
+    out = {k: {} for k in KINDS}
+    for r in data.get("recipes", []) if isinstance(data, dict) else []:
+        if not isinstance(r, dict) or r.get("kind") not in KINDS or not isinstance(r.get("name"), str) or not isinstance(r.get("settings"), dict): continue
+        entry = dict(r["settings"]); entry.update(id=r.get("id"), helped=r.get("helped"), failed=r.get("failed"), by=r.get("uploaderName"), why=r.get("why") or None)
+        kept = _clean({r["kind"]: {r["name"]: {k: v for k, v in entry.items() if v is not None}}})[r["kind"]].get(r["name"])
+        if not kept or not kept.get("id") or int(kept.get("failed", 0)) > int(kept.get("helped", 0)): continue
+        out[r["kind"]].setdefault(r["name"], []).append(kept)
+    for kind in KINDS:
+        for entries in out[kind].values(): entries.sort(key=lambda e: int(e.get("failed", 0)) - int(e.get("helped", 0)))
+    _offered_all_path().parent.mkdir(parents=True, exist_ok=True)
+    _offered_all_path().write_text(json.dumps(out, indent=1))
+
+
+def offered_all(kind: str, name: str) -> list[dict]:
+    """Every recipe the library has for this program, plugin or installer file,
+    the most starred first: each its settings plus id, helped, failed, by and
+    why. An installer's name matches case-insensitively, and a key may hold *
+    for a version."""
+    def pick(entries: dict, wrap):
+        hit = entries.get(name)
+        if hit is None and kind == "installs":
+            import fnmatch
+            low = name.lower()
+            hit = next((e for key, e in entries.items() if key.lower() == low or fnmatch.fnmatchcase(low, key.lower())), None)
+        return wrap(hit) if hit else []
+    try: every = json.loads(_offered_all_path().read_text(encoding="utf-8")).get(kind, {})
+    except (OSError, ValueError, AttributeError): every = {}
+    found = pick(every, lambda l: l if isinstance(l, list) else []) if isinstance(every, dict) else []
+    if not found: found = pick(offered().get(kind, {}), lambda e: [e])       # only the table was fetched: its one recipe
+    out = []
+    for e in found:
+        if not isinstance(e, dict) or not e.get("id"): continue
+        settings = {k: v for k, v in e.items() if k in KNOBS[kind] and v in KNOBS[kind][k] and v != "auto"}
+        if settings: out.append({**settings, **{k: e[k] for k in ("id", "helped", "failed", "by", "why") if k in e}})
     return out
+
+
+def offered_for(kind: str, name: str, recipe_id: str | None = None) -> dict | None:
+    """One of offered_all(): the one with that id, else the most starred."""
+    entries = offered_all(kind, name)
+    if recipe_id: return next((e for e in entries if e.get("id") == recipe_id), None)
+    return entries[0] if entries else None
+
+
+def offered_settings(kind: str, name: str, recipe_id: str | None = None) -> dict:
+    entry = offered_for(kind, name, recipe_id) or {}
+    return {k: v for k, v in entry.items() if k in KNOBS[kind]}
+
+
+def using_offered(p: Prefix, kind: str, name: str, recipe_id: str | None = None) -> bool:
+    """Whether the person's own choices already hold everything that recipe sets."""
+    want = offered_settings(kind, name, recipe_id); mine = choices(p)[kind].get(name, {})
+    return bool(want) and all(mine.get(k) == v for k, v in want.items())
+
+
+def use_offered(p: Prefix, kind: str, name: str, recipe_id: str | None = None) -> dict:
+    """The person chose a recipe from the library: its settings become their
+    own choices (and go on the list of what was tried, so 'No, undo it' takes
+    them back). Returns what is recorded afterwards."""
+    want = offered_settings(kind, name, recipe_id)
+    if not want: raise ValueError(f"the library has no such recipe for {name}")
+    return set_choice(p, kind, name, **want)
 
 
 def update(reporter=None, timeout=10) -> bool:
@@ -149,6 +229,8 @@ def update(reporter=None, timeout=10) -> bool:
         FETCHED.parent.mkdir(parents=True, exist_ok=True)
         FETCHED.write_text(json.dumps(cleaned, indent=1))
         n = sum(len(cleaned[k]) for k in KINDS)
+        try: _fetch_all(library, timeout)          # every recipe per program, so a person can compare their stars
+        except Exception: pass                     # the table above still offers the most starred one
         r.step("Recipe table"); r.ok(f"{n} from the library")
         return True
     except Exception as e:
@@ -158,7 +240,7 @@ def update(reporter=None, timeout=10) -> bool:
 
 def update_if_stale(max_age: float = FETCH_EVERY) -> bool:
     """update(), unless the fetched copy is younger than `max_age` seconds:
-    what the app calls at launch, so a shared recipe reaches it within a day."""
+    what the app calls at launch, so a shared recipe is offered within a day."""
     import time
     try:
         if time.time() - FETCHED.stat().st_mtime < max_age: return False

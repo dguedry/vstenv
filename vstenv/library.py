@@ -168,6 +168,11 @@ def unvote(recipe_id: str) -> dict: return request("DELETE", f"/recipes/{urllib.
 def remove(recipe_id: str) -> dict: return request("DELETE", f"/recipes/{urllib.parse.quote(recipe_id)}")
 def recipes() -> list: return request("GET", "/recipes").get("recipes", [])
 
+def recipes_text(timeout=10) -> str:
+    """Every recipe the library shows, with its counts (recipes.update keeps the clean ones, per program)."""
+    req = urllib.request.Request(BASE + "/recipes", headers={"User-Agent": UA, "Accept": "application/json"})
+    with urllib.request.urlopen(req, timeout=timeout) as r: return r.read().decode("utf-8", "replace")
+
 def table_text(timeout=10) -> str:
     """The table the app applies, as the library serves it (recipes.update cleans it)."""
     req = urllib.request.Request(BASE + "/recipes/table", headers={"User-Agent": UA, "Accept": "application/json"})
