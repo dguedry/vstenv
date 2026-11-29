@@ -115,7 +115,7 @@ _DND_TEXT = {"auto": "Off. Dragging files onto plugins, and dragging sounds or M
 _GL_TEXT = {"auto": "Hardware rendering with the full-frame presentation flags, unless the prefix-wide switch in the menu is on.",
             "on": "The embedded browser draws in software. Try it when its window stays blank or black.",
             "off": "Hardware rendering, whatever the prefix-wide switch says."}
-_AUDIO_TEXT = {"auto": "Off, unless a shared recipe for this program turns it on.",
+_AUDIO_TEXT = {"auto": "Off.",
                "on": "For a DAW that runs in vstenv and crackles or drops out at small ASIO buffer sizes. Its main audio thread already has priority; this gives the same to the helper threads the DAW splits its work across. Works only where your user is allowed realtime priority, as low-latency audio setups are.",
                "off": "The helper threads run like the program's other threads."}
 _WHO = {"you": "your choice", "recipe": "a shared recipe", "auto": "what the app detected"}
