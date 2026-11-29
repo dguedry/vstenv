@@ -1,5 +1,5 @@
-"""Per-plugin yabridge.toml options (Troubleshoot's "drop files onto the plugin
-in REAPER" = editor_force_dnd): vstenv owns one marked block per file and never
+"""Per-plugin yabridge.toml options (Troubleshoot's "fix dropping files
+onto the plugin" = editor_force_dnd): vstenv owns one marked block per file and never
 touches what the person wrote."""
 import json, tempfile, unittest
 from pathlib import Path

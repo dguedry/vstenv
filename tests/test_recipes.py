@@ -206,6 +206,13 @@ class MoreKnobsTest(unittest.TestCase):
             self.assertEqual(recipes.program_env(p, "X.exe"), {"WINE_HIDE_WINE_VERSION": "1"})
             self.assertEqual(recipes.program_env(p, "Y.exe"), {})
 
+    def test_high_resolution_support_for_a_program_overrules_its_manifest_both_ways(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(recipes, "FETCHED", Path(tmp) / "none.json"):
+            p = FakePrefix(tmp)
+            self.assertNotIn("WINE_DPI_AWARENESS", recipes.program_env(p, "X.exe"))
+            recipes.set_choice(p, "programs", "X.exe", dpi_aware="on"); self.assertEqual(recipes.program_env(p, "X.exe")["WINE_DPI_AWARENESS"], "2")
+            recipes.set_choice(p, "programs", "X.exe", dpi_aware="off"); self.assertEqual(recipes.program_env(p, "X.exe")["WINE_DPI_AWARENESS"], "0")
+
     def test_windows_version_is_written_for_the_exe_and_taken_back(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(recipes, "FETCHED", Path(tmp) / "none.json"):
             p = FakePrefix(tmp); key = r"HKCU\Software\Wine\AppDefaults\X.exe"

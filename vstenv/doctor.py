@@ -200,8 +200,8 @@ def run(p: wine.Prefix | None = None, on_check=None) -> list[Check]:
     try:
         sysy = yabridge.system_installs()
         c.append(Check("no second yabridge installed system-wide", not sysy,
-                       "" if not sysy else f"{', '.join(sysy[:3])}: a distribution package; your DAW may load it and run plugins with the system Wine",
-                       fix="" if not sysy else "uninstall your distribution's yabridge package (vstenv brings its own)"))
+                       "" if not sysy else f"{', '.join(sysy[:3])}: a distribution or AUR package; your DAW may load it and run plugins with the system Wine",
+                       fix="" if not sysy else "uninstall your distribution's yabridge package (yabridge, yabridge-bin, yabridge-git, yabridge-wine10-git...; vstenv brings its own)"))
     except Exception as e:
         c.append(Check("no second yabridge installed system-wide", True, f"not checked: {str(e)[:70]}"))
     if yv is not None:

@@ -109,9 +109,9 @@ _WM_TEXT = {"auto": "Off unless a vendor module asks for it (Komplete Kontrol's 
 _HIDE_WINE_TEXT = {"auto": "What the app detected: on for Minimal Audio's plugins, off for the rest.",
                    "on": "Try it for a JUCE 8.0.13 or later plugin whose panels or artwork stay empty. Never for iLok-protected plugins: they stop working.",
                    "off": "The plugin can see it runs under Wine."}
-_DND_TEXT = {"auto": "Off. Dragging files onto plugins, and dragging sounds or MIDI out of them, already works in other DAWs.",
-             "on": "For REAPER: its FX window catches files dropped onto the plugin. This hands the drop to the plugin instead.",
-             "off": "REAPER's FX window keeps its own drag and drop."}
+_DND_TEXT = {"auto": "Off. Dropping files onto plugins, and dragging sounds or MIDI out of them, already works in most DAWs.",
+             "on": "Try it when files you drop onto the plugin never arrive. Known in REAPER: its own window catches the drop, and this hands it to the plugin instead.",
+             "off": "The DAW's window keeps its own drag and drop."}
 _GL_TEXT = {"auto": "Hardware rendering with the full-frame presentation flags, unless the prefix-wide switch in the menu is on.",
             "on": "The embedded browser draws in software. Try it when its window stays blank or black.",
             "off": "Hardware rendering, whatever the prefix-wide switch says."}
@@ -126,6 +126,9 @@ _WINVER_TEXT = {"auto": "The version the whole Wine setup reports (Windows 10)."
 _DPI_TEXT = {"auto": "What the app detected: on for Jamstix 4, off for the rest.",
              "on": "Try it when the plugin's window never opens, or opens empty: some plugins wait for a DAW that handles high-resolution screens.",
              "off": "The plugin is not told anything about high-resolution screens."}
+_DPI_PROGRAM_TEXT = {"auto": "What the program itself declares.",
+                     "on": "Tell the program it handles high-resolution screens. Try it when its window never opens, or opens empty.",
+                     "off": "Treat the program as not handling high-resolution screens, so Wine scales its windows. Try it when its text and controls are tiny."}
 _AUDIO_TEXT = {"auto": "Off.",
                "on": "For a DAW that runs in vstenv and crackles or drops out at small ASIO buffer sizes. Its main audio thread already has priority; this gives the same to the helper threads the DAW splits its work across. Works only where your user is allowed realtime priority, as low-latency audio setups are.",
                "off": "The helper threads run like the program's other threads."}
@@ -152,12 +155,13 @@ class TroubleshootDialog(Adw.Dialog):
         self.rows["rendering"] = self._combo(g, "Direct3D", _RENDERING_LABELS, recipes.RENDERING_TEXT, eff["rendering"])
         if kind == "plugins":
             self.rows["hide_wine"] = self._combo(g, "Hide Wine from the plugin", _TRI_LABELS, _HIDE_WINE_TEXT, eff["hide_wine"])
-            self.rows["force_dnd"] = self._combo(g, "Drop files onto the plugin in REAPER", _TRI_LABELS, _DND_TEXT, eff["force_dnd"])
+            self.rows["force_dnd"] = self._combo(g, "Fix dropping files onto the plugin", _TRI_LABELS, _DND_TEXT, eff["force_dnd"])
             self.rows["dpi_aware"] = self._combo(g, "High-resolution screen support", _TRI_LABELS, _DPI_TEXT, eff["dpi_aware"])
         if kind == "programs":
             self.rows["wm_away"] = self._combo(g, unmanaged.LABEL, _TRI_LABELS, _WM_TEXT, eff["wm_away"])
             self.rows["hide_wine"] = self._combo(g, "Hide Wine from the program", _TRI_LABELS, _HIDE_WINE_PROGRAM_TEXT, eff["hide_wine"])
             self.rows["winver"] = self._combo(g, "Windows version it sees", _WINVER_LABELS, _WINVER_TEXT, eff["winver"])
+            self.rows["dpi_aware"] = self._combo(g, "High-resolution screen support", _TRI_LABELS, _DPI_PROGRAM_TEXT, eff["dpi_aware"])
             self.rows["audio_helpers"] = self._combo(g, "Give its audio helper threads priority", _TRI_LABELS, _AUDIO_TEXT, eff["audio_helpers"])
             if is_browser:
                 self.rows["browser_software_gl"] = self._combo(g, "Software rendering for its browser window", _TRI_LABELS, _GL_TEXT,
@@ -494,6 +498,10 @@ class Window(Adw.ApplicationWindow):
     def build_plugins(self):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self.daw_banner = Adw.Banner(revealed=False); box.append(self.daw_banner)
+        # A yabridge from a distribution package (or the AUR) beside ours: the DAW may load that one and run
+        # the plugins with the system Wine. Health has said so since v0.1.142, where it was missed (#37).
+        self.sysyab_banner = Adw.Banner(revealed=False, button_label="Details"); box.append(self.sysyab_banner)
+        self.sysyab_banner.connect("button-clicked", lambda *_: self.stack.set_visible_child_name("health"))
         bar, self.plugins_search = _search_bar(lambda: self.refresh_plugins(cached=True))
         box.append(bar)
         page = Adw.PreferencesPage(vexpand=True); box.append(page)
@@ -510,10 +518,13 @@ class Window(Adw.ApplicationWindow):
     def _plugin_filter(self) -> Filter:
         return Filter(self.plugins_search.get_text() if hasattr(self, "plugins_search") else "")
 
-    def _draw_plugins(self, prods, notes, progs, bridged, dc, state):
+    def _draw_plugins(self, prods, notes, progs, bridged, dc, state, sysyab=()):
         """Draw the plugins page from data already fetched. Separate from the
         fetch so the search box can re-draw without touching the prefix."""
-        self._plugins_data = dict(prods=prods, notes=notes, progs=progs, bridged=bridged, dc=dc, state=state)
+        self._plugins_data = dict(prods=prods, notes=notes, progs=progs, bridged=bridged, dc=dc, state=state, sysyab=sysyab)
+        if sysyab: self.sysyab_banner.set_title(f"A second yabridge is installed on this system ({sysyab[0]}). Your DAW may use it and run "
+                                                "plugins with the wrong Wine: uninstall your distribution's yabridge package.")
+        self.sysyab_banner.set_revealed(bool(sysyab))
         if state == "missing": self.daw_banner.set_title("Plugins are not bridged: a DAW would run them with the host's wine and damage the prefix — run Re-run setup / repair.")
         self.daw_banner.set_revealed(state != "active")
         for vid, g in self.product_groups.items():
@@ -583,7 +594,9 @@ class Window(Adw.ApplicationWindow):
             state, detail = yabridge.plugin_wine_status(self.prefix)
             try: dc = dcomp.program_exes(self.prefix)
             except Exception: dc = []
-            ui(lambda: self._draw_plugins(prods, notes, progs, bridged, dc, state))
+            try: sysyab = tuple(yabridge.system_installs())
+            except Exception: sysyab = ()
+            ui(lambda: self._draw_plugins(prods, notes, progs, bridged, dc, state, sysyab))
         threading.Thread(target=work, daemon=True).start()
 
     # ---- programs page ------------------------------------------------------------------
