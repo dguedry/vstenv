@@ -24,9 +24,9 @@ bar or text. The target is published on its window as the composed-window
 property (was the value 1) and read under dcomp_lock, which every device's
 compose thread holds for a tick.
 
---- a/dlls/dcomp/device.c	2026-11-25 13:26:54.199345127 +0200
-+++ b/dlls/dcomp/device.c	2026-11-25 13:42:52.478231937 +0200
-@@ -844,6 +844,36 @@
+--- a/dlls/dcomp/device.c
++++ b/dlls/dcomp/device.c
+@@ -827,6 +827,41 @@
   * current content is copied in first so that what no visual draws (and what
   * the application paints on its own) is kept.  Falls back to drawing onto the
   * window directly when the window has no size or the frame cannot be made. */
@@ -43,9 +43,14 @@ compose thread holds for a tick.
 +    {
 +        struct composition_target *parent;
 +        POINT pt = {0, 0};
++        DWORD pid = 0;
 +        HBITMAP old;
 +        HDC src;
 +
++        /* The property holds a pointer into the process that set it: an ancestor window of
++         * another process would give one that is not ours to read. */
++        GetWindowThreadProcessId(ancestor, &pid);
++        if (pid != GetCurrentProcessId()) continue;
 +        if (!(parent = GetPropW(ancestor, L"wine_window_non_topmost_composed")))
 +            parent = GetPropW(ancestor, L"wine_window_topmost_composed");
 +        if (!parent || parent == target || !parent->back_bitmap) continue;
@@ -63,7 +68,7 @@ compose thread holds for a tick.
  static HRESULT composite_target_tick(struct composition_target *target, struct composition_visual *visual)
  {
      DWORD style = DCX_USESTYLE | DCX_CACHE | (target->topmost ? 0 : DCX_CLIPCHILDREN);
-@@ -851,6 +881,7 @@
+@@ -834,6 +869,7 @@
      HDC window_dc;
      RECT client;
      HRESULT hr;
@@ -71,7 +76,7 @@ compose thread holds for a tick.
      int w, h;
  
      GetClientRect(target->hwnd, &client);
-@@ -866,13 +897,33 @@
+@@ -849,13 +885,33 @@
      }
      if (target->back_bitmap && (target->back_width != w || target->back_height != h))
      {
@@ -107,7 +112,7 @@ compose thread holds for a tick.
      }
      if (!target->back_bitmap)
      {
-@@ -883,7 +934,13 @@
+@@ -866,7 +922,13 @@
      }
  
      old_bitmap = SelectObject(back_dc, target->back_bitmap);
@@ -122,8 +127,8 @@ compose thread holds for a tick.
      hr = do_composite(target, visual, 0.0f, 0.0f);
      BitBlt(window_dc, 0, 0, w, h, back_dc, 0, 0, SRCCOPY);
  
---- a/dlls/dcomp/target.c	2026-11-25 12:30:56.510628359 +0200
-+++ b/dlls/dcomp/target.c	2026-11-25 13:41:54.708760500 +0200
+--- a/dlls/dcomp/target.c
++++ b/dlls/dcomp/target.c
 @@ -68,9 +68,9 @@
      if (!ref)
      {
