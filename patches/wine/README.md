@@ -475,9 +475,16 @@ to 124-126% (maintainer's measurement). A target's tick is now skipped unless
 the frame is new or resized, the window became visible, the visual tree was
 committed or a surface was drawn into, a composition swapchain presented
 (wined3d puts its present count in the high half of the
-`__wine_dcomp_comp_size` window property), the composed ancestor of a child
-target drew, or a visual has content that gives no such sign. One tick in 60
-draws anyway. Built; not measured here (no JUCE plugin to run it with). What a
+`__wine_dcomp_comp_size` window property; a swapchain without that window,
+DXVK's windowless composition swapchain, is asked by `GetLastPresentCount()`),
+the composed ancestor of a child target drew, or a visual has content that
+gives no such sign. One tick in 60 draws anyway. Measured with SINE Player in
+REAPER under a private kwin/Xwayland (% of one core, 3 runs each): with DXVK,
+main 61.8/62.1/62.3, this patch 60.3/61.0/60.0 (before the
+`GetLastPresentCount()` fallback every tick drew, about 72); with software GL,
+main 17.5/17.8/17.5, this patch 17.4/17.4/17.7. A test program that presents
+three colours to a DXVK composition swapchain without a Commit read each one
+back from the window (a build that ignores the count showed 6 of 9 stale). What a
 program paints onto its own window outside the visuals is replaced by the
 retained frame only on a tick that draws (see the limit under
 `dcomp-zz-recompose-on-restore`). Layers on `dcomp-zz-swapchain-alpha-blend`.

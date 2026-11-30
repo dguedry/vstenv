@@ -10,13 +10,15 @@ or changed size, the window became visible or was minimized, the visual
 tree was committed or a surface was drawn into (dcomp_generation), a
 composition swapchain presented (wined3d publishes the number of presents
 in the high half of the __wine_dcomp_comp_size window property, no extra
-server call), the composed ancestor a child target takes its base from
-drew, or the visual has content that gives no sign of change (drawn every
-tick, as before). One tick in 60 draws anyway, in case a change gave no
+server call; a swapchain without that window, such as DXVK's windowless
+composition swapchain, is asked by GetLastPresentCount()), the composed
+ancestor a child target takes its base from drew, or the visual has content
+that gives no sign of change (drawn every tick, as before). One tick in 60 draws anyway, in case a change gave no
 sign.
 
-Layers on dcomp-zz-swapchain-alpha-blend. Built; not measured, there is no
-JUCE plugin to run it with here.
+Layers on dcomp-zz-swapchain-alpha-blend. Measured with SINE Player in
+REAPER: with DXVK about 60% of a core against 62% for main, with software
+GL the same as main (patches/wine/README.md).
 --- a/dlls/dcomp/dcomp_private.h
 +++ b/dlls/dcomp/dcomp_private.h
 @@ -80,6 +80,12 @@
@@ -109,7 +111,7 @@ JUCE plugin to run it with here.
  
          /* The property holds a pointer into the process that set it: an ancestor window of
           * another process would give one that is not ours to read. */
-@@ -867,16 +872,77 @@
+@@ -867,16 +872,94 @@
          if (pid != GetCurrentProcessId()) continue;
          if (!(parent = GetPropW(ancestor, L"wine_window_non_topmost_composed")))
              parent = GetPropW(ancestor, L"wine_window_topmost_composed");
@@ -144,9 +146,9 @@ JUCE plugin to run it with here.
 +}
 +
 +/* Whether a visual of the tree has content that is not the one the last tick drew.  Every visual
-+ * is visited, so that each remembers what it has seen.  A composition swapchain publishes the
-+ * number of its presents with the size of its buffer; a surface changes dcomp_generation; any
-+ * other content gives no sign and is drawn every tick. */
++ * is visited, so that each remembers what it has seen.  A composition swapchain of wined3d publishes
++ * the number of its presents with the size of its buffer, any other gives it by GetLastPresentCount();
++ * a surface changes dcomp_generation; any other content gives no sign and is drawn every tick. */
 +static BOOL visual_changed(const struct composition_target *target, struct composition_visual *visual)
 +{
 +    struct composition_visual *child, *root;
@@ -157,13 +159,30 @@ JUCE plugin to run it with here.
 +
 +    if (visual->content && !IsEqualGUID(&visual->content_iid, &IID_IDCompositionSurface))
 +    {
-+        HWND comp_wnd = IsEqualGUID(&visual->content_iid, &IID_IDXGISwapChain1) ? swapchain_comp_window(visual) : NULL;
-+        unsigned int seq = 0;
++        HWND comp_wnd = NULL;
++        IDXGISwapChain1 *swapchain;
++        BOOL counted = FALSE;
++        UINT seq = 0;
 +
++        if (IsEqualGUID(&visual->content_iid, &IID_IDXGISwapChain1))
++        {
++            if ((comp_wnd = swapchain_comp_window(visual)))
++            {
 +#ifdef _WIN64
-+        if (comp_wnd) seq = (ULONG_PTR)GetPropW(comp_wnd, L"__wine_dcomp_comp_size") >> 32;
++                seq = (ULONG_PTR)GetPropW(comp_wnd, L"__wine_dcomp_comp_size") >> 32;
++                counted = seq != 0;
 +#endif
-+        if (!seq || seq != visual->comp_seq || visual->comp_bound_target != target->hwnd) changed = TRUE;
++            }
++            /* No composition window: not a wined3d swapchain (DXVK's, a swapchain without a
++             * window), and it counts its presents itself. */
++            else if (SUCCEEDED(IUnknown_QueryInterface(visual->content, &IID_IDXGISwapChain1, (void **)&swapchain)))
++            {
++                counted = SUCCEEDED(IDXGISwapChain1_GetLastPresentCount(swapchain, &seq));
++                IDXGISwapChain1_Release(swapchain);
++            }
++        }
++        if (!counted || seq != visual->comp_seq || (comp_wnd && visual->comp_bound_target != target->hwnd))
++            changed = TRUE;
 +        visual->comp_seq = seq;
 +    }
 +
@@ -196,7 +215,7 @@ JUCE plugin to run it with here.
  }
  
  static HRESULT composite_target_tick(struct composition_target *target, struct composition_visual *visual)
-@@ -887,11 +953,14 @@
+@@ -887,11 +970,14 @@
      RECT client;
      HRESULT hr;
      BOOL first_frame = FALSE;
@@ -211,7 +230,7 @@ JUCE plugin to run it with here.
      if (w <= 0 || h <= 0 || !(window_dc = GetDCEx(target->hwnd, 0, style)))
          return do_composite(target, visual, 0.0f, 0.0f);
  
-@@ -942,12 +1011,13 @@
+@@ -942,12 +1028,13 @@
      /* The window is read once, for what the program painted onto it itself.  X drops a
       * window's content when it is unmapped, and a minimize and restore can be over between two
       * ticks, so later ticks start from the last frame instead of from the window. */
@@ -226,7 +245,7 @@ JUCE plugin to run it with here.
  
      SelectObject(back_dc, old_bitmap);
      DeleteDC(back_dc);
-@@ -1003,7 +1073,10 @@
+@@ -1003,7 +1090,10 @@
              /* Nothing to show, and the window's surface is not the program's to keep up
               * while it is minimized; the first tick after the restore draws it all. */
              if (IsIconic(GetAncestor(target->hwnd, GA_ROOT)))
@@ -237,7 +256,7 @@ JUCE plugin to run it with here.
  
              visual = impl_from_IDCompositionVisual(target->root);
              composite_target_tick(target, visual);
-@@ -1035,6 +1108,7 @@
+@@ -1035,6 +1125,7 @@
  
      TRACE("iface %p.\n", iface);
  
