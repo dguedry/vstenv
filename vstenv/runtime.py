@@ -4,11 +4,11 @@ place of Wine's builtin. Electron applications (Native Access, IK Product
 Manager) and NI's installers all fail without them; nothing here is specific
 to one vendor.
 """
-import shutil, subprocess, tempfile
+import os, shutil, subprocess, tempfile
 from pathlib import Path
 from . import paths
 from .download import fetch
-from . import tools
+from . import tools, pe
 from .progress import null_reporter
 from .wine import Prefix
 from . import fontalias
@@ -160,7 +160,8 @@ def vc_runtime(p: Prefix, reporter=None):
             shutil.copy2(src, s32 / "ucrtbase.dll")
         r.ok()
     r.step("Installing matched VC++ 2022 x64 runtime")
-    if (s32 / "vcruntime140.dll.bak").exists() and (s32 / "msvcp140.dll.bak").exists():
+    old = vc_outdated(p)
+    if (s32 / "vcruntime140.dll.bak").exists() and (s32 / "msvcp140.dll.bak").exists() and not old:
         r.skip("present")
     else:
         vc22 = fetch(VC2022_URL, paths.DOWNLOADS / "VC_redist2022.x64.exe", reporter=r, label="VC2022")
@@ -171,11 +172,87 @@ def vc_runtime(p: Prefix, reporter=None):
             n = 0
             for x in x64:
                 dll = x.name[: -len("_amd64")]
-                if (s32 / dll).exists() and not (s32 / (dll + ".bak")).exists(): shutil.copy2(s32 / dll, s32 / (dll + ".bak"))
-                shutil.copy2(x, s32 / dll); n += 1
-        r.ok(f"{n} DLLs")
+                if (s32 / dll).exists() and not (s32 / (dll + ".bak")).exists() and _is_wine_builtin(s32 / dll):
+                    shutil.copy2(s32 / dll, s32 / (dll + ".bak"))
+                elif not (s32 / (dll + ".bak")).exists() and dll in ("vcruntime140.dll", "msvcp140.dll"):
+                    (s32 / (dll + ".bak")).touch()       # the marker status() reads; no builtin left to keep
+                tmp = s32 / (dll + ".vstenv-new")        # a new file, then a rename: a running program keeps the one it mapped
+                shutil.copy2(x, tmp); os.replace(tmp, s32 / dll); n += 1
+        r.ok(f"{n} DLLs" + (f"; replaced older copies an installer left ({', '.join(old)})" if old else ""))
+
+# Programs built with Visual Studio 2022 17.10 or later crash inside an older
+# msvcp140.dll the moment they lock a std::mutex (a null read: the mutex is now
+# built at compile time and the old DLL expects it to have been constructed at
+# run time). A vendor installer that carries a VC++ 2015-2019 redistributable
+# puts such DLLs over ours: Wine's installer service replaces newer files with
+# older ones for some of them (seen with the 14.0.24215 redist: vcruntime140,
+# concrt140, vcomp140, vccorlib140; issue #39: msvcp140, NTKDaemon crashing at
+# msvcp140+0x18c34 at start).
+VC_MINIMUM = (14, 40)
+VC_DLLS = ("msvcp140", "msvcp140_1", "msvcp140_2", "msvcp140_atomic_wait", "msvcp140_codecvt_ids",
+           "vcruntime140", "vcruntime140_1", "concrt140", "vcomp140", "vccorlib140")
+
+def _is_wine_builtin(dll: Path) -> bool:
+    try:
+        with open(dll, "rb") as h: return b"Wine builtin DLL" in h.read(0x100)
+    except OSError: return False
+
+def vc_outdated(p: Prefix) -> list[str]:
+    """The 64-bit VC++ runtime DLLs in the prefix that are Microsoft's and older
+    than programs built today need, as "name version". Wine's own are left out:
+    they are what a prefix has before setup, and status() reports that."""
+    s32 = p.drive_c / "windows/system32"; out = []
+    for d in VC_DLLS:
+        f = s32 / f"{d}.dll"
+        if not f.is_file() or _is_wine_builtin(f): continue
+        v = pe.version(f)
+        try: num = tuple(int(x) for x in (v or "").split(".")[:2])
+        except ValueError: continue
+        if len(num) == 2 and num < VC_MINIMUM: out.append(f"{d}.dll {v}")
+    return out
+
+def heal_vc_runtime(p: Prefix, reporter=None) -> bool:
+    """Put the current VC++ runtime back when an installer replaced it with an
+    older one. True when it had to. Cheap when nothing is wrong."""
+    if not (p.drive_c / "windows/system32/vcruntime140.dll.bak").exists(): return False    # setup has not run
+    if not vc_outdated(p): return False
+    vc_runtime(p, reporter); return True
+
+# Windows tells a program it runs on Windows 8 unless the program's manifest
+# says it knows Windows 10. Microsoft's rundll32.exe has that manifest; Wine's
+# has none, and Wine reads one from a file beside a program that has none
+# built in. WiX runs an installer's .NET steps inside rundll32, and one that
+# asks .NET for the Windows version got 6.2 ("requires Windows 10 or later":
+# iLok License Support 6, issue #38).
+RUNDLL32_MANIFEST = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+<assemblyIdentity type="win32" name="Wine.Rundll32" version="0.0.0.0"/>
+<compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1">
+    <application>
+        <supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}"/>
+        <supportedOS Id="{1f676c76-80e1-4239-95bb-83d0f6d0da78}"/>
+        <supportedOS Id="{4a2f28e3-53b9-4441-ba9c-d69d4a4a6e38}"/>
+        <supportedOS Id="{35138b9a-5d96-4fbd-8e2d-a2440225f93a}"/>
+    </application>
+</compatibility>
+</assembly>
+"""
+
+def rundll32_manifest(p: Prefix) -> int:
+    """Write the manifest beside both rundll32.exe; the number written now."""
+    n = 0
+    for d in ("system32", "syswow64"):
+        folder = p.drive_c / "windows" / d
+        f = folder / "rundll32.exe.manifest"
+        if not folder.is_dir(): continue
+        try:
+            if f.read_text() == RUNDLL32_MANIFEST: continue
+        except OSError: pass
+        f.write_text(RUNDLL32_MANIFEST); n += 1
+    return n
 
 def install(p: Prefix, reporter=None):
+    rundll32_manifest(p)
     fonts(p, reporter)
     try: fontalias.install(p, reporter)          # needs the network once; dialogs stay blank without it
     except Exception as e:

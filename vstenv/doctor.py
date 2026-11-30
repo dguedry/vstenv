@@ -76,6 +76,11 @@ def run(p: wine.Prefix | None = None, on_check=None) -> list[Check]:
         ns = ntsync.status(); ok, why = ntsync.summary(ns)
         c.append(Check("fast thread synchronization (ntsync)", ok, why,
                        fix="vstenv ntsync enable (asks for your password once), or Health → Speed up plugins" if ntsync.can_enable(ns) else ""))
+        if ns.get("usable"):
+            c.append(Check("open-file limit is high enough for ntsync", not ntsync.nofile_low(ns),
+                           f"{ns['nofile']} files per program; with ntsync, plugins like Kontakt can need more and crash when they run out" if ntsync.nofile_low(ns)
+                           else ("unlimited" if ns.get("nofile") is None else f"{ns['nofile']} files per program"),
+                           fix=ntsync.NOFILE_FIX if ntsync.nofile_low(ns) else ""))
     except Exception as e:
         c.append(Check("fast thread synchronization (ntsync)", True, f"not checked: {str(e)[:70]}"))
 
@@ -131,6 +136,10 @@ def run(p: wine.Prefix | None = None, on_check=None) -> list[Check]:
     if rs["prepared"]:
         c.append(Check("real ucrtbase.dll", rs["ucrtbase"], fix="vstenv setup"))
         c.append(Check("VC++ 2022 runtime", rs["vc_runtime"], fix="vstenv setup"))
+        stale = runtime.vc_outdated(p)
+        c.append(Check("VC++ runtime is current", not stale,
+                       f"an installer replaced it with an older one ({', '.join(stale)}); programs built with newer tools crash at start (Native Access's NTKDaemon)" if stale else "",
+                       fix="vstenv setup" if stale else ""))
         c.append(Check("Segoe UI font family for DirectWrite", rs["segoe"], "" if rs["segoe"] else "programs drawing dialog text with DirectWrite (Steinberg's) show blank dialogs", fix="vstenv setup"))
     foreign = p.foreign_dlls()
     c.append(Check("prefix files from this wine", not foreign,
@@ -191,8 +200,8 @@ def run(p: wine.Prefix | None = None, on_check=None) -> list[Check]:
     try:
         sysy = yabridge.system_installs()
         c.append(Check("no second yabridge installed system-wide", not sysy,
-                       "" if not sysy else f"{', '.join(sysy[:3])}: a distribution package; your DAW may load it and run plugins with the system Wine",
-                       fix="" if not sysy else "uninstall your distribution's yabridge package (vstenv brings its own)"))
+                       "" if not sysy else f"{', '.join(sysy[:3])}: a distribution or AUR package; your DAW may load it and run plugins with the system Wine",
+                       fix="" if not sysy else "uninstall your distribution's yabridge package (yabridge, yabridge-bin, yabridge-git, yabridge-wine10-git...; vstenv brings its own)"))
     except Exception as e:
         c.append(Check("no second yabridge installed system-wide", True, f"not checked: {str(e)[:70]}"))
     if yv is not None:

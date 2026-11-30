@@ -119,7 +119,9 @@ class GuiActionsTest(unittest.TestCase):
         self.assertIn("remedies.options(", dlg); self.assertIn("self.win.install_program(self.path, remedy=settings)", dlg)
         self.assertIn('"installs"', dlg); self.assertIn("worked=False", dlg); self.assertIn("report.scrub(", dlg)
         kept = self._body("remedy_worked")
-        self.assertIn('recipes.set_choice(self.prefix, "installs", name, **remedy)', kept); self.assertIn("worked=True", kept)
+        # A fix that worked is a recipe: it goes to the library, through the one sign-in-then-call path; a failure stays a GitHub report
+        self.assertIn('recipes.set_choice(self.prefix, "installs", name, **remedy)', kept); self.assertIn('library.share("installs", name, remedy', kept)
+        self.assertIn("self.library_call(", kept); self.assertNotIn("share_url", kept)
 
     def test_applying_a_recipe_takes_the_right_path_per_kind(self):
         body = self._body("apply_recipe")

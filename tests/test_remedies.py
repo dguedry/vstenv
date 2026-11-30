@@ -90,7 +90,7 @@ class InstallsRecipeTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             p = FakePrefix(tmp)
             t = Path(tmp) / "fetched.json"; t.write_text(json.dumps({"installs": {"Serum2_Setup_*.exe": {"silent": "on", "why": "screens never start"}}}))
-            with mock.patch.object(recipes, "FETCHED", t):
+            with mock.patch.object(recipes, "SHIPPED", t):
                 self.assertEqual(recipes.install_settings(p, "serum2_setup_2.1.5.exe"), ({"silent": "on"}, "recipe"))
                 self.assertEqual(recipes.install_settings(p, "Other.exe"), ({}, ""))
                 recipes.set_choice(p, "installs", "Serum2_Setup_2.1.5.exe", winver="win8")

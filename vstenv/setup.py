@@ -128,6 +128,9 @@ def after_change(p: Prefix, reporter=None, force=False) -> dict:
     ten-second pass anyway."""
     r = null_reporter(reporter)
     programs.invalidate()      # an install or removal just changed what is there
+    # An installer that carries an old VC++ redistributable leaves older runtime
+    # DLLs over ours; put ours back before anything is started again (#39).
+    _guarded(r, "VC++ runtime", lambda: runtime.heal_vc_runtime(p, r))
     try: sig = change_signature(p)
     except Exception: sig = None
     if not force and sig is not None:

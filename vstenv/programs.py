@@ -357,6 +357,11 @@ def run(p: Prefix, prog: Program, reporter=None):
     if v is not None:
         venv = {k: val for k, val in (v.launch_env(p, prog) or {}).items() if k not in os.environ}
         if venv: env = venv; r.log("launch environment: " + ", ".join(f"{k}={val}" for k, val in venv.items()))
+    try:
+        from . import recipes
+        renv = recipes.program_env(p, prog.exe.rsplit("\\", 1)[-1])
+        if renv: env = {**(env or {}), **renv}; r.log("this program's settings: " + ", ".join(f"{k}={val}" for k, val in renv.items()))
+    except Exception: pass                      # a setting that cannot be read never blocks a launch
     proc = p.spawn(argv, cwd=str(cwd) if cwd and cwd.is_dir() else None, env=env)
     if v is not None and type(v).watch_program is not vendors.Vendor.watch_program:
         # this vendor observes the live program (Vendor.watch_program). Daemon
@@ -590,6 +595,14 @@ def install(p: Prefix, installer: Path, reporter=None, remedy: dict | None = Non
         try: remedy, who = recipes.install_settings(p, installer.name)
         except Exception: remedy = None
     remedy = dict(remedy or {})
+    if tech == "burn" and (remedy or {}).get("as_program") != "on":
+        # A WiX bundle's packages run .NET steps (inside rundll32) that the
+        # prefix cannot run without a .NET runtime, and that ask it which
+        # Windows this is: iLok License Support 6 refused both ways (#38).
+        try:
+            from . import mono, runtime
+            runtime.rundll32_manifest(p); mono.install(p, r)
+        except Exception as e: r.log(f"could not prepare .NET for this setup: {e}")
     r.step(f"Running installer: {installer.name}")
     r.log(f"installer technology: {remedies.TECH_LABEL.get(tech, tech)}")
     if remedy: r.log(f"with: {remedies.label(remedy)}" + (f" ({'your remedy' if who == 'you' else 'a shared recipe'})" if who else ""))

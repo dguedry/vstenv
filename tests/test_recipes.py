@@ -34,25 +34,38 @@ class TableTest(unittest.TestCase):
         self.assertEqual(set(t), set(recipes.KINDS))
         self.assertEqual(recipes._clean("junk")["programs"], {})
 
-    def test_shipped_table_is_valid_and_fetched_overlays_it(self):
+    def test_shipped_table_is_valid_and_what_the_library_has_is_only_offered(self):
+        """A person decides to use a shared recipe: the fetched table is never laid over what the app applies."""
         self.assertTrue(recipes.SHIPPED.exists())
         with tempfile.TemporaryDirectory() as tmp:
-            f = _table(tmp, {"programs": {"New.exe": {"rendering": "gdi"}}})
-            with mock.patch.object(recipes, "FETCHED", f):
-                self.assertEqual(recipes.table()["programs"]["New.exe"], {"rendering": "gdi"})
-            with mock.patch.object(recipes, "FETCHED", Path(tmp) / "missing.json"):
+            f = _table(tmp, {"programs": {"New.exe": {"rendering": "gdi", "id": "r1", "helped": 4, "failed": 0, "by": "Al B."}}})
+            with mock.patch.object(recipes, "FETCHED", f), mock.patch.object(recipes, "OFFERED_ALL", Path(tmp) / "none.json"):
+                p = FakePrefix(tmp)
                 self.assertNotIn("New.exe", recipes.table()["programs"])
+                self.assertEqual(recipes.effective(p, "programs", "New.exe")["rendering"], ("auto", "auto"))
+                self.assertEqual(recipes.apply_all(p), [])
+                self.assertEqual(recipes.offered_settings("programs", "New.exe"), {"rendering": "gdi"})
+                self.assertFalse(recipes.using_offered(p, "programs", "New.exe"))
+                self.assertEqual(recipes.use_offered(p, "programs", "New.exe"), {"rendering": "gdi"})      # the person's decision
+                self.assertEqual(recipes.effective(p, "programs", "New.exe")["rendering"], ("gdi", "you"))
+                self.assertTrue(recipes.using_offered(p, "programs", "New.exe"))
+                self.assertEqual(recipes.tried(p, "programs", "New.exe")[-1]["changes"], {"rendering": ["auto", "gdi"]})
+                with self.assertRaises(ValueError): recipes.use_offered(p, "programs", "Nothing.exe")
 
     def test_update_keeps_only_a_valid_table_and_fails_quietly(self):
         with tempfile.TemporaryDirectory() as tmp:
             f = Path(tmp) / "dl" / "recipes.json"
-            with mock.patch.object(recipes, "FETCHED", f), \
-                 mock.patch("vstenv.download.text", return_value=json.dumps({"programs": {"A.exe": {"rendering": "wine", "evil": 1}}})):
+            with mock.patch.object(recipes, "FETCHED", f), mock.patch("vstenv.library.recipes_text", side_effect=OSError("offline")), \
+                 mock.patch("vstenv.library.table_text", return_value=json.dumps({"programs": {"A.exe": {"rendering": "wine", "evil": 1, "id": "abc", "helped": 3, "failed": 1, "by": "Al B."}}})):
                 self.assertTrue(recipes.update())
-            self.assertEqual(json.loads(f.read_text())["programs"], {"A.exe": {"rendering": "wine"}})
-            with mock.patch.object(recipes, "FETCHED", f), mock.patch("vstenv.download.text", side_effect=OSError("offline")):
+            self.assertEqual(json.loads(f.read_text())["programs"], {"A.exe": {"rendering": "wine", "id": "abc", "helped": 3, "failed": 1, "by": "Al B."}})
+            with mock.patch.object(recipes, "FETCHED", f), mock.patch("vstenv.library.table_text", side_effect=OSError("offline")):
                 self.assertFalse(recipes.update())
             self.assertTrue(f.exists())            # the earlier copy stays
+            # Fetched once a day: a fresh copy is left alone, a stale one is fetched again
+            with mock.patch.object(recipes, "FETCHED", f), mock.patch("vstenv.library.recipes_text", side_effect=OSError("offline")), mock.patch("vstenv.library.table_text", return_value="{}") as t:
+                self.assertFalse(recipes.update_if_stale()); t.assert_not_called()
+                self.assertTrue(recipes.update_if_stale(max_age=0)); t.assert_called_once()
 
 
 class ChoicesTest(unittest.TestCase):
@@ -72,7 +85,7 @@ class ChoicesTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             p = FakePrefix(tmp)
             f = _table(tmp, {"programs": {"X.exe": {"rendering": "gdi", "wm_away": "on"}}})
-            with mock.patch.object(recipes, "FETCHED", f):
+            with mock.patch.object(recipes, "SHIPPED", f):
                 recipes.set_choice(p, "programs", "X.exe", rendering="wine")
                 e = recipes.effective(p, "programs", "X.exe")
                 self.assertEqual(e["rendering"], ("wine", "you"))
@@ -132,7 +145,7 @@ class ApplyTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             p = FakePrefix(tmp)
             f = _table(tmp, {"plugins": {"Tabled.vst3": {"rendering": "wine"}}})
-            with mock.patch.object(recipes, "FETCHED", f):
+            with mock.patch.object(recipes, "SHIPPED", f):
                 recipes.set_choice(p, "plugins", "Squash.vst3", rendering="gdi")
                 self.assertEqual(recipes.plugin_overrides(p), [("Squash.vst3", "d3d11,dxgi=d"), ("Tabled.vst3", "d3d10core,d3d11,dxgi=b")])
                 from vstenv import dcomp
@@ -150,7 +163,7 @@ class ApplyTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             p = FakePrefix(tmp)
             f = _table(tmp, {"plugins": {"Tabled.vst3": {"hide_wine": "on"}}})
-            with mock.patch.object(recipes, "FETCHED", f), mock.patch("vstenv.vendors.all", return_value=[Vendor()]):
+            with mock.patch.object(recipes, "SHIPPED", f), mock.patch("vstenv.vendors.all", return_value=[Vendor()]):
                 recipes.set_choice(p, "plugins", "Formant.vst3", hide_wine="off")
                 recipes.set_choice(p, "plugins", "Mine.vst3", hide_wine="on")
                 self.assertEqual(recipes.plugin_hide_wine(p), (["Mine.vst3", "Tabled.vst3"], ["Formant.vst3"]))
@@ -160,7 +173,7 @@ class ApplyTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             p = FakePrefix(tmp)
             f = _table(tmp, {"programs": {"T.exe": {"rendering": "gdi"}}})
-            with mock.patch.object(recipes, "FETCHED", f):
+            with mock.patch.object(recipes, "SHIPPED", f):
                 recipes.set_choice(p, "plugins", "S.vst3", rendering="wine")
                 lines = recipes.in_effect(p)
             self.assertIn("T.exe: rendering=gdi (recipe)", lines)
@@ -193,3 +206,161 @@ class ShareTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MoreKnobsTest(unittest.TestCase):
+    """Fixes that were one vendor's alone, as settings anyone can try: hide Wine and the
+    Windows version for a program, a DPI-aware host for a plugin."""
+    def test_hide_wine_for_a_program_is_a_launch_variable(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(recipes, "FETCHED", Path(tmp) / "none.json"):
+            p = FakePrefix(tmp)
+            self.assertEqual(recipes.program_env(p, "X.exe"), {})
+            recipes.set_choice(p, "programs", "X.exe", hide_wine="on")
+            self.assertEqual(recipes.program_env(p, "X.exe"), {"WINE_HIDE_WINE_VERSION": "1"})
+            self.assertEqual(recipes.program_env(p, "Y.exe"), {})
+
+    def test_high_resolution_support_for_a_program_overrules_its_manifest_both_ways(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(recipes, "FETCHED", Path(tmp) / "none.json"):
+            p = FakePrefix(tmp)
+            self.assertNotIn("WINE_DPI_AWARENESS", recipes.program_env(p, "X.exe"))
+            recipes.set_choice(p, "programs", "X.exe", dpi_aware="on"); self.assertEqual(recipes.program_env(p, "X.exe")["WINE_DPI_AWARENESS"], "2")
+            recipes.set_choice(p, "programs", "X.exe", dpi_aware="off"); self.assertEqual(recipes.program_env(p, "X.exe")["WINE_DPI_AWARENESS"], "0")
+
+    def test_windows_version_is_written_for_the_exe_and_taken_back(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(recipes, "FETCHED", Path(tmp) / "none.json"):
+            p = FakePrefix(tmp); key = r"HKCU\Software\Wine\AppDefaults\X.exe"
+            self.assertIn("winver=win11", recipes.apply_program(p, "X.exe", {"winver": "win11"}))
+            self.assertEqual(p.values[key]["Version"], "win11")
+            self.assertEqual(recipes.apply_program(p, "X.exe", {"winver": "win11"}), [])        # in place: nothing to do
+            self.assertIn("winver=auto", recipes.apply_program(p, "X.exe", {}))
+            self.assertNotIn("Version", p.values[key])
+
+    def test_a_version_someone_else_wrote_is_left_alone(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(recipes, "FETCHED", Path(tmp) / "none.json"):
+            p = FakePrefix(tmp); key = r"HKCU\Software\Wine\AppDefaults\V.exe"
+            p.reg_add(key, "Version", "win81")                                                   # a vendor module's
+            self.assertEqual(recipes.apply_program(p, "V.exe", {}), [])
+            self.assertEqual(p.values[key]["Version"], "win81")
+
+    def test_a_dpi_aware_host_for_a_plugin_and_off_for_a_vendors(self):
+        from vstenv import dcomp
+        class V:
+            def plugin_host_env(self, p): return [("/jamstix4.", "WINE_DPI_AWARENESS=2"), ("/jamstix4.", "WINEDLLOVERRIDES=rtscom=d")]
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(recipes, "FETCHED", Path(tmp) / "none.json"), \
+             mock.patch("vstenv.vendors.all", return_value=[V()]):
+            p = FakePrefix(tmp)
+            recipes.set_choice(p, "plugins", "Other.vst3", dpi_aware="on")
+            env = dcomp.all_plugin_host_env(p)
+            self.assertIn(("Other.vst3", "WINE_DPI_AWARENESS=2"), env); self.assertIn(("/jamstix4.", "WINE_DPI_AWARENESS=2"), env)
+            recipes.set_choice(p, "plugins", "Jamstix4.dll", dpi_aware="off")
+            env = dcomp.all_plugin_host_env(p)
+            self.assertNotIn(("/jamstix4.", "WINE_DPI_AWARENESS=2"), env)
+            self.assertIn(("/jamstix4.", "WINEDLLOVERRIDES=rtscom=d"), env)                      # only that variable is turned off
+
+
+class TriedTest(unittest.TestCase):
+    """A running list of what was changed for a program or plugin, and whether it helped."""
+    def test_every_change_is_listed_with_what_it_was_before(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(recipes, "FETCHED", Path(tmp) / "none.json"):
+            p = FakePrefix(tmp)
+            recipes.set_choice(p, "programs", "X.exe", hide_wine="on")
+            recipes.set_choice(p, "programs", "X.exe", hide_wine="on")                           # nothing changed: not listed again
+            recipes.set_choice(p, "programs", "X.exe", rendering="wine", winver="win8")
+            t = recipes.tried(p, "programs", "X.exe")
+            self.assertEqual([e["changes"] for e in t], [{"hide_wine": ["auto", "on"]}, {"rendering": ["auto", "wine"], "winver": ["auto", "win8"]}])
+            self.assertEqual(recipes.change_text(t[0]), "Hide Wine: Auto → On")
+            self.assertEqual(recipes.tried(p, "programs", "Other.exe"), [])
+            self.assertIn("no verdict yet", recipes.tried_lines(p, "programs", "X.exe")[0])
+
+    def test_a_reset_is_listed_too(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(recipes, "FETCHED", Path(tmp) / "none.json"):
+            p = FakePrefix(tmp)
+            recipes.set_choice(p, "plugins", "S.vst3", dpi_aware="on"); recipes.reset(p, "plugins", "S.vst3")
+            self.assertEqual(recipes.tried(p, "plugins", "S.vst3")[-1]["changes"], {"dpi_aware": ["on", "auto"]})
+
+    def test_helped_is_remembered(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(recipes, "FETCHED", Path(tmp) / "none.json"):
+            p = FakePrefix(tmp)
+            recipes.set_choice(p, "programs", "X.exe", hide_wine="on")
+            self.assertTrue(recipes.set_verdict(p, "programs", "X.exe", -1, "helped"))
+            self.assertEqual(recipes.tried(p, "programs", "X.exe")[-1]["verdict"], "helped")
+            self.assertFalse(recipes.set_verdict(p, "programs", "Nothing.exe", -1, "helped"))
+
+    def test_undo_puts_the_setting_back_and_says_it_did_not_help(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(recipes, "FETCHED", Path(tmp) / "none.json"):
+            p = FakePrefix(tmp)
+            recipes.set_choice(p, "programs", "X.exe", rendering="wine")
+            recipes.set_choice(p, "programs", "X.exe", hide_wine="on")
+            cur = recipes.undo_try(p, "programs", "X.exe")
+            self.assertEqual(cur, {"rendering": "wine"})                                          # only the last change went back
+            t = recipes.tried(p, "programs", "X.exe")
+            self.assertEqual(len(t), 2); self.assertEqual(t[-1]["verdict"], "no")                 # the undo is not a new entry
+
+    def test_a_damaged_list_reads_as_empty_and_an_installers_remedy_is_not_listed(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(recipes, "FETCHED", Path(tmp) / "none.json"):
+            p = FakePrefix(tmp); (p.drive_c / recipes.TRIED).write_text("{not json")
+            self.assertEqual(recipes.tried(p, "programs", "X.exe"), [])
+            recipes.set_choice(p, "installs", "Setup.exe", winver="win8")
+            self.assertEqual(recipes.tried(p, "installs", "Setup.exe"), [])
+
+    def test_a_shared_recipe_carries_what_was_tried(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(recipes, "FETCHED", Path(tmp) / "none.json"), \
+             mock.patch.object(recipes, "environment", return_value={"vstenv": "0", "gpu": "g", "session": "s"}):
+            p = FakePrefix(tmp)
+            recipes.set_choice(p, "programs", "X.exe", hide_wine="on")
+            _title, body = recipes.share_text(p, "programs", "X.exe", {"hide_wine": "on"}, history=recipes.tried_lines(p, "programs", "X.exe"))
+            self.assertIn("Hide Wine: Auto → On", body)
+
+
+class SharedRecipeWordsTest(unittest.TestCase):
+    """The app shows a shared recipe as the library's page does: the dialog's words for its settings, a star per person it worked for."""
+    def test_settings_in_the_dialogs_words(self):
+        self.assertEqual(recipes.settings_text({"rendering": "wine", "hide_wine": "on"}), "Direct3D: Wine's Direct3D; Hide Wine: On")
+        self.assertEqual(recipes.settings_text({"new_knob": "x"}), "new_knob: x")
+    def test_the_tally_counts_stars(self):
+        self.assertEqual(recipes.tally_text(1, 0), "★ 1 person says it worked")
+        self.assertEqual(recipes.tally_text(12, 1), "★ 12 people say it worked · 1 says it did not")
+        self.assertEqual(recipes.tally_text(3, 2), "★ 3 people say it worked · 2 say it did not")
+
+
+class OfferedRecipesTest(unittest.TestCase):
+    """Every recipe people shared for a program is kept with its stars, so a person can pick the one to trust; none is applied unasked."""
+    LIST = {"recipes": [
+        {"id": "a1", "kind": "plugins", "name": "S.vst3", "settings": {"hide_wine": "on"}, "helped": 2, "failed": 0, "uploaderName": "Al B.", "why": "empty panel"},
+        {"id": "b2", "kind": "plugins", "name": "S.vst3", "settings": {"rendering": "wine"}, "helped": 9, "failed": 1, "uploaderName": "Bo C.", "why": ""},
+        {"id": "c3", "kind": "plugins", "name": "S.vst3", "settings": {"rendering": "gdi"}, "helped": 1, "failed": 4, "uploaderName": "Cy D."},
+        {"id": "d4", "kind": "plugins", "name": "S.vst3", "settings": {"command": "rm -rf", "rendering": "bogus"}, "helped": 50, "failed": 0, "uploaderName": "Ev L."},
+        {"id": "e5", "kind": "installs", "name": "Setup_*.exe", "settings": {"winver": "win8"}, "helped": 3, "failed": 0, "uploaderName": "Fi G."},
+        {"id": "f6", "kind": "elsewhere", "name": "x", "settings": {"rendering": "wine"}, "helped": 3, "failed": 0}]}
+
+    def _fetched(self, tmp):
+        f = Path(tmp) / "dl" / "recipes.json"
+        with mock.patch.object(recipes, "FETCHED", f), mock.patch("vstenv.library.table_text", return_value="{}"), \
+             mock.patch("vstenv.library.recipes_text", return_value=json.dumps(self.LIST)):
+            self.assertTrue(recipes.update())
+        return f
+
+    def test_all_of_a_programs_recipes_most_starred_first_and_only_clean_ones(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.object(recipes, "FETCHED", self._fetched(tmp)):
+                got = recipes.offered_all("plugins", "S.vst3")
+                self.assertEqual([e["id"] for e in got], ["b2", "a1"])          # 9-1 before 2-0; more failures than stars is left out; nothing off the menus
+                self.assertEqual(got[0], {"rendering": "wine", "id": "b2", "helped": 9, "failed": 1, "by": "Bo C."})
+                self.assertEqual(recipes.offered_all("installs", "setup_2.1.exe")[0]["winver"], "win8")
+                self.assertEqual(recipes.offered_all("plugins", "Other.vst3"), [])
+
+    def test_the_person_picks_one_and_nothing_else_changes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.object(recipes, "FETCHED", self._fetched(tmp)):
+                p = FakePrefix(tmp)
+                self.assertEqual(recipes.plugin_hide_wine(p), ([], [])); self.assertEqual(recipes.plugin_overrides(p), [])     # offered, not applied
+                self.assertEqual(recipes.use_offered(p, "plugins", "S.vst3", "a1"), {"hide_wine": "on"})
+                self.assertTrue(recipes.using_offered(p, "plugins", "S.vst3", "a1")); self.assertFalse(recipes.using_offered(p, "plugins", "S.vst3", "b2"))
+                self.assertEqual(recipes.plugin_hide_wine(p), (["S.vst3"], []))
+                with self.assertRaises(ValueError): recipes.use_offered(p, "plugins", "S.vst3", "c3")
+
+    def test_without_the_full_list_the_tables_one_recipe_is_offered(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            f = _table(tmp, {"programs": {"X.exe": {"rendering": "wine", "id": "r1", "helped": 2, "failed": 0, "by": "Al B."}}})
+            with mock.patch.object(recipes, "FETCHED", f):
+                self.assertEqual([e["id"] for e in recipes.offered_all("programs", "X.exe")], ["r1"])

@@ -28,7 +28,7 @@ TECH_MARKERS = (
 )
 TECH_LABEL = {"inno": "Inno Setup", "nsis": "NSIS", "installbuilder": "BitRock InstallBuilder", "installaware": "InstallAware",
               "qtifw": "Qt Installer Framework", "tauri": "a Tauri program (not a setup)", "electron": "electron-builder",
-              "installshield": "InstallShield", "msi": "Windows Installer (.msi)", "unknown": "unknown"}
+              "installshield": "InstallShield", "burn": "WiX bundle (Burn)", "msi": "Windows Installer (.msi)", "unknown": "unknown"}
 # The documented unattended arguments per technology; none for the rest.
 SILENT_ARGS = {
     "inno": ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"],
@@ -36,6 +36,7 @@ SILENT_ARGS = {
     "installbuilder": ["--mode", "unattended", "--unattendedmodeui", "none"],
     "msi": ["/qn", "/norestart"],
     "qtifw": ["--accept-licenses", "--confirm-command", "install"],
+    "burn": ["/quiet", "/norestart"],
 }
 
 
@@ -44,6 +45,9 @@ def technology(f: Path) -> str:
     if f.suffix.lower() == ".msi": return "msi"
     try: b = f.read_bytes()
     except OSError: return "unknown"
+    # A WiX bundle names itself in its section table; what it carries (other
+    # setups, each with its own markers) must not decide.
+    if b".wixburn" in b[:4096]: return "burn"
     for tech, marker in TECH_MARKERS:
         if marker in b: return tech
     return "unknown"

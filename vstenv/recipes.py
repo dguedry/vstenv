@@ -16,14 +16,16 @@ Three layers, the first that speaks wins:
 
 1. the user's own choices for this prefix (drive_c/vstenv-recipes.json);
 2. the recipe table: the copy shipped with the app, overlaid by a newer copy
-   fetched from the repository at setup, so a merged recipe reaches people
-   without a release;
+   fetched from the community library (library.py) at setup and once a day,
+   so a recipe reaches people the day it is shared, without a release;
 3. detection ("auto"), which is what every program gets until someone says
    otherwise.
 
 A recipe can only set values from the fixed menus below -- no commands, no
 paths -- so the worst a bad one can do is make one program draw wrong until
-it is reset. Plugins have no exe of their own (they run inside yabridge's
+it is reset. A recipe that worked is shared to the library from the app
+(library.share), where it is published at once; the next person says whether
+it helped them too, and the table keeps the recipe that stands. Plugins have no exe of their own (they run inside yabridge's
 host), so their one knob, rendering, travels as a DLL override the host
 launcher applies when the plugin it loads matches by name.
 """
@@ -46,8 +48,8 @@ TRISTATE = ("auto", "on", "off")
 # "installs" are remedies for running an installer file (remedies.py), keyed
 # by the file's name; a key may hold * for the version part of a name.
 KNOBS = {"programs": {"rendering": RENDERING, "wm_away": TRISTATE, "browser_software_gl": TRISTATE,
-                      "desktop_menu_colors": TRISTATE},
-         "plugins": {"rendering": RENDERING, "hide_wine": TRISTATE, "force_dnd": TRISTATE},
+                      "desktop_menu_colors": TRISTATE, "hide_wine": TRISTATE, "winver": remedies.WINVERS, "dpi_aware": TRISTATE},
+         "plugins": {"rendering": RENDERING, "hide_wine": TRISTATE, "force_dnd": TRISTATE, "dpi_aware": TRISTATE},
          "installs": dict(remedies.KNOBS)}
 KINDS = tuple(KNOBS)
 
@@ -63,16 +65,34 @@ KNOB_TEXT = {
     "wm_away": "Keep the window manager away (menus that flash and close as soon as they open)",
     "browser_software_gl": "Software rendering for its embedded browser window (a window that stays blank or black)",
     "desktop_menu_colors": "Copy the desktop theme's (Plasma or GNOME) window colours into Wine's menu colours (the native menu bar stays white on a dark theme); off unless set on",
-    "hide_wine": "Hide Wine from the plugin (JUCE 8.0.13 and later: an empty panel, missing artwork; never for iLok plugins)",
-    "force_dnd": "Let files be dropped onto the plugin in REAPER (REAPER's FX window catches the drop otherwise)",
+    "hide_wine": "Hide Wine from the plugin or program (JUCE 8.0.13 and later: an empty panel, missing artwork; never for iLok-protected ones)",
+    "winver": "The Windows version the program is told it runs on (it says this Windows is not supported, or a feature is missing)",
+    "dpi_aware": "High-resolution screen support (a window that never opens or opens empty; for a program, off is for text and controls that are tiny)",
+    "force_dnd": "Fix dropping files onto the plugin (files dropped onto it never arrive because the DAW's own window catches them; known in REAPER)",
 }
+# Short names for a setting and its values, for the list of what has been tried.
+KNOB_LABEL = {"rendering": "Direct3D", "wm_away": "Keep the window manager away", "browser_software_gl": "Software rendering for its browser window",
+              "desktop_menu_colors": "Desktop theme colours in menus", "hide_wine": "Hide Wine", "winver": "Windows version",
+              "force_dnd": "Fix dropping files onto the plugin", "dpi_aware": "High-resolution screen support",
+              "silent": "Install without its windows", "disable_dll": "Wine component switched off", "as_program": "Kept as a program, not run as a setup"}
+VALUE_LABEL = {"auto": "Auto", "on": "On", "off": "Off", "dxvk": "DXVK", "wine": "Wine's Direct3D", "gdi": "No Direct3D 11",
+               "win7": "Windows 7", "win8": "Windows 8", "win10": "Windows 10", "win11": "Windows 11"}
 UNNECESSARY = "Most programs need none of this. Only try a setting when you have the problem it describes."
 
 CHOICES = "vstenv-recipes.json"                     # in drive_c: this prefix's own choices
+OFFERED_ALL = None                                  # every recipe the library shows, per program, with its stars; None: beside FETCHED
+TRIED = "vstenv-recipes-tried.json"                 # in drive_c: what was changed for each program or plugin, and whether it helped
+TRIED_KEPT = 30                                     # per program or plugin
 SHIPPED = Path(__file__).with_name("recipes.json")  # the table that comes with the app
-FETCHED = paths.DATA / "recipes.json"               # a newer table from the repository
-TABLE_URL = "https://raw.githubusercontent.com/dguedry/vstenv/main/vstenv/recipes.json"
+FETCHED = paths.DATA / "recipes.json"               # a newer table from the library
+FETCH_EVERY = 86400.0                               # how old the fetched copy may get before it is fetched again
 ISSUES_URL = "https://github.com/dguedry/vstenv/issues/new"
+# What a table entry may carry beside its settings: the symptom, who shared
+# it, the library's id (to vote on it) and how many it helped or did not.
+EXTRAS = ("why", "confirmed", "id", "by", "helped", "failed")
+
+WINVER_MARK = "vstenv-recipe-version"                # beside the per-exe Version this module wrote
+DPI_AWARE = "WINE_DPI_AWARENESS=2"                  # per monitor (patches/wine: user32-dpi-awareness-env)
 
 # Registry values each rendering choice means for a program's exe.
 _D3D = ("d3d10core", "d3d11", "dxgi")
@@ -101,7 +121,7 @@ def _clean(raw) -> dict:
                 v = settings.get(knob)
                 if isinstance(v, str) and v in allowed and v != "auto": keep[knob] = v
             if keep:
-                for extra in ("why", "confirmed"):
+                for extra in EXTRAS:
                     if extra in settings: keep[extra] = settings[extra]
                 out[kind][name] = keep
     return out
@@ -113,29 +133,119 @@ def _read(path: Path) -> dict:
 
 
 def table() -> dict:
-    """The recipe table: the shipped copy, with the fetched one laid over it."""
-    out = _read(SHIPPED)
-    fetched = _read(FETCHED)
-    for kind in KINDS: out[kind].update(fetched[kind])
+    """The recipes the app applies by itself: only the ones that ship with it
+    (recipes.json), which are the project's own. What other people shared in
+    the library is offered(), and is used only when a person chooses it."""
+    return _read(SHIPPED)
+
+
+def offered() -> dict:
+    """What the library has for each program, plugin and installer: the recipe
+    most people said worked. Never applied by itself: Troubleshoot shows it
+    with its stars, and the person decides (use_offered)."""
+    return _read(FETCHED)
+
+
+def _offered_all_path() -> Path:
+    return OFFERED_ALL if OFFERED_ALL is not None else FETCHED.with_name("recipes-offered.json")
+
+
+def _fetch_all(library, timeout=10):
+    """Keep every recipe the library shows, grouped by program, the most starred
+    first (stars less the people it did not work for), each cleaned against the
+    menus like the table; one more people found wanting than helped by is left out."""
+    data = json.loads(library.recipes_text(timeout=timeout))
+    out = {k: {} for k in KINDS}
+    for r in data.get("recipes", []) if isinstance(data, dict) else []:
+        if not isinstance(r, dict) or r.get("kind") not in KINDS or not isinstance(r.get("name"), str) or not isinstance(r.get("settings"), dict): continue
+        entry = dict(r["settings"]); entry.update(id=r.get("id"), helped=r.get("helped"), failed=r.get("failed"), by=r.get("uploaderName"), why=r.get("why") or None)
+        kept = _clean({r["kind"]: {r["name"]: {k: v for k, v in entry.items() if v is not None}}})[r["kind"]].get(r["name"])
+        if not kept or not kept.get("id") or int(kept.get("failed", 0)) > int(kept.get("helped", 0)): continue
+        out[r["kind"]].setdefault(r["name"], []).append(kept)
+    for kind in KINDS:
+        for entries in out[kind].values(): entries.sort(key=lambda e: int(e.get("failed", 0)) - int(e.get("helped", 0)))
+    _offered_all_path().parent.mkdir(parents=True, exist_ok=True)
+    _offered_all_path().write_text(json.dumps(out, indent=1))
+
+
+def offered_all(kind: str, name: str) -> list[dict]:
+    """Every recipe the library has for this program, plugin or installer file,
+    the most starred first: each its settings plus id, helped, failed, by and
+    why. An installer's name matches case-insensitively, and a key may hold *
+    for a version."""
+    def pick(entries: dict, wrap):
+        hit = entries.get(name)
+        if hit is None and kind == "installs":
+            import fnmatch
+            low = name.lower()
+            hit = next((e for key, e in entries.items() if key.lower() == low or fnmatch.fnmatchcase(low, key.lower())), None)
+        return wrap(hit) if hit else []
+    try: every = json.loads(_offered_all_path().read_text(encoding="utf-8")).get(kind, {})
+    except (OSError, ValueError, AttributeError): every = {}
+    found = pick(every, lambda l: l if isinstance(l, list) else []) if isinstance(every, dict) else []
+    if not found: found = pick(offered().get(kind, {}), lambda e: [e])       # only the table was fetched: its one recipe
+    out = []
+    for e in found:
+        if not isinstance(e, dict) or not e.get("id"): continue
+        settings = {k: v for k, v in e.items() if k in KNOBS[kind] and v in KNOBS[kind][k] and v != "auto"}
+        if settings: out.append({**settings, **{k: e[k] for k in ("id", "helped", "failed", "by", "why") if k in e}})
     return out
 
 
+def offered_for(kind: str, name: str, recipe_id: str | None = None) -> dict | None:
+    """One of offered_all(): the one with that id, else the most starred."""
+    entries = offered_all(kind, name)
+    if recipe_id: return next((e for e in entries if e.get("id") == recipe_id), None)
+    return entries[0] if entries else None
+
+
+def offered_settings(kind: str, name: str, recipe_id: str | None = None) -> dict:
+    entry = offered_for(kind, name, recipe_id) or {}
+    return {k: v for k, v in entry.items() if k in KNOBS[kind]}
+
+
+def using_offered(p: Prefix, kind: str, name: str, recipe_id: str | None = None) -> bool:
+    """Whether the person's own choices already hold everything that recipe sets."""
+    want = offered_settings(kind, name, recipe_id); mine = choices(p)[kind].get(name, {})
+    return bool(want) and all(mine.get(k) == v for k, v in want.items())
+
+
+def use_offered(p: Prefix, kind: str, name: str, recipe_id: str | None = None) -> dict:
+    """The person chose a recipe from the library: its settings become their
+    own choices (and go on the list of what was tried, so 'No, undo it' takes
+    them back). Returns what is recorded afterwards."""
+    want = offered_settings(kind, name, recipe_id)
+    if not want: raise ValueError(f"the library has no such recipe for {name}")
+    return set_choice(p, kind, name, **want)
+
+
 def update(reporter=None, timeout=10) -> bool:
-    """A newer table from the repository, kept beside the app's data. Quiet on
-    any failure: the shipped copy is always there."""
-    from .download import text
+    """A newer table from the library, kept beside the app's data. Quiet on
+    any failure: the shipped copy, and the last fetched one, are always there."""
+    from . import library
     r = null_reporter(reporter)
     try:
-        body = text(TABLE_URL, timeout=timeout)
-        cleaned = _clean(json.loads(body))
+        cleaned = _clean(json.loads(library.table_text(timeout=timeout)))
         FETCHED.parent.mkdir(parents=True, exist_ok=True)
         FETCHED.write_text(json.dumps(cleaned, indent=1))
         n = sum(len(cleaned[k]) for k in KINDS)
-        r.step("Recipe table"); r.ok(f"{n} from the repository")
+        try: _fetch_all(library, timeout)          # every recipe per program, so a person can compare their stars
+        except Exception: pass                     # the table above still offers the most starred one
+        r.step("Recipe table"); r.ok(f"{n} from the library")
         return True
     except Exception as e:
-        r.step("Recipe table"); r.skip(f"shipped copy ({str(e)[:60]})")
+        r.step("Recipe table"); r.skip(f"the copy here ({str(e)[:60]})")
         return False
+
+
+def update_if_stale(max_age: float = FETCH_EVERY) -> bool:
+    """update(), unless the fetched copy is younger than `max_age` seconds:
+    what the app calls at launch, so a shared recipe is offered within a day."""
+    import time
+    try:
+        if time.time() - FETCHED.stat().st_mtime < max_age: return False
+    except OSError: pass
+    return update()
 
 
 # --- the user's choices ---------------------------------------------------------------------
@@ -147,14 +257,16 @@ def _write_choices(p: Prefix, data: dict):
     (p.drive_c / CHOICES).write_text(json.dumps({k: data[k] for k in KINDS}, indent=1))
 
 
-def set_choice(p: Prefix, kind: str, name: str, **settings) -> dict:
+def set_choice(p: Prefix, kind: str, name: str, record: bool = True, **settings) -> dict:
     """Record settings for one program or plugin ('auto' for a knob forgets it).
-    Returns what is recorded for it afterwards."""
+    Returns what is recorded for it afterwards. What changed goes on the list
+    of what has been tried (tried()), unless record is False."""
     if kind not in KINDS: raise ValueError(f"no such kind: {kind}")
     for knob, v in settings.items():
         if knob not in KNOBS[kind]: raise ValueError(f"{kind} have no setting '{knob}'")
         if v not in KNOBS[kind][knob]: raise ValueError(f"{knob} can be {', '.join(KNOBS[kind][knob])}, not '{v}'")
     data = choices(p)
+    before = _values(p, kind, name)
     cur = dict(data[kind].get(name, {}))
     for knob, v in settings.items():
         if v == "auto": cur.pop(knob, None)
@@ -162,13 +274,100 @@ def set_choice(p: Prefix, kind: str, name: str, **settings) -> dict:
     if cur: data[kind][name] = cur
     else: data[kind].pop(name, None)
     _write_choices(p, data)
+    if record: _record_try(p, kind, name, before, _values(p, kind, name))
     return cur
 
 
 def reset(p: Prefix, kind: str, name: str) -> bool:
     data = choices(p)
     if name not in data[kind]: return False
-    del data[kind][name]; _write_choices(p, data); return True
+    before = _values(p, kind, name)
+    del data[kind][name]; _write_choices(p, data)
+    _record_try(p, kind, name, before, _values(p, kind, name))
+    return True
+
+
+# --- what has been tried --------------------------------------------------------------------
+# Finding the setting that helps is trial and error: change one, start the program, look. The
+# list keeps what was changed and when, and what the person said about it, so nobody has to
+# remember which combination they are on, and a shared recipe can say what did not help.
+def _values(p: Prefix, kind: str, name: str) -> dict:
+    return {knob: v for knob, (v, _who) in effective(p, kind, name).items()}
+
+
+def _read_tried(p: Prefix) -> dict:
+    try: data = json.loads((p.drive_c / TRIED).read_text(encoding="utf-8"))
+    except (OSError, ValueError): data = {}
+    return {kind: (data.get(kind) if isinstance(data.get(kind), dict) else {}) for kind in KINDS} if isinstance(data, dict) else {k: {} for k in KINDS}
+
+
+def _write_tried(p: Prefix, data: dict):
+    try: (p.drive_c / TRIED).write_text(json.dumps(data, indent=1))
+    except OSError: pass                      # the list is a convenience: never fail a change over it
+
+
+def _record_try(p: Prefix, kind: str, name: str, before: dict, after: dict):
+    if kind == "installs": return             # an installer's attempts are kept with the install (programs.history)
+    changes = {k: [before.get(k, "auto"), after.get(k, "auto")] for k in KNOBS[kind] if before.get(k, "auto") != after.get(k, "auto")}
+    if not changes: return
+    from datetime import date
+    data = _read_tried(p)
+    entries = [e for e in data[kind].get(name, []) if isinstance(e, dict)]
+    entries.append({"when": date.today().isoformat(), "changes": changes, "verdict": ""})
+    data[kind][name] = entries[-TRIED_KEPT:]; _write_tried(p, data)
+
+
+def tried(p: Prefix, kind: str, name: str) -> list[dict]:
+    """What was changed for this program or plugin, oldest first: {when, changes:
+    {knob: [from, to]}, verdict: '' | 'helped' | 'no'}."""
+    out = []
+    for e in _read_tried(p).get(kind, {}).get(name, []):
+        if not isinstance(e, dict) or not isinstance(e.get("changes"), dict): continue
+        changes = {k: v for k, v in e["changes"].items() if k in KNOBS.get(kind, {}) and isinstance(v, list) and len(v) == 2}
+        if changes: out.append({"when": str(e.get("when", "")), "changes": changes, "verdict": e.get("verdict") if e.get("verdict") in ("helped", "no") else ""})
+    return out
+
+
+def settings_text(settings: dict) -> str:
+    """'Direct3D: Wine's Direct3D; Hide Wine: On' for a recipe's settings, in the dialog's words."""
+    return "; ".join(f"{KNOB_LABEL.get(k, k)}: {VALUE_LABEL.get(v, v)}" for k, v in settings.items())
+
+
+def tally_text(helped: int, failed: int) -> str:
+    """'★ 12 people say it worked · 1 says it did not': a star is one person it worked for, as on the library's page."""
+    helped, failed = int(helped or 0), int(failed or 0)
+    text = f"★ {helped} {'person says' if helped == 1 else 'people say'} it worked"
+    return text + (f" · {failed} say{'s' if failed == 1 else ''} it did not" if failed else "")
+
+
+def change_text(entry: dict) -> str:
+    """'Hide Wine: Auto → On' for one entry of tried()."""
+    return "; ".join(f"{KNOB_LABEL.get(k, k)}: {VALUE_LABEL.get(a, a)} → {VALUE_LABEL.get(b, b)}" for k, (a, b) in entry["changes"].items())
+
+
+def tried_lines(p: Prefix, kind: str, name: str) -> list[str]:
+    said = {"helped": "helped", "no": "did not help", "": "no verdict yet"}
+    return [f"{e['when']}: {change_text(e)} ({said[e['verdict']]})" for e in tried(p, kind, name)]
+
+
+def set_verdict(p: Prefix, kind: str, name: str, index: int, verdict: str) -> bool:
+    """Say whether entry `index` of tried() helped ('helped' or 'no')."""
+    if verdict not in ("helped", "no"): raise ValueError("a verdict is 'helped' or 'no'")
+    data = _read_tried(p); entries = data.get(kind, {}).get(name, [])
+    if not -len(entries) <= index < len(entries) or not isinstance(entries[index], dict): return False
+    entries[index]["verdict"] = verdict; _write_tried(p, data); return True
+
+
+def undo_try(p: Prefix, kind: str, name: str, index: int = -1) -> dict:
+    """Entry `index` did not help: mark it so and put its settings back the way
+    they were. Returns what is recorded for the program or plugin afterwards."""
+    entries = tried(p, kind, name)
+    if not entries: return dict(choices(p)[kind].get(name, {}))
+    back = {k: a for k, (a, _b) in entries[index]["changes"].items()}
+    set_verdict(p, kind, name, index, "no")
+    theirs = table()[kind].get(name, {})
+    # "auto" forgets a choice; where a recipe sets the knob, going back to detection has to be said as a choice
+    return set_choice(p, kind, name, record=False, **{k: v for k, v in back.items() if not (v == "auto" and k in theirs)})
 
 
 def pinned(p: Prefix, kind: str, name: str, knob: str) -> bool:
@@ -240,6 +439,14 @@ def apply_program(p: Prefix, exe_name: str, settings: dict, reporter=None, exe_p
         except Exception: pass
         if have.get(exe_name) != flags:
             p.reg_add(webview2.POLICY_KEY, exe_name, flags); done.append(f"browser_software_gl={gl}")
+    ver = settings.get("winver", "auto"); vkey = remedies.winver_key(exe_name)
+    try: have = p.reg_query(vkey)
+    except Exception: have = {}
+    if ver != "auto":
+        if have.get("Version") != ver or have.get(WINVER_MARK) != ver:
+            p.reg_add(vkey, "Version", ver); p.reg_add(vkey, WINVER_MARK, ver); done.append(f"winver={ver}")
+    elif WINVER_MARK in have:               # only a version this setting wrote is taken back: a vendor module may have set one
+        p.reg_delete_value(vkey, "Version"); p.reg_delete_value(vkey, WINVER_MARK); done.append("winver=auto")
     if settings.get("desktop_menu_colors") == "on":
         from . import menu_colors
         if menu_colors.apply(p): done.append("desktop_menu_colors=on")
@@ -249,6 +456,18 @@ def apply_program(p: Prefix, exe_name: str, settings: dict, reporter=None, exe_p
     if done:
         r.step(f"Recipe for {exe_name}"); r.ok(", ".join(done))
     return done
+
+
+def program_env(p: Prefix, exe_name: str) -> dict:
+    """Variables a program is started with because of its settings (programs.run)."""
+    env = {}
+    eff = effective(p, "programs", exe_name)
+    if eff["hide_wine"][0] == "on": env["WINE_HIDE_WINE_VERSION"] = "1"
+    # A program says in its manifest whether it handles high-resolution screens; on and off overrule that
+    # (2: per monitor, 0: unaware, so Wine scales its windows). Its child processes inherit the variable.
+    dpi = eff["dpi_aware"][0]
+    if dpi != "auto": env["WINE_DPI_AWARENESS"] = "2" if dpi == "on" else "0"
+    return env
 
 
 def apply_all(p: Prefix, reporter=None) -> list[str]:
@@ -283,6 +502,17 @@ def plugin_hide_wine(p: Prefix) -> tuple[list[str], list[str]]:
     on, off = [], []
     for name in sorted(set(mine) | set(theirs)):
         v = mine.get(name, {}).get("hide_wine") or theirs.get(name, {}).get("hide_wine")
+        if v == "on": on.append(name)
+        elif v == "off": off.append(name)
+    return on, off
+
+
+def plugin_dpi_aware(p: Prefix) -> tuple[list[str], list[str]]:
+    """Plugin names whose host is made DPI-aware, and names it is turned off for, choices over the table."""
+    mine, theirs = choices(p)["plugins"], table()["plugins"]
+    on, off = [], []
+    for name in sorted(set(mine) | set(theirs)):
+        v = mine.get(name, {}).get("dpi_aware") or theirs.get(name, {}).get("dpi_aware")
         if v == "on": on.append(name)
         elif v == "off": off.append(name)
     return on, off

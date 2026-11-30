@@ -315,7 +315,23 @@ Health lists every check behind these; when one fails it names the fix.
   window colours (Plasma) or set to GNOME's light or dark window colours (from
   `gsettings` color-scheme, else a `-dark` gtk-theme), and only written when
   they changed. `XDG_CURRENT_DESKTOP` decides which source is tried first.
-  *Drop files onto the plugin in REAPER* is yabridge's own `editor_force_dnd`.
+  Three fixes that began as one vendor's are settings anyone can try. *Hide Wine
+  from the program* (`hide_wine=on`) starts a standalone program with
+  `WINE_HIDE_WINE_VERSION=1`, as *Hide Wine from the plugin* does for a plugin's
+  host; never for iLok-protected programs. *Windows version it sees*
+  (`winver=win7|win8|win10|win11`) writes the version for that exe alone
+  (`AppDefaults\<exe>\Version`, with a marker so that only a version this
+  setting wrote is removed again). For a plugin, *High-resolution screen support*
+  (`dpi_aware=on`) runs its host with `WINE_DPI_AWARENESS=2`, which Jamstix 4
+  needs to open its editor and gets on its own. A program has the same setting
+  (`dpi_aware=on|off`, the variable set to 2 or 0 at launch), overruling what its
+  manifest declares.
+  The dialog also keeps *what you have tried* for each program and plugin
+  (`vstenv-recipes-tried.json` in the prefix): every change with the value it
+  replaced, the date, and whether it helped. *No, undo it* puts the last change
+  back; `vstenv recipe show`, `helped` and `undo` do the same from a terminal. A
+  shared recipe carries the list, so a maintainer sees what did not help.
+  *Fix dropping files onto the plugin* is yabridge's own `editor_force_dnd`.
   yabridge already handles drag and drop in both directions (X11/XWayland),
   but REAPER's FX window registers itself as a drop target and catches files
   meant for the plugin. vstenv writes this option into a marked block at the
@@ -323,18 +339,41 @@ Health lists every check behind these; when one fails it names the fix.
   `yabridge.toml`. yabridge applies the first section that matches, so any
   section you write yourself above that block still takes precedence.
 - **Recipes** — a setting that fixed something for you can fix it for the
-  next person. *Share this recipe…* in the Troubleshoot dialog opens a
-  prefilled issue on this project's GitHub in your browser, with the
-  settings, your one-line description of the symptom and the facts a
-  maintainer needs (vstenv, Wine and DXVK versions, GPU, session type);
-  nothing is sent until you press Submit there. Merged recipes live in
-  [`vstenv/recipes.json`](../vstenv/recipes.json); the app ships a copy and
-  fetches a newer one from the repository at setup, so a recipe reaches
-  everyone without a release. A recipe can only set values from the fixed
-  menu above — no commands, no paths — so the worst a bad one can do is make
-  one program draw wrong until it is reset. The built-in detection stays the
-  default; a recipe narrows it for one named program or plugin. No recipe is
-  needed for the vendor fixes in "What needs help": those are not settings.
+  next person. *Share this recipe…* in the Troubleshoot dialog sends it to
+  the community library (`library.stagerig.org`, the same service that keeps
+  StageRig's shared sounds; `vstenv/library.py` is the client, and the API is
+  described in stagerig.org's `library/SCHEMA.md`): the settings, your
+  one-line description of the symptom and the facts the next person needs
+  (vstenv, Wine and DXVK versions, GPU, session type, distribution). It is
+  published the moment it is sent. The app fetches what the library has at
+  setup and once a day (`~/.local/share/vstenv/recipes.json`, the most starred
+  recipe per program, and `recipes-offered.json`, every recipe per program), so
+  a recipe is offered to everyone within a day, without a release. Offered, not
+  applied: the app applies by itself only what ships with it
+  ([`vstenv/recipes.json`](../vstenv/recipes.json), the project's own). The
+  Troubleshoot dialog lists the library's recipes for that program under *From
+  other players*, the most starred first (a star is one person it worked for,
+  less those who said it did not; one more people found wanting than helped by
+  is not shown). *Use it* copies a recipe's settings into your own choices, so
+  it goes on the list of what you tried and *No, undo it* takes it back; a
+  recipe for an installer is the first option when that installer fails. *★ It
+  worked* and *It did not* are your vote. From a terminal: `vstenv recipe show`
+  lists the offer, `recipe use` takes it, `recipe vote` votes. Sharing and voting sign you in with
+  Google once, in the browser (the same loopback flow StageRig uses: Google
+  sends the browser back to a page the app serves on 127.0.0.1 for a moment,
+  and the library trades the code for a session, since Google's desktop
+  clients need a secret for that and the secret lives only there). Where the
+  library can send mail, the sign-in dialog also offers a code by email, for
+  people without a Google account: the library mails six digits, typed into
+  the dialog (`library.email_start` / `email_finish`; `vstenv recipe signin
+  --email you@example.org`). The address is sent to the library for that one
+  mail and kept by neither side. A recipe
+  can only set values from the fixed menu above — no commands, no paths —
+  and the app cleans the fetched table against that menu again, so the worst
+  a bad one can do is make one program draw wrong until it is reset. The
+  built-in detection stays the default; a recipe narrows it for one named
+  program or plugin. No recipe is needed for the vendor fixes in "What needs
+  help": those are not settings.
 - **A failed install ends in things to try, not a toast.** The installer's
   output is kept (`logs/install-<file>.log`) and every attempt is journaled
   (`logs/installs.jsonl`). When one fails, the app says what the exit code and
