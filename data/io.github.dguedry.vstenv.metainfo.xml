@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.181" date="2026-11-30">
+      <description>
+        <p>report: when Wine stops answering, skip the checks that ask it instead of hanging (#42)</p>
+      </description>
+    </release>
     <release version="0.1.180" date="2026-11-29">
       <description>
         <p>Sign in to the library with a code by email, without a Google account</p>
