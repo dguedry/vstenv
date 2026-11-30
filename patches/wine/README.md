@@ -412,8 +412,8 @@ patch counts a target for as long as its window exists, regardless of the
 tick's result, so the thread ends only when all windows of the device are
 gone; and it skips drawing while the target's top-level window is
 minimized or destroyed (the first tick after the restore redraws every
-visual). Run in Cubase 14 with `dcomp-zz-recompose-on-restore`: a minimized and
-restored window is redrawn. Layers on `dcomp-swapchain-present-offscreen`.
+visual). Candidate fix from reading the source; built, not yet run in Cubase.
+Layers on `dcomp-swapchain-present-offscreen`.
 
 ## dcomp-zz-swapchain-alpha-blend-<version>.patch
 
@@ -465,26 +465,3 @@ child with its own device, target and virtual surface redrawn every 33 ms by
 another thread; headless KWin Xwayland :3): the strip row without the bar was
 (0,0,0) with the live dcomp.dll and (42,46,51), the image, with this patch;
 the bar stayed visible. In Cubase 14 (Xwayland, KDE Plasma) the splash's progress bar still does not show.
-
-## dcomp-zzz-skip-unchanged-tick-<version>.patch
-
-With the off-screen frame, every compositor tick copied the whole window to
-the screen, also when nothing had changed: a JUCE 8 plugin editor (SINE
-Player in REAPER) went from about 60% to 71-72% of a core, Squash from 121%
-to 124-126% (maintainer's measurement). A target's tick is now skipped unless
-the frame is new or resized, the window became visible, the visual tree was
-committed or a surface was drawn into, a composition swapchain presented
-(wined3d puts its present count in the high half of the
-`__wine_dcomp_comp_size` window property; a swapchain without that window,
-DXVK's windowless composition swapchain, is asked by `GetLastPresentCount()`),
-the composed ancestor of a child target drew, or a visual has content that
-gives no such sign. One tick in 60 draws anyway. Measured with SINE Player in
-REAPER under a private kwin/Xwayland (% of one core, 3 runs each): with DXVK,
-main 61.8/62.1/62.3, this patch 60.3/61.0/60.0 (before the
-`GetLastPresentCount()` fallback every tick drew, about 72); with software GL,
-main 17.5/17.8/17.5, this patch 17.4/17.4/17.7. A test program that presents
-three colours to a DXVK composition swapchain without a Commit read each one
-back from the window (a build that ignores the count showed 6 of 9 stale). What a
-program paints onto its own window outside the visuals is replaced by the
-retained frame only on a tick that draws (see the limit under
-`dcomp-zz-recompose-on-restore`). Layers on `dcomp-zz-swapchain-alpha-blend`.

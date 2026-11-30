@@ -13,22 +13,11 @@ minimized: the first tick after the restore redraws every visual, and the
 window's surface was not worth keeping up meanwhile. Skipping windows that
 no longer exist also stops the thread drawing on a destroyed hwnd.
 
-Layers on dcomp-swapchain-present-offscreen. Run in Cubase 14 together with
-dcomp-zz-recompose-on-restore: a minimized and restored window is redrawn.
+Layers on dcomp-swapchain-present-offscreen. Untested in Cubase; built only.
 
---- a/dlls/dcomp/dcomp_private.h
-+++ b/dlls/dcomp/dcomp_private.h
-@@ -79,6 +79,7 @@
-     HANDLE shared_visual_handle;
-     HBITMAP back_bitmap;           /* off-screen frame the compositor draws a tick into, kept while the size holds */
-     int back_width, back_height;
-+    BOOL no_root_logged;           /* the compositor has said once that the target has no root */
-     struct list entry;
-     LONG ref;
- };
 --- a/dlls/dcomp/device.c
 +++ b/dlls/dcomp/device.c
-@@ -898,20 +898,36 @@
+@@ -898,20 +898,32 @@
          count = 0;
          LIST_FOR_EACH_ENTRY(target, &device->targets, struct composition_target, entry)
          {
@@ -47,12 +36,7 @@ dcomp-zz-recompose-on-restore: a minimized and restored window is redrawn.
 +
              if (!target->root)
              {
--                FIXME("Target %p has no root.\n", &target->IDCompositionTarget_iface);
-+                if (!target->no_root_logged)
-+                {
-+                    FIXME("Target %p has no root.\n", &target->IDCompositionTarget_iface);
-+                    target->no_root_logged = TRUE;
-+                }
+                 FIXME("Target %p has no root.\n", &target->IDCompositionTarget_iface);
                  continue;
              }
  
