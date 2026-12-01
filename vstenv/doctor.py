@@ -182,9 +182,17 @@ def run(p: wine.Prefix | None = None, on_check=None) -> list[Check]:
     c.append(Check("yabridge lists only this prefix", not foreign_dirs,
                    "" if not foreign_dirs else f"{len(foreign_dirs)} plugin directories of other vstenv prefixes are registered", fix="vstenv sync"))
     in_use = yabridge.plugins_in_use(p)
+    try:
+        from . import inuse
+        hv = [v for v in vendors.all() if v.helper_exe_names()]
+        procs = p.processes() if hv else []
+        helpers = [n for v in hv for n in inuse.holders(p, v, procs=procs, loaded=[]).helper_names()]
+    except Exception: helpers = []
     c.append(Check("no plugin loaded by a DAW right now", not in_use,
-                   "" if not in_use else "loaded: " + ", ".join(in_use) + " -- vendor installers and updates of these fail with 'files in use' until the DAW unloads them",
-                   fix="close the DAW (or remove the plugin from its session) before installing or updating it"))
+                   ("" if not in_use else "loaded: " + ", ".join(in_use) + " -- vendor installers and updates of these fail with 'files in use' until the DAW unloads them")
+                   + (("; " if in_use else "") + "vendor helpers running: " + ", ".join(helpers) + " (an update of their vendor fails while they run)" if helpers else ""),
+                   fix="close the DAW (or remove the plugin from its session) before installing or updating it; "
+                       "Close vendor helpers on the Health page (or vstenv helpers close) stops the helpers"))
     broken = yabridge.broken_bundles()
     c.append(Check("bridged plugins point at existing files", not broken,
                    "" if not broken else "missing target for: " + ", ".join(b.name for b in broken) + " (uninstalled, or an update that did not finish)",

@@ -25,6 +25,7 @@ from ...wine import Prefix
 
 MANAGER = "Arturia Software Center"
 MANAGER_EXE = "Arturia Software Center.exe"
+AGENT_EXE = "ArturiaSoftwareCenterAgent.exe"
 # ASC's own record of what it installed, with versions.
 INSTALLED_LOG = Path("ProgramData/ArturiaSC/Arturia Software Center/user/installed.log")
 # ASC's product_id for itself; not an instrument.
@@ -48,6 +49,10 @@ class Arturia(Vendor):
     def manager_version(self, p):
         m = self._manager(p); return (m.version or None) if m else None
     def manager_exe_names(self): return (MANAGER_EXE,)
+    # Started by every Arturia plugin and by the Software Center, and it outlives
+    # them; the Software Center's own update stops on "DeleteFile failed; code 5"
+    # while it runs (2.13.0, 2026-12-01). See inuse.py.
+    def helper_exe_names(self): return (AGENT_EXE,)
 
     def accepts_manager_installer(self, f):
         return bool(re.search(r"arturia.*software.?center|^asc[-_ ]?setup", Path(f).name, re.I))
@@ -109,8 +114,9 @@ class Arturia(Vendor):
     def product_notes(self, p):
         return [Note(MANAGER, "works",
                      "Runs under Wine as it is. Its installer will not replace a plugin a DAW has loaded "
-                     "(\"Cannot start installation. Files are in use.\"), so close the DAW before installing "
-                     "or updating -- Health lists what is currently held open.")]
+                     "(\"Cannot start installation. Files are in use.\") or its own Agent while that runs "
+                     "(\"DeleteFile failed; code 5\"): remove Arturia plugins from the DAW before updating; "
+                     "this app offers to close the Agent when an update starts.")]
 
     # -- health ---------------------------------------------------------------------------
     def checks(self, p):

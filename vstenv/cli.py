@@ -50,8 +50,11 @@ def cmd_manager(a):
         proc.vstenv_window_watch = launchwait.watch_and_resync(p, v.manager_exe_names(), before=before)
         print(f"{v.manager_name} started (pid {proc.pid})")
         if a.wait:
+            from . import inuse
+            w = inuse.notify_while_running(p, v, proc) if v.helper_exe_names() else None
             proc.wait(); print(f"{v.manager_name} exited; finishing installs and bridging")
             v.finish_installs(p, r, since=t0); setup.after_change(p, r)
+            if w is not None: w.join(3600)
         else: _join_window_watch(proc)       # stay until the window is up, for the resync
     elif a.action == "apply-pending-update":
         # A fallback: the manager downloaded an update for itself and its own
@@ -113,6 +116,21 @@ def cmd_wineasio(a):
     if a.action == "enable": wineasio.register(p, r)
     else: wineasio.unregister(p, r)
     _fail_if(r)
+
+def cmd_helpers(a):
+    """Vendor helpers and loaded plugins that keep a vendor's files in use, so its
+    update fails ("access denied", "files in use"); `close` stops the helpers."""
+    from . import inuse
+    p = _prefix(); r = ConsoleReporter(); any_ = False
+    for v in vendors.all():
+        h = inuse.holders(p, v)
+        if not h: continue
+        any_ = True
+        if a.action == "close" and h.helpers: inuse.close_helpers(p, h, r)
+        elif h.helpers: print(f"{v.name}: helper running: {', '.join(h.helper_names())}")
+        if h.plugins: print(f"{v.name}: loaded in a DAW (close it there): {', '.join(Path(x).stem for x in h.plugins)}")
+    if not any_: print("Nothing holds a vendor's files: no vendor helper is running and no vendor plugin is loaded.")
+    elif a.action != "close": print(f"Stop the helpers with: {APP_NAME} helpers close (plugins in a DAW are left alone)")
 
 def cmd_wedge(a):
     """The DirectComposition wedge: every dcomp GUI hangs until Wine restarts."""
@@ -376,6 +394,8 @@ def cmd_run(a):
         _join_window_watch(proc)
         programs.watch_plugins(p, proc, lambda: setup.after_change(p, r))
         setup.after_change(p, r)
+    w = getattr(proc, "vstenv_inuse_watch", None)
+    if w is not None: w.join(3600)   # a manager that closed to update itself: its installer may still be blocked
 
 def _join_window_watch(proc, seconds=40.0):
     """Wait for the window watcher programs.run attached (it fixes a window the WM
@@ -590,6 +610,7 @@ def main(argv=None):
     s = sp.add_parser("url-handlers", help="desktop handlers for the vendors' sign-in callback links"); s.add_argument("action", nargs="?", default="register", choices=["register", "unregister", "status"]); s.set_defaults(f=cmd_url_handlers)
     s = sp.add_parser("report", help="write a diagnostic bundle to send with a bug report"); s.add_argument("-o", "--output"); s.add_argument("--summary-only", action="store_true"); s.set_defaults(f=cmd_report)
     s = sp.add_parser("ntsync", help="Wine's fast thread synchronization (kernel ntsync driver): show it, or turn it on"); s.add_argument("action", nargs="?", default="status", choices=["status", "enable"]); s.set_defaults(f=cmd_ntsync)
+    s = sp.add_parser("helpers", help="what keeps a vendor's update from replacing its files: its helpers and loaded plugins; close stops the helpers"); s.add_argument("action", nargs="?", default="status", choices=["status", "close"]); s.set_defaults(f=cmd_helpers)
     s = sp.add_parser("wedge", help="DirectComposition programs all hang windowless: show it, or restart the Wine session"); s.add_argument("action", nargs="?", default="status", choices=["status", "clear"]); s.set_defaults(f=cmd_wedge)
     sp.add_parser("rescue-install", help="an installer has stopped responding: stop it and finish the install from its payload").set_defaults(f=cmd_rescue)
     s = sp.add_parser("finish-installs", help="complete installs a vendor's manager started but did not finish"); s.add_argument("--no-sync", action="store_true"); s.set_defaults(f=cmd_finish_installs)

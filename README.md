@@ -180,7 +180,12 @@ loads these plugins too.
    and offers ways to run it again, with the most likely one first. A way that
    worked can be shared like a recipe; **Share this failure…** reports one that
    did not, as an issue on GitHub.
-4. **Still stuck?** Click **Save a diagnostic report** on the Health tab, and
+4. **An update that says a file is in use, or "access denied":** a vendor's
+   plugin loaded in your DAW, or its background helper, still has the file open.
+   The app tells you when such an update starts, names the plugins to remove
+   from your project, and offers **Close helpers**. Then press **Retry** in the
+   installer. **Health → Close vendor helpers** does the same at any time.
+5. **Still stuck?** Click **Save a diagnostic report** on the Health tab, and
    [open an issue](https://github.com/dguedry/vstenv/issues) with it attached.
    The report leaves out your serial numbers, licence tokens and home folder path.
 

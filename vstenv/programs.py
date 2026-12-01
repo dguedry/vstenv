@@ -357,6 +357,9 @@ def run(p: Prefix, prog: Program, reporter=None):
         before = launchwait.running_pids(p, v.manager_exe_names())
         proc = v.launch_manager(p, r)          # the vendor's manager has its own launch fixes
         proc.vstenv_window_watch = launchwait.watch_and_resync(p, v.manager_exe_names(), before=before)
+        if v.helper_exe_names():   # its updates stop on "files in use": say so when one starts (inuse.py)
+            from . import inuse
+            proc.vstenv_inuse_watch = inuse.notify_while_running(p, v, proc)
         return proc
     why = v.cannot_run(p, prog) if v is not None else None
     if why: raise RuntimeError(f"{prog.name} cannot run here: {why}")

@@ -83,6 +83,7 @@ class TaskPage(Gtk.Box):
         if title: self.group.set_title(title)
 
 RESTART_WINE = "Restart Wine"     # Health → Repair; launchguard and doctor name it
+CLOSE_HELPERS = "Close vendor helpers"   # Health → Repair; the notification and doctor name it
 
 def _row(title, subtitle, icon, cb, tooltip=None):
     r = Adw.ActionRow(title=title, subtitle=subtitle, activatable=True)
@@ -936,6 +937,50 @@ class Window(Adw.ApplicationWindow):
         d.connect("response", go)
         d.present(self)
 
+    def files_in_use(self, h, updating=True, then=None):
+        """A vendor's files are in use (inuse.py): say what to close, and offer to
+        stop its helpers. Plugins in a DAW are only named. `then` (installing
+        from this app) runs after the person chose to go on."""
+        from . import inuse
+        d = Adw.AlertDialog(heading=f"{h.vendor.name} can’t replace files that are in use" if updating
+                            else f"Close {h.vendor.name}’s plugins first?",
+                            body=inuse.message(h, updating))
+        d.add_response("cancel", "Cancel" if then else "Not now")
+        if then: d.add_response("anyway", "Install anyway")
+        if h.helpers: d.add_response("close", "Close helpers" + (" and install" if then else ""))
+        if h.helpers: d.set_response_appearance("close", Adw.ResponseAppearance.SUGGESTED)
+        d.set_default_response("close" if h.helpers else "cancel"); d.set_close_response("cancel")
+        def go(_d, resp):
+            if resp == "anyway" and then: then(); return
+            if resp != "close": return
+            def done(res, err):
+                if err: return
+                self.toast(("Closed " + ", ".join(res) if res else "Nothing to close")
+                           + ("" if then else (" — press Retry in the installer" if updating else "")), 8)
+                if then: then()
+            self.run_bg(f"Closing {h.vendor.name}’s helpers", lambda r: inuse.close_helpers(self.prefix, h, r), done)
+        d.connect("response", go)
+        d.present(self)
+
+    def close_vendor_helpers(self):
+        """Health → Close vendor helpers: for an update that says a file is in use
+        and was not started from this app."""
+        from . import inuse
+        def work(r):
+            hs = [inuse.holders(self.prefix, v) for v in vendors.all()]
+            gone = []
+            for h in hs:
+                if h.helpers: gone += inuse.close_helpers(self.prefix, h, r)
+            plugins = [x for h in hs for x in h.plugins]
+            return gone, plugins
+        def done(res, err):
+            if err or res is None: return
+            gone, plugins = res
+            msg = ("Closed " + ", ".join(gone)) if gone else "No vendor helper was running"
+            if plugins: msg += "; still loaded in a DAW: " + ", ".join(Path(x).stem for x in plugins)
+            self.toast(msg, 10); self.refresh_health()
+        self.run_bg("Closing vendor helpers", work, done)
+
     def remove_environment(self):
         """Delete the prefix and everything setup made, then close: the next start
         sets up fresh (teardown.py)."""
@@ -1164,12 +1209,22 @@ class Window(Adw.ApplicationWindow):
             self.install_plugin_files(path); return
         if kind == "manager":
             self.toast(f"Recognized the {v.manager_name} installer — installing it with {v.name}'s fixes")
-            self.install_manager(v, path)
+            self._unless_in_use(v, lambda: self.install_manager(v, path))
         elif kind == "product":
             self.toast(f"Recognized a {v.name} product installer")
-            self.install_product(v, path)
+            self._unless_in_use(v, lambda: self.install_product(v, path))
         else:
             self.install_program(path)
+    def _unless_in_use(self, v, go):
+        """Before installing a vendor's file: if its plugins are loaded in a DAW or
+        its helpers run, the installer would stop on "files in use" -- say so
+        first (inuse.py). The process scan runs off the main loop."""
+        from . import inuse
+        def check():
+            try: h = inuse.holders(self.prefix, v) if self.prefix is not None and self.prefix.exists else None
+            except Exception: h = None
+            ui(lambda: self.files_in_use(h, updating=False, then=go) if h else go())
+        threading.Thread(target=check, daemon=True, name="in-use-check").start()
     def install_plugin_files(self, path: Path):
         """Plugins that come without an installer: a .zip (or .7z, .rar), a
         .vst3/.clap/.dll, or a folder. Copied into the standard plugin folders
@@ -1221,6 +1276,12 @@ class Window(Adw.ApplicationWindow):
         self.toast(f"{v.manager_name} is starting…"); self.starting(v.manager_name, seconds=30); t0 = time.time()
         self.wait_cursor_until_window(v.manager_exe_names(), v.manager_name)
         self._guard_launch(v.manager_exe_names(), v.manager_name, lambda: v.launch_manager(self.prefix))
+        def in_use():
+            # The manager updating itself or a product while the vendor's files are
+            # held (a plugin in a DAW, its helper): say so the moment it starts.
+            from . import inuse
+            inuse.watch(self.prefix, v, lambda: proc.poll() is None, lambda h, _inst: ui(lambda: self.files_in_use(h)))
+        threading.Thread(target=in_use, daemon=True, name="in-use-watch").start()
         def watch():
             # While the manager runs: rescue an install it drives that stopped making
             # progress, and bridge plugins as they appear (people install a product and
@@ -1319,6 +1380,9 @@ class Window(Adw.ApplicationWindow):
         g.add(_row(RESTART_WINE, "When Windows programs no longer open, or open without a window. "
                    "Closes every Windows program and plugin, then starts Wine again.",
                    "view-refresh-symbolic", self.restart_wine))
+        g.add(_row(CLOSE_HELPERS, "When a vendor’s update says a file is in use or access is denied. "
+                   "Stops background helpers such as Arturia’s Software Center Agent; plugins in a DAW are left alone.",
+                   "process-stop-symbolic", self.close_vendor_helpers))
         page.add(g)
         g = Adw.PreferencesGroup(title="Audio", description="Programs already get sound through Wine's normal audio. WineASIO is an extra for programs "
                                  "that only use ASIO (Cubase) when you need less delay or more channels.")
