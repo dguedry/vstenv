@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.189" date="2026-12-01">
+      <description>
+        <p>Wine: upstream's focus fix replaces ours, plus the activating click</p>
+      </description>
+    </release>
     <release version="0.1.188" date="2026-12-01">
       <description>
         <p>Merge pull request #25 from adamdelman/dcomp-cubase14-composition</p>
