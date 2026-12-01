@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.182" date="2026-12-01">
+      <description>
+        <p>Health: a Restart Wine button, which the stuck-session message now names</p>
+      </description>
+    </release>
     <release version="0.1.181" date="2026-11-30">
       <description>
         <p>report: when Wine stops answering, skip the checks that ask it instead of hanging (#42)</p>
