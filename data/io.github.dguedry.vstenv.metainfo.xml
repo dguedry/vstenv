@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.183" date="2026-12-01">
+      <description>
+        <p>Cubase 16 installs from its Download Assistant package</p>
+      </description>
+    </release>
     <release version="0.1.182" date="2026-12-01">
       <description>
         <p>Health: a Restart Wine button, which the stuck-session message now names</p>
