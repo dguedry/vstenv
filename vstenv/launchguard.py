@@ -42,5 +42,5 @@ def message(result: str, name: str) -> str | None:
     if result == "recovered":
         return f"{name} hung the Wine session while starting; it was closed and started again"
     if result == "wedged":
-        return f"{name} hung the Wine session and closing it did not help: use Health → clear the wedge"
+        return f"{name} hung the Wine session and closing it did not help: click Restart Wine on the Health page"
     return None

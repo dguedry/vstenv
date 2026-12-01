@@ -82,6 +82,8 @@ class TaskPage(Gtk.Box):
         self.logbuf.set_text(""); self.details.set_visible(False)
         if title: self.group.set_title(title)
 
+RESTART_WINE = "Restart Wine"     # Health → Repair; launchguard and doctor name it
+
 def _row(title, subtitle, icon, cb, tooltip=None):
     r = Adw.ActionRow(title=title, subtitle=subtitle, activatable=True)
     if tooltip: r.set_tooltip_text(tooltip)
@@ -915,6 +917,25 @@ class Window(Adw.ApplicationWindow):
         d.connect("response", lambda _d, resp: self._do_uninstall(prog) if resp == "uninstall" else None)
         d.present(self)
 
+    def restart_wine(self):
+        """Health → Restart Wine: what `vstenv wedge clear` does, confirmed first
+        because it closes the plugins of a DAW that is playing."""
+        from . import wedge
+        d = Adw.AlertDialog(heading="Restart Wine?",
+                            body="Every Windows program closes, and so do the Windows plugins in a DAW "
+                                 "that is open: save your project first. Then Wine starts again and you "
+                                 "can open the program again.")
+        d.add_response("cancel", "Cancel")
+        d.add_response("restart", "Restart Wine")
+        d.set_response_appearance("restart", Adw.ResponseAppearance.DESTRUCTIVE)
+        d.set_default_response("cancel"); d.set_close_response("cancel")
+        def go(_d, resp):
+            if resp != "restart": return
+            self.run_bg("Restarting Wine", lambda r: wedge.clear(self.prefix, r),
+                        lambda res, err: (not err) and (self.toast("Wine restarted: open the program again"), self.refresh_health()))
+        d.connect("response", go)
+        d.present(self)
+
     def remove_environment(self):
         """Delete the prefix and everything setup made, then close: the next start
         sets up fresh (teardown.py)."""
@@ -1290,6 +1311,11 @@ class Window(Adw.ApplicationWindow):
         g = Adw.PreferencesGroup(title="Speed")
         g.add(_row("Speed up plugins", "Turns on the kernel's ntsync driver, so plugins with many threads (Kontakt) waste less CPU. Asks for your password once.",
                    "power-profile-performance-symbolic", lambda: self.enable_ntsync()))
+        page.add(g)
+        g = Adw.PreferencesGroup(title="Repair")
+        g.add(_row(RESTART_WINE, "When Windows programs no longer open, or open without a window. "
+                   "Closes every Windows program and plugin, then starts Wine again.",
+                   "view-refresh-symbolic", self.restart_wine))
         page.add(g)
         g = Adw.PreferencesGroup(title="Audio", description="Programs already get sound through Wine's normal audio. WineASIO is an extra for programs "
                                  "that only use ASIO (Cubase) when you need less delay or more channels.")

@@ -111,7 +111,7 @@ def run(p: wine.Prefix | None = None, on_check=None) -> list[Check]:
                        {True: "a probe program got its window at once",
                         None: "not checked: the probe could not run"}.get(ok,
                        "a probe hung waiting for the session's desktop: nothing new gets a window until the Wine session restarts"),
-                       fix="" if ok is not False else "vstenv wedge clear (closes running Windows programs, including a DAW's plugins)"))
+                       fix="" if ok is not False else "Restart Wine, below (closes running Windows programs, including a DAW's plugins; or vstenv wedge clear)"))
     except Exception as e:
         c.append(Check("a new Wine window can open", True, f"not checked: {str(e)[:80]}"))
 
@@ -122,7 +122,7 @@ def run(p: wine.Prefix | None = None, on_check=None) -> list[Check]:
                        f"{len(stuck)} program(s) hung windowless after loading dcomp.dll (pids "
                        f"{', '.join(str(s) for s in stuck)}); every DirectComposition GUI stays hung until "
                        "the Wine session restarts",
-                       fix="vstenv wedge clear (closes running Windows programs, including a DAW's plugins)"))
+                       fix="Restart Wine, below (closes running Windows programs, including a DAW's plugins; or vstenv wedge clear)"))
     except Exception as e:
         c.append(Check("DirectComposition programs are not wedged", True, f"not checked: {str(e)[:80]}"))
     scope = p.wineserver_scope()

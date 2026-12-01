@@ -48,7 +48,7 @@ class LaunchGuardTest(unittest.TestCase):
 
     def test_messages(self):
         self.assertIn("started again", launchguard.message("recovered", "Native Access"))
-        self.assertIn("clear the wedge", launchguard.message("wedged", "Native Access"))
+        self.assertIn("Restart Wine", launchguard.message("wedged", "Native Access"))
         self.assertIsNone(launchguard.message("ok", "x")); self.assertIsNone(launchguard.message("exited", "x"))
 
     def test_gui_guards_both_launch_paths(self):
