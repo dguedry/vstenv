@@ -214,6 +214,12 @@ class Steinberg(Vendor):
         return (f"it draws through DirectComposition ({', '.join(files[:3])} import dcomp.dll), which stock Wine does not implement; "
                 "it would abort at start, and its plugin GUI would too. Run setup: it installs this app's patched dcomp.dll "
                 "into its Wine (vstenv wine-fixes install), after which these programs run.")
+    def private_plugin_dirs(self) -> list[str]:
+        # Steinberg's applications keep their own plugins in their install folders
+        # (Cubase 16/VST3, HALion Sonic/VST3/metronome.vst3); the products meant for
+        # other hosts go to Common Files/VST3. Program Files/Steinberg/VstPlugins,
+        # the VST2 folder, is a standard folder and stays bridged.
+        return ["Program Files/Steinberg"]
     def program_exes(self, p) -> list[str]:
         """Exe names of Steinberg-published programs other than the Download Assistant."""
         from ... import programs

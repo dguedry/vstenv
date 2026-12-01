@@ -110,6 +110,9 @@ class Vendor:
     def products(self, p: "Prefix") -> list[Product]: return []
     def programs(self, p: "Prefix") -> list: return []        # extra Program sources (programs.py)
     def plugin_dirs(self) -> list[str]: return []              # prefix-relative dirs to bridge, beyond the standard ones
+    # Prefix-relative folders whose .vst3/.clap files belong to an application and
+    # load only inside it (a DAW's own effects): plugin discovery leaves them out.
+    def private_plugin_dirs(self) -> list[str]: return []
     def content_dirs(self, p: "Prefix") -> list[str]: return []   # Windows paths of libraries, maybe outside the prefix
     def pending_manager_update(self, p: "Prefix") -> "Path | None":
         """An update the manager downloaded for itself but has not installed.

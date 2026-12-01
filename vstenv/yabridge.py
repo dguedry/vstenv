@@ -239,9 +239,19 @@ def plugin_dirs(p: Prefix, extras=()) -> list[Path]:
     rp = registry_vst_path(p)
     if rp: add(rp)
     pf = p.drive_c / "Program Files"
+    # A plugin inside an application's own folder is that application's: Cubase 16's
+    # Cubase 16/VST3 (its own effects, VST Connect, VST Renderer) and HALion Sonic's
+    # metronome.vst3 load only in the program that ships them, and bridged into a
+    # Linux DAW they hung REAPER's plugin scan (2026-11-30). Vendor modules name
+    # those folders; the standard plugin folders always stay.
+    standard = [(p.drive_c / s).resolve() for s in STANDARD_DIRS]
+    private = [(p.drive_c / d).resolve() for v in vendors.all() for d in v.private_plugin_dirs()]
+    def is_private(f: Path) -> bool:
+        rf = f.resolve()
+        return any(rf.is_relative_to(x) for x in private) and not any(rf.is_relative_to(s) for s in standard)
     for f in sorted(pf.rglob("*")):
         if f.suffix.lower() in (".vst3", ".clap") and "Program Files (x86)" not in str(f):
-            if len(f.relative_to(pf).parts) <= 6: add(f.parent)
+            if len(f.relative_to(pf).parts) <= 6 and not is_private(f): add(f.parent)
     for e in extras:
         d = Path(e) if str(e).startswith("/") else p.drive_c / e
         if not d.is_dir(): raise FileNotFoundError(f"extra plugin dir not found: {d}")
