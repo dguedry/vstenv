@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.187" date="2026-12-01">
+      <description>
+        <p>patches/wine/README: the raw-clicks patch</p>
+      </description>
+    </release>
     <release version="0.1.186" date="2026-12-01">
       <description>
         <p>Wine programs no longer take clicks meant for other programs</p>
