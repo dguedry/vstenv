@@ -1157,9 +1157,11 @@ class Window(Adw.ApplicationWindow):
 
         Takes a path as str or Path; the flows below want a Path."""
         path = Path(path)
-        if plugfiles.handles(path):
-            self.install_plugin_files(path); return
+        # A vendor's package before plugin files: a Steinberg product is a zip too
+        # (Cubase 16's was unpacked as a plugin archive and offered three installers)
         kind, v = vendors.classify_installer(path)
+        if kind == "program" and plugfiles.handles(path):
+            self.install_plugin_files(path); return
         if kind == "manager":
             self.toast(f"Recognized the {v.manager_name} installer — installing it with {v.name}'s fixes")
             self.install_manager(v, path)

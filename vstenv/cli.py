@@ -168,21 +168,25 @@ def _install_plugin_files(p, src, r) -> Path | None:
 
 def cmd_install(a):
     p = _prefix(); r = ConsoleReporter(); src = Path(a.installer)
-    if not a.generic:
+    kind, v = ("program", None) if a.generic else vendors.classify_installer(src)
+    # A vendor's package before plugin files: a Steinberg product is a zip too
+    # (Cubase 16's was unpacked as a plugin archive and offered three installers)
+    if not a.generic and kind == "program":
         from . import plugfiles
         if plugfiles.handles(src):
             src = _install_plugin_files(p, src, r)
             if src is None:
                 if not a.no_sync: setup.after_change(p, r)
                 return
-    kind, v = ("program", None) if a.generic else vendors.classify_installer(src)
+            kind, v = vendors.classify_installer(src)
     if kind == "manager":
         print(f"  recognized: the {v.manager_name} installer")
         v.install_manager(p, src, r)
     elif kind == "product":
         print(f"  recognized: a {v.name} product installer")
         res = v.install_product(p, src, r, keep_trace=a.keep_trace)
-        print(f"  {res['name']}: installed via {res['method']}")
+        if res.get("failed"): print(f"  {res['name']}: not installed: {', '.join(res['failed'])} failed (see above)")
+        else: print(f"  {res['name']}: installed via {res['method']}")
     else:
         remedy = None
         if a.remedy:
