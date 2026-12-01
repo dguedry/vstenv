@@ -1,0 +1,82 @@
+winex11: the click that activates a window is not lost
+
+On top of upstream 6aba44f1 (winex11-zzz-focus-raw-events-6aba44f1), which
+keeps the root window's XInput2 raw button selection in step with the focus.
+While raw events are selected, the core ButtonPress/ButtonRelease handlers
+step aside and the raw events are the clicks. A click on a Wine window that
+does not have the focus is pressed while the selection is off, so no raw
+press comes; the window manager (Cinnamon's Muffin here) hands the core press
+over only after moving the focus, and by then FocusIn has turned the
+selection on, so the core handler skipped it too: the click that brought the
+program forward did nothing (Cubase 16's Hub page buttons, 2026-11-30, traced
+with +event,+cursor: FocusIn, root_window_users 1, ButtonPress, then only a
+raw "up"). Upstream master has the same logic.
+
+The core handlers now step aside only when the raw twin of the event (same
+server time) was taken, and the raw handler skips an event whose core twin
+was taken first, so each click is delivered once whichever comes first.
+
+Tested on Cubase 16 / Cinnamon with XTest clicks: clicks on an xmessage over
+the background Cubase take no raw clicks and leave it active; the first click
+on a Hub page button of the background Cubase activates it and switches the
+page, delivered once (core press and release, no raw); clicks in the focused
+Cubase come as raw only; Notepad's File menu stays open after release.
+
+--- a/dlls/winex11.drv/x11drv.h
++++ b/dlls/winex11.drv/x11drv.h
+@@ -433,6 +433,8 @@
+     int      xinput2_pointer;      /* XInput2 master pointer device id */
+ #endif /* HAVE_X11_EXTENSIONS_XINPUT2_H */
+     int      root_window_users;    /* counter for root window XISelectEvents */
++    Time     raw_button_time[2];   /* server time of the last raw button press [0] and release [1] taken */
++    Time     core_button_time[2];  /* same, for core button events taken while raw events were selected */
+ 
+     struct display_state desired_state;       /* display state tracking the desired / win32 state */
+     struct display_state pending_state;       /* display state tracking the pending / requested state */
+--- a/dlls/winex11.drv/mouse.c
++++ b/dlls/winex11.drv/mouse.c
+@@ -1578,8 +1578,14 @@
+     POINT pt = { event->x, event->y }, root = { event->x_root, event->y_root };
+     struct x11drv_win_data *data;
+ 
+-    if (x11drv_thread_data()->root_window_users) return FALSE;
++    /* With raw events selected the raw press is the click, but only when it came: the
++     * click that activates a window was pressed while the root selection was off (no
++     * focus), and the window manager hands the core press over after moving the focus,
++     * when it is on again. Skip the core press only when its raw twin was taken. */
++    if (x11drv_thread_data()->root_window_users && x11drv_thread_data()->raw_button_time[0] == event->time)
++        return FALSE;
+     if (button >= NB_BUTTONS) return FALSE;
++    x11drv_thread_data()->core_button_time[0] = event->time;
+     flags = button_down_flags[button];
+ 
+     TRACE( "hwnd %p/%lx button %u pos %s\n", hwnd, event->window, button, wine_dbgstr_point( &pt ) );
+@@ -1605,8 +1611,10 @@
+     UINT button = event->button - 1, flags, time = EVENT_x11_time_to_win32_time( event->time );
+     POINT pt = { event->x, event->y }, root = { event->x_root, event->y_root };
+ 
+-    if (x11drv_thread_data()->root_window_users) return FALSE;
++    if (x11drv_thread_data()->root_window_users && x11drv_thread_data()->raw_button_time[1] == event->time)
++        return FALSE;
+     if (button >= NB_BUTTONS || !(flags = button_up_flags[button])) return FALSE;
++    x11drv_thread_data()->core_button_time[1] = event->time;
+ 
+     TRACE( "hwnd %p/%lx button %u pos %s\n", hwnd, event->window, button, wine_dbgstr_point( &pt ) );
+ 
+@@ -1787,6 +1795,8 @@
+     if (!device_mapping || device_mapping->deviceid != event->sourceid)
+         update_device_mapping( event->display, event->sourceid );
+     if (event->deviceid != thread_data->xinput2_pointer) return FALSE;
++    /* the core event of this click came first and was taken (see X11DRV_ButtonPress) */
++    if (thread_data->core_button_time[event->evtype == XI_RawButtonRelease] == event->time) return FALSE;
+ 
+     if (button >= 0 && device_mapping)  button = device_mapping->buttons[button] - 1;
+     if (button >= 0 && pointer_mapping) button = pointer_mapping->buttons[button] - 1;
+@@ -1807,6 +1817,7 @@
+ 
+     pt = map_raw_event_coords( event, raw.data );
+     send_mouse_input( NULL, pt, flags, data, time, &raw );
++    thread_data->raw_button_time[event->evtype == XI_RawButtonRelease] = event->time;
+     return TRUE;
+ }
+ 
