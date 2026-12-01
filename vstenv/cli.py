@@ -44,9 +44,10 @@ def cmd_manager(a):
         p = _prefix(create=True); v.install_manager(p, Path(a.file), r); _fail_if(r)
         setup.after_change(p, r); print(f"\n{v.manager_name} installed. Start it with: {APP_NAME} manager {v.id} launch")
     elif a.action == "launch":
-        p = _prefix(); t0 = time.time(); proc = v.launch_manager(p, r, args=a.args)
         from . import launchwait
-        proc.vstenv_window_watch = launchwait.watch_and_resync(p, v.manager_exe_names())
+        p = _prefix(); t0 = time.time(); before = launchwait.running_pids(p, v.manager_exe_names())
+        proc = v.launch_manager(p, r, args=a.args)
+        proc.vstenv_window_watch = launchwait.watch_and_resync(p, v.manager_exe_names(), before=before)
         print(f"{v.manager_name} started (pid {proc.pid})")
         if a.wait:
             proc.wait(); print(f"{v.manager_name} exited; finishing installs and bridging")

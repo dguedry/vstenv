@@ -48,7 +48,44 @@ def resync_if_maximized(win: str, sh=host.sh) -> bool:
     return True
 
 
-def watch_and_resync(p, exe_names, windowed=None, windows_of=None) -> threading.Thread:
+RAISE_WAIT = 6.0    # seconds for a second copy to show its own window before the running one is raised
+
+def running_pids(p, exe_names) -> set[int]:
+    """Pids of these programs in the prefix now; taken before a launch for raise_if_already_running."""
+    try: return {pid for x in exe_names if x for pid, _ in p.processes(x)}
+    except Exception: return set()
+
+
+def raise_if_already_running(p, exe_names, before: set[int], windowed=None, windows_of=None,
+                             sh=host.sh, sleep=time.sleep, now=time.monotonic) -> bool:
+    """Opening a program that is already running: most hand the request to the
+    running copy and exit, and that copy does not come forward by itself (a
+    Wine program in the background may not take focus), so the click seemed
+    to do nothing. Steinberg's Activation Manager (2026-11-30) sat behind the
+    browser showing "No License Found" for twenty minutes while each new click
+    started and ended a second copy. When no new copy shows a window within
+    RAISE_WAIT seconds, the running copy's windows are raised. `before` is the
+    pids of the program from before the launch; nothing is done when empty.
+    Blocks; watch_and_resync runs it on its thread. True when it raised."""
+    if not before: return False
+    from . import wedge
+    exe_names = tuple(x for x in exe_names if x)
+    windowed = windowed or wedge.windowed_pids; windows_of = windows_of or wedge.windows_of
+    try:
+        t0 = now()
+        while now() - t0 < RAISE_WAIT:
+            new = running_pids(p, exe_names) - before
+            w = windowed()
+            if w is None: return False                  # no window list on this host
+            if new & w: return False                    # a second copy has its own window
+            sleep(0.5)
+        wins = windows_of(running_pids(p, exe_names) & before)
+        for win in wins: sh(f"wmctrl -i -a {win}")
+        return bool(wins)
+    except Exception: return False
+
+
+def watch_and_resync(p, exe_names, windowed=None, windows_of=None, before: set[int] | None = None) -> threading.Thread:
     """Start a daemon thread that waits for the program's first window and, if
     the window manager maximized it on sight, toggles the maximized state so
     Wine re-reads the geometry (resync_if_maximized). Attached to every launch
@@ -60,6 +97,7 @@ def watch_and_resync(p, exe_names, windowed=None, windows_of=None) -> threading.
     def pids(): return {pid for x in exe_names for pid, _ in p.processes(x)}
     def work():
         try:
+            if before and raise_if_already_running(p, exe_names, before, windowed, windows_of): return
             if exe_names and wait_for_window(pids, windowed) == "window":
                 for win in windows_of(pids()): resync_if_maximized(win)
         except Exception: pass

@@ -335,8 +335,9 @@ def run(p: Prefix, prog: Program, reporter=None):
     from . import vendors
     v = vendors.for_program(prog)
     if v is not None and "vendor" in prog.sources and v.is_manager_program(prog):
+        before = launchwait.running_pids(p, v.manager_exe_names())
         proc = v.launch_manager(p, r)          # the vendor's manager has its own launch fixes
-        proc.vstenv_window_watch = launchwait.watch_and_resync(p, v.manager_exe_names())
+        proc.vstenv_window_watch = launchwait.watch_and_resync(p, v.manager_exe_names(), before=before)
         return proc
     why = v.cannot_run(p, prog) if v is not None else None
     if why: raise RuntimeError(f"{prog.name} cannot run here: {why}")
@@ -362,6 +363,7 @@ def run(p: Prefix, prog: Program, reporter=None):
         renv = recipes.program_env(p, prog.exe.rsplit("\\", 1)[-1])
         if renv: env = {**(env or {}), **renv}; r.log("this program's settings: " + ", ".join(f"{k}={val}" for k, val in renv.items()))
     except Exception: pass                      # a setting that cannot be read never blocks a launch
+    before = launchwait.running_pids(p, (prog.exe.rsplit("\\", 1)[-1],))   # already open: raised below if no new window
     proc = p.spawn(argv, cwd=str(cwd) if cwd and cwd.is_dir() else None, env=env)
     if v is not None and type(v).watch_program is not vendors.Vendor.watch_program:
         # this vendor observes the live program (Vendor.watch_program). Daemon
@@ -374,7 +376,7 @@ def run(p: Prefix, prog: Program, reporter=None):
         t.start(); proc.vstenv_watch = t
     # The WM may maximize the window on sight, leaving Wine's idea of its position
     # stale and the pointer off (see launchwait.resync_if_maximized).
-    proc.vstenv_window_watch = launchwait.watch_and_resync(p, (prog.exe.rsplit("\\", 1)[-1],))
+    proc.vstenv_window_watch = launchwait.watch_and_resync(p, (prog.exe.rsplit("\\", 1)[-1],), before=before)
     r.ok(prog.exe); return proc
 
 _MSI_BY_CODE = re.compile(r"msiexec(?:\.exe)?\s+/[ix]\s*(\{[0-9a-f-]{36}\})", re.I)

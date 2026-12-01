@@ -1213,10 +1213,11 @@ class Window(Adw.ApplicationWindow):
     def open_manager(self, v):
         if not self.is_ready(): self.toast("Run setup first"); return
         if not v.manager_installed(self.prefix): self.toast(f"{v.manager_name} is not installed yet — get it from {v.name} and pick the installer here"); return
+        from . import launchwait
+        before = launchwait.running_pids(self.prefix, v.manager_exe_names())
         try: proc = self.with_startup_id(v.manager_name, lambda: v.launch_manager(self.prefix))
         except Exception as e: self.toast(str(e)); return
-        from . import launchwait
-        launchwait.watch_and_resync(self.prefix, v.manager_exe_names())
+        launchwait.watch_and_resync(self.prefix, v.manager_exe_names(), before=before)
         self.toast(f"{v.manager_name} is starting…"); self.starting(v.manager_name, seconds=30); t0 = time.time()
         self.wait_cursor_until_window(v.manager_exe_names(), v.manager_name)
         self._guard_launch(v.manager_exe_names(), v.manager_name, lambda: v.launch_manager(self.prefix))
