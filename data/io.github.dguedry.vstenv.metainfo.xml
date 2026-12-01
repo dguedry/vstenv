@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.185" date="2026-12-01">
+      <description>
+        <p>Programs and Plugins pages fill in a fraction of the time</p>
+      </description>
+    </release>
     <release version="0.1.184" date="2026-12-01">
       <description>
         <p>Opening a program that is already running brings its window to the front</p>
