@@ -596,6 +596,41 @@ deletes what it moved when it sees `XdndFinished`. Only `winex11.so` is rebuilt.
 Verified with an mp3 dragged from Dolphin onto a Cubase 14 audio track on
 wine-staging 11.17; a candidate for upstreaming to Wine.
 
+## winex11-zzz-raw-clicks-follow-focus-<version>.patch
+
+Clicks in another program landed in the Wine program underneath. Cubase 16's
+Hub jumped in front on every click in a browser above it, and opened the
+manual whose link lay under the pointer, tab after tab; the Steinberg Download
+Assistant jumped in front the same way. While one of its windows has the X
+focus, Wine selects XInput2 raw button events on the root window and takes
+clicks only from those (the core button handlers step aside while
+`root_window_users` is non-zero). That selection is counted by
+FocusIn/FocusOut, and the count can stay up after the focus has left (a
+FocusOut ignored during a WM_STATE change or a reparent). From then on every
+click on the screen became a hardware click at that position, for whichever
+Wine window lay there in Wine's own stacking. Traced with `+event,+cursor`:
+"raw button 0 down/up" for clicks on an xmessage over Cubase, then a FocusIn
+to Cubase.
+
+The thread now records from the FocusIn/FocusOut events (in queue order with
+the clicks) whether one of its windows has the focus (`has_x_focus`). While
+none has, a raw click is kept only when the window under the pointer is one of
+ours (`pointer_over_own_window`): that is the click that brings the program
+forward, and it must stay raw because the window manager hands over the core
+event only after moving the focus, when the core handler already defers to the
+raw one (a first version that let the core handler take it lost that click).
+With the focus in, nothing changes, so a drag that leaves the window still
+ends. Only `winex11.so` is rebuilt.
+
+Tested on Cubase 16 under Cinnamon (Muffin) with XTest clicks: clicks on an
+xmessage over Cubase are ignored ("raw button 1 ignored: a click in another
+program") and the xmessage stays active; a first click on a Hub page button of
+the background Cubase brings it forward and switches the page; clicks inside
+the focused Cubase work; Notepad's File menu stays open after release (the
+check the reverted October focus patch failed). Not tested: a plugin editor
+embedded in a Linux DAW, which the pointer rule covers. A candidate for
+upstreaming to Wine.
+
 ## win32u.so (rebuilt unix library, no patch of its own)
 
 `dcomp-swapchain-present-<version>.patch` changes `dlls/win32u/menu.c` so that a
