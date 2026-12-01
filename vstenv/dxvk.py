@@ -45,7 +45,16 @@ BACKUP_SUFFIX = ".wine-builtin"       # Wine's own DLL, kept next to the DXVK on
 # --- is Vulkan usable here? ---------------------------------------------------------------------
 SOFTWARE_RENDERERS = ("llvmpipe", "lavapipe", "swiftshader", "softpipe")
 
+_vulkan_memo: list[dict] | None = None
+
 def vulkan_devices() -> list[dict]:
+    """_vulkan_devices, asked once per run of the app: vulkaninfo took a quarter
+    second and the GPUs do not change while the app is open."""
+    global _vulkan_memo
+    if _vulkan_memo is None: _vulkan_memo = _vulkan_devices()
+    return [dict(x) for x in _vulkan_memo]
+
+def _vulkan_devices() -> list[dict]:
     """Vulkan devices this machine reports: [{'name', 'type', 'software'}]. Empty
     when Vulkan is unavailable. Uses vulkaninfo when present, otherwise reads the
     ICD manifests, which at least tells us a driver is installed."""

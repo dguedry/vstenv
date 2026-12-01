@@ -247,6 +247,25 @@ def invalidate():
     """Forget the cached program list (after an install, uninstall or repair)."""
     _CACHE.clear()
 
+def program_files_stamp(p: Prefix) -> tuple:
+    """Modification times of Program Files, Program Files (x86) and the folders
+    two levels inside them: an install or uninstall changes one of these. The
+    page refreshes key their slower scans of those trees on it (webview2.host_exes,
+    dcomp's bundled-runtime scan), about 200 stats instead of a full walk."""
+    out = []
+    for base in ("Program Files", "Program Files (x86)"):
+        root = p.drive_c / base
+        try: out.append((base, root.stat().st_mtime_ns))
+        except OSError: continue
+        try:
+            for d in root.iterdir():
+                if not d.is_dir(): continue
+                out.append((d.name, d.stat().st_mtime_ns))
+                try: out.extend((f"{d.name}/{x.name}", x.stat().st_mtime_ns) for x in d.iterdir() if x.is_dir())
+                except OSError: pass
+        except OSError: pass
+    return tuple(sorted(out))
+
 def installed(p: Prefix, fresh: bool = False) -> list[Program]:
     """Programs in the prefix, merged from the registry and Start Menu shortcuts.
 

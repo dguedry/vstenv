@@ -332,18 +332,60 @@ def sync(p: Prefix, reporter=None, extras=()) -> dict:
 _status_cache: dict[str, tuple[float, str]] = {}
 STATUS_TTL = 30.0
 
+# `yabridgectl status` reads every plugin file, about 3 s for 140 plugins, and
+# the Plugins page waited for it on every visit and every app start. Its answer
+# changes only when a plugin folder, yabridge's own output folders, its config
+# or yabridgectl itself change, so the last answer is kept on disk with the
+# modification times of those, and reused while none of them moved.
+STATUS_DISK = "yabridgectl-status.json"
+
+def _status_fingerprint() -> list:
+    cfg = Path.home() / ".config/yabridgectl/config.toml"
+    watched = [YCTL, cfg] + [Path.home() / d / "yabridge" for d in (".vst", ".vst3", ".clap")]
+    try:
+        watched += [Path(m) for m in re.findall(r"^\s*'([^']+)',?\s*$", cfg.read_text(errors="replace"), re.M)]
+    except OSError: pass
+    out = []
+    for f in watched:
+        try: out.append([str(f), f.stat().st_mtime_ns])
+        except OSError: out.append([str(f), None])
+    return out
+
+def _status_from_disk(p: Prefix, fp: list) -> str | None:
+    try:
+        d = json.loads((paths.CACHE / STATUS_DISK).read_text()).get(str(p.path)) or {}
+        return d["out"] if d.get("fingerprint") == fp else None
+    except (OSError, ValueError, KeyError, AttributeError): return None
+
+def _status_to_disk(p: Prefix, fp: list, out: str):
+    f = paths.CACHE / STATUS_DISK
+    try: data = json.loads(f.read_text())
+    except (OSError, ValueError): data = {}
+    if not isinstance(data, dict): data = {}
+    data[str(p.path)] = {"fingerprint": fp, "out": out}
+    try:
+        f.parent.mkdir(parents=True, exist_ok=True); tmp = f.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data)); tmp.replace(f)
+    except OSError: pass
+
 def status(p: Prefix, fresh=False) -> str:
     if not YCTL.exists(): return "yabridge not installed"
     import time
     hit = _status_cache.get(str(p.path))
     if hit and not fresh and time.monotonic() - hit[0] < STATUS_TTL: return hit[1]
-    out = subprocess.run([str(YCTL), "status"], capture_output=True, text=True, env=_yctl_env(p), timeout=120).stdout
+    fp = _status_fingerprint()
+    out = None if fresh else _status_from_disk(p, fp)
+    if out is None:
+        out = subprocess.run([str(YCTL), "status"], capture_output=True, text=True, env=_yctl_env(p), timeout=120).stdout
+        _status_to_disk(p, fp, out)
     _status_cache[str(p.path)] = (time.monotonic(), out)
     return out
 
 def forget_status(p: Prefix | None = None):
     if p is None: _status_cache.clear()
     else: _status_cache.pop(str(p.path), None)
+    try: (paths.CACHE / STATUS_DISK).unlink(missing_ok=True)
+    except OSError: pass
 
 # --- which wine runs the plugin host ---------------------------------------------------------------
 # yabridge starts its Windows-side plugin host through yabridge-host.exe, a

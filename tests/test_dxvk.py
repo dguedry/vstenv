@@ -41,6 +41,9 @@ def _vulkaninfo(stdout):
             mock.patch.object(dxvk.subprocess, "run", return_value=mock.Mock(stdout=stdout, returncode=0)))
 
 class VulkanDetectionTest(unittest.TestCase):
+    def setUp(self):
+        dxvk._vulkan_memo = None          # each test mocks vulkaninfo anew
+
     def test_hardware_gpu_alongside_software_is_usable(self):
         w, s = _vulkaninfo(VULKANINFO)
         with w, s:
@@ -88,6 +91,7 @@ class VulkanDetectionTest(unittest.TestCase):
 
 class InstallTest(unittest.TestCase):
     def setUp(self):
+        dxvk._vulkan_memo = None
         self.tmp = tempfile.TemporaryDirectory(); root = Path(self.tmp.name)
         self.p = Prefix(root / "prefix", WineBuild(root / "wine"))
         for sub in ("windows/system32", "windows/syswow64"):
