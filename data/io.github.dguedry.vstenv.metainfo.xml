@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.190" date="2026-12-02">
+      <description>
+        <p>Wine: JUCE popup menus stay open (Arturia V Collection ≡ menu, #44)</p>
+      </description>
+    </release>
     <release version="0.1.189" date="2026-12-01">
       <description>
         <p>Wine: upstream's focus fix replaces ours, plus the activating click</p>
