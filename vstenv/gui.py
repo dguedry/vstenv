@@ -446,7 +446,9 @@ class Window(Adw.ApplicationWindow):
         header = Adw.HeaderBar(); switcher = Adw.ViewSwitcherTitle(stack=self.stack, title=TITLE); header.set_title_widget(switcher)
         from . import webview2
         m = Gio.Menu(); m.append("Re-run setup / repair", "app.setup"); m.append("Update the app menu", "app.menu")
-        m.append(webview2.SOFTWARE_GL_LABEL, "app.softgl"); m.append("Remove the environment…", "app.teardown"); m.append("About", "app.about")
+        m.append(webview2.SOFTWARE_GL_LABEL, "app.softgl")
+        m.append("Copy to another computer…", "app.copyto"); m.append("Copy from another computer…", "app.copyfrom")
+        m.append("Remove the environment…", "app.teardown"); m.append("About", "app.about")
         header.pack_end(Gtk.MenuButton(icon_name="open-menu-symbolic", menu_model=m))
         # Activity indicator: visible on every page while a task runs or a vendor
         # manager is open, so nothing the app does looks like a hang. Click → Progress.
@@ -457,6 +459,11 @@ class Window(Adw.ApplicationWindow):
         self._activity_btn.connect("clicked", lambda *_: self.stack.set_visible_child_name("task" if self._activity["task"] else "install"))
         header.pack_start(self._activity_btn)
         tv.add_top_bar(header); tv.set_content(self.stack)
+        # After the environment was copied to another computer (transfer.py): both
+        # now carry the same activations, so this one should not be used any more.
+        self.copied_banner = Adw.Banner(button_label="Remove…")
+        self.copied_banner.connect("button-clicked", lambda *_: self.remove_environment())
+        tv.add_top_bar(self.copied_banner); self.update_copied_banner()
         # Tab icons ship with the app (vstenv/icons/README.md): a desktop theme could
         # replace a stock name with one that draws nothing, or lack it altogether.
         Gtk.IconTheme.get_for_display(self.get_display()).add_search_path(str(Path(__file__).parent / "icons"))
@@ -470,7 +477,14 @@ class Window(Adw.ApplicationWindow):
         self._stale = set()
         self.stack.connect("notify::visible-child-name", self._refresh_stale_page)
         b = wine.installed_build(); self.prefix = wine.Prefix(paths.PREFIX, b) if b else None
-        if not self.is_ready(): self.run_setup(first=True)
+        from . import transfer, gui_transfer
+        incoming = transfer.incoming_ready()      # a copy sent here over SSH has arrived
+        if incoming is not None:
+            first = not self.is_ready()
+            if not first: self.refresh_all()
+            GLib.idle_add(lambda: (gui_transfer.open_import(self, transfer.INCOMING,
+                                   on_cancel=(lambda: self.run_setup(first=True)) if first else None), False)[1])
+        elif not self.is_ready(): self.run_setup(first=True)
         elif setup.needs_upgrade_pass():
             # first launch after an update: land the new fixes (patched DLLs,
             # launcher blocks, registry keys) without waiting for a manual repair
@@ -484,6 +498,24 @@ class Window(Adw.ApplicationWindow):
 
     # ---- state ------------------------------------------------------------------
     def is_ready(self): return self.prefix is not None and self.prefix.exists and runtime.status(self.prefix)["prepared"]
+    def update_copied_banner(self):
+        from . import transfer
+        c = transfer.copied_away()
+        def go():
+            if c: self.copied_banner.set_title(GLib.markup_escape_text(
+                f"Copied to another computer on {c.get('when', '?')}. Use your plugins only there now: "
+                "both copies carry the same licences."))
+            self.copied_banner.set_revealed(bool(c))
+        ui(go)
+    def copy_to(self):
+        from . import gui_transfer
+        if not self.is_ready(): self.toast("There is no environment to copy yet"); return
+        if self.busy: self.toast(f"Busy: {self._busy_title or 'a task is running'}"); return
+        gui_transfer.CopyDialog(self).present(self)
+    def copy_from(self, source=None):
+        from . import gui_transfer
+        if self.busy: self.toast(f"Busy: {self._busy_title or 'a task is running'}"); return
+        gui_transfer.open_import(self, source)
     def toast(self, text, timeout=4): ui(lambda: self.toasts.add_toast(Adw.Toast(title=text, timeout=timeout)))
     def activity(self, kind, text):
         """Set (or clear with None) what the header indicator says for 'task' or 'manager'."""
@@ -1180,6 +1212,9 @@ class Window(Adw.ApplicationWindow):
         "run setup first" at the moment someone just asked for an install."""
         if not path.exists():
             self.toast(f"{path.name} is gone"); return
+        from . import transfer
+        if transfer.SUFFIX in path.name.lower():
+            self.copy_from(path); return
         if path.suffix.lower() not in (".exe", ".msi") and not plugfiles.handles(path):
             self.toast(f"{path.name} is not a Windows installer or plugin"); return
         self.stack.set_visible_child_name("install")
@@ -1530,6 +1565,7 @@ class App(Adw.Application):
             webview2.software_gl(wine.Prefix(paths.PREFIX, b) if b else None)))
         sg.connect("change-state", lambda act, val: self.win.set_software_gl(act, val.get_boolean())); self.add_action(sg)
         for name, cb in (("setup", lambda *_: self.win.run_setup()), ("about", self.about), ("teardown", lambda *_: self.win.remove_environment()),
+                         ("copyto", lambda *_: self.win.copy_to()), ("copyfrom", lambda *_: self.win.copy_from()),
                          ("menu", lambda *_: self.win.run_bg("Updating the app menu", lambda r: menu.sync(self.win.prefix, r)))):
             act = Gio.SimpleAction(name=name); act.connect("activate", cb); self.add_action(act)
         for i, page in enumerate(("plugins", "programs", "install", "health"), start=1):

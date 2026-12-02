@@ -435,6 +435,60 @@ def cmd_remove_environment(a):
     teardown.remove_environment(p, ConsoleReporter(), downloads=a.downloads)
     print(f"\nRemoved. Licences stay on your vendor accounts. Run {APP_NAME} setup (or open the app) to start fresh.")
 
+def _pick_libraries(libs, a) -> set[str]:
+    if a.all_libraries: return {l.id for l in libs}
+    want = {str(Path(x).resolve()) for x in (a.library or [])}
+    return {l.id for l in libs if l.path in want or l.id in (a.library or [])}
+
+def cmd_copy(a):
+    """Copy the environment to another computer: a file, or straight over SSH."""
+    from . import transfer
+    import getpass
+    p = _prefix()
+    libs = transfer.find_libraries(p.path, sizes=a.action == "libraries" or a.all_libraries or bool(a.library))
+    if a.action == "libraries":
+        if not libs: print("No sample libraries outside the environment: everything is inside it.")
+        for l in libs: print(f"  {l.id}  {transfer.human(l.size):>9}  {l.path}  ({l.via})")
+        if libs: print(f"\nTake them along with --library <id or path> (repeatable) or --all-libraries.")
+        return
+    chosen = _pick_libraries(libs, a)
+    left = [l for l in libs if l.id not in chosen]
+    print(transfer.LICENCE_WARNING)
+    if left: print("\nNot taken along (point the vendor's app at them on the new computer): " + ", ".join(l.path for l in left))
+    if not a.yes and input("\nType 'copy' to go ahead: ").strip() != "copy": sys.exit("nothing was copied")
+    r = ConsoleReporter()
+    if a.action == "file":
+        if not a.dest: sys.exit("say where to write the copy: vstenv copy file <folder>")
+        parts = transfer.export_archive(p, Path(a.dest), libs, chosen, r)
+        print(f"\nWrote {parts[0]}" + (f" and {len(parts) - 1} more part(s) beside it: take them all" if len(parts) > 1 else ""))
+        print(f"On the new computer: install the app, then {APP_NAME} import {parts[0].name} (or open the app: menu → Copy from another computer).")
+    else:
+        if not a.dest: sys.exit("say where to send the copy: vstenv copy ssh <user@computer>")
+        pw = getpass.getpass(f"Password for {a.dest} (empty: use your SSH key): ") if a.ask_password else ""
+        rm = transfer.Remote(a.dest, pw, a.port)
+        transfer.send_ssh(p, rm, libs, chosen, r)
+        print(f"\nSent. On the new computer, open the app (it offers to finish) or run: {APP_NAME} import")
+    print("Do not use the plugins on this computer any more; remove the environment here once the new one works.")
+
+def cmd_import(a):
+    from . import transfer
+    src = Path(a.source) if a.source else transfer.INCOMING
+    man = transfer.read_manifest(src)
+    print(f"Copy from {man.source_host}, {man.created}: {transfer.human(man.size)}, made by version {man.app_version}")
+    dest = dict(x.split("=", 1) for x in a.library_dest or [])
+    found = dict(x.split("=", 1) for x in a.library_found or [])
+    for l in man.libraries:
+        if l.get("copied"): print(f"  {l['id']}: {l['path']} → {dest.get(l['id']) or transfer.default_destination(l, man)}")
+        else: print(f"  {l['id']}: {l['path']} (not in the copy){' → found at ' + found[l['id']] if l['id'] in found else ''}")
+    if paths.PREFIX.exists(): print(f"The environment already here is set aside (renamed), not deleted.")
+    if not a.yes and input("Type 'import' to go ahead: ").strip() != "import": sys.exit("nothing was changed")
+    r = ConsoleReporter()
+    res = transfer.import_copy(src, dest, found, r)
+    _fail_if(r, "the import finished with failures")
+    print("\nDone. Open the app; a vendor that checks the hardware may ask you to sign in once.")
+    if res.get("aside"): print(f"The environment that was here is in {res['aside']}: delete it when you no longer need it.")
+    for m in res.get("missing") or []: print(f"Drive {m}: that folder is not on this computer.")
+
 def cmd_menu(a):
     p = _prefix(); r = ConsoleReporter()
     if a.action == "remove":
@@ -589,6 +643,16 @@ def main(argv=None):
     s = sp.add_parser("uninstall", help="uninstall a program (its own uninstaller) or a vendor product without one (an NI application or library)"); s.add_argument("name"); s.add_argument("--no-sync", action="store_true"); s.set_defaults(f=cmd_uninstall)
     s = sp.add_parser("remove-environment", help="delete the prefix and everything setup made (bridged plugins, menu and file manager entries, URL handlers), so the next start sets up fresh")
     s.add_argument("--downloads", action="store_true", help="also delete the cached downloads (~/.cache/vstenv)"); s.add_argument("--yes", action="store_true", help="do not ask"); s.set_defaults(f=cmd_remove_environment)
+    s = sp.add_parser("copy", help="copy the environment to another computer: libraries (list sample libraries outside it) | file <folder> | ssh <user@computer>")
+    s.add_argument("action", choices=["libraries", "file", "ssh"]); s.add_argument("dest", nargs="?")
+    s.add_argument("--library", action="append", help="take this library along (id or path from 'copy libraries'); repeatable")
+    s.add_argument("--all-libraries", action="store_true"); s.add_argument("--port", type=int)
+    s.add_argument("--ask-password", action="store_true", help="ask for the other computer's password instead of using an SSH key")
+    s.add_argument("--yes", action="store_true", help="skip the licence confirmation"); s.set_defaults(f=cmd_copy)
+    s = sp.add_parser("import", help="bring in a copy from another computer (an archive, or the copy sent over SSH when no file is given)")
+    s.add_argument("source", nargs="?"); s.add_argument("--library-dest", action="append", metavar="ID=PATH", help="where a library taken along goes")
+    s.add_argument("--library-found", action="append", metavar="ID=PATH", help="where a library not in the copy is on this computer")
+    s.add_argument("--yes", action="store_true"); s.set_defaults(f=cmd_import)
     s = sp.add_parser("menu", help="desktop menu entries for the prefix's programs, and the file manager's \"Install with VST Environment\""); s.add_argument("action", nargs="?", default="update", choices=["update", "remove"]); s.set_defaults(f=cmd_menu)
     sp.add_parser("doctor", help="check every fix and prerequisite").set_defaults(f=cmd_doctor)
     sp.add_parser("status", help="yabridge status").set_defaults(f=cmd_status)

@@ -532,6 +532,42 @@ trying only for the symptom it describes — a program's own menus flashing and
 closing as soon as they open. Turned on where it is not needed, it costs the
 desktop's window controls for nothing.
 
+**Copying to another computer** (`vstenv/transfer.py`). A copy is the prefix,
+the app's settings, and any outside sample libraries the person picks; the
+app's Wine, logs and downloads stay behind, because the new computer
+provisions its own. Outside libraries are found from drive letters that
+point at a folder, links in `drive_c` that leave it, and folders named
+through a drive letter in the registry or in settings files (`.xml`,
+`.json`, `.ini` and similar). User folders, fonts, system paths and the
+app's own folders don't count. A copy travels in one of two ways:
+
+- As an uncompressed tar. The manifest comes first and an end marker last,
+  so a cut-short copy is refused. A new part starts when the drive answers
+  `EFBIG` (FAT32's 4 GB limit).
+- With rsync over SSH into `~/.cache/vstenv/incoming` on the other
+  computer. The manifest is sent last, which marks the copy complete. The
+  password goes through a one-line `SSH_ASKPASS` script.
+
+On import, the following are rewritten in the registry (doubled
+backslashes), in settings files (one or two backslashes, or forward slashes,
+UTF-8 or UTF-16) and in the app's own files:
+
+- `drive_c/users/<user>`, renamed to `$USER` (the name Wine uses);
+- `C:\users\<user>`;
+- `Z:\<old home>` and `/<old home>`;
+- the app's data folder;
+- each library's old and new place.
+
+Drive letters and absolute links are re-pointed. The old machine's disk
+devices (`d::`) are dropped, and Wine's mount manager makes its own.
+Binary registry values are left alone. The registry is otherwise kept
+whole, MachineGuid included, so activations carry over. That is why the
+source computer gets a marker (`copied-away.json`): it drives a banner and
+a Health check saying the old copy must not be used. An environment already
+on the new computer is renamed to `prefix.before-copy-<time>`, not deleted,
+and is put back if unpacking fails. Then setup and the after-install pass
+run as on any start.
+
 **Vendor modules.** `vstenv/vendors/__init__.py` defines the interface; the
 core calls it and never names a vendor. A module says what its manager is and
 how to install, fix and launch it; which products are installed; which plugin

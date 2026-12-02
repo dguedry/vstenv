@@ -254,6 +254,41 @@ Uninstalling the Flatpak alone does **not** remove the Windows folder, and
 neither does deleting the app's data with `--delete-data`. Use **Remove the
 environment…** first.
 
+## Moving to a new computer
+
+☰ → **Copy to another computer…** takes everything along: programs,
+plugins, the libraries inside the environment, sign-ins and activations. It
+also lists any sample libraries the environment uses from elsewhere on the
+computer (another drive, a folder in your home), and you choose which of
+those come too. Close your DAW and Windows programs first, then pick one:
+
+- **Save to a file**, on a USB disk or another drive. On a drive that can't
+  hold files over 4 GB, the copy is saved in numbered parts; bring all of
+  them. On the new computer, install the app, then ☰ → **Copy from another
+  computer…** and open the file.
+- **Send over the network (SSH)**: type the new computer's user and name
+  (`alex@studio-pc.local`) and that user's password. The new computer needs
+  SSH turned on (the `openssh-server` package) and `rsync`. If the transfer
+  stops, send again and it picks up where it left off. When the app next
+  opens on the new computer, it offers to finish.
+
+On the new computer the app fits the copy to that machine: your user name,
+home folder, drive letters, and where each library went (you can choose a
+place for each one). Then it sets up Wine and puts the plugins in your DAW
+folders. If the new computer already had an environment, it is renamed and
+kept, not deleted.
+
+**Licences:** the copy keeps the old computer's Windows identity, so your
+activations come along. That also means **you can no longer use the
+environment on the old computer**: two computers presenting the same identity
+can get licences deactivated or flagged. Afterwards the old computer shows a
+reminder with a button to remove the environment there. A vendor that also
+checks the hardware may ask you to sign in once on the new computer.
+
+From a terminal: `vstenv copy libraries`, `vstenv copy file <folder>`,
+`vstenv copy ssh <user@computer> --ask-password`, and on the new computer
+`vstenv import [file]`.
+
 ## Your files and disk space
 
 | Folder | What is in it |
