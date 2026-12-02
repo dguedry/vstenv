@@ -7,7 +7,7 @@ Linux DAW or plugin host (REAPER, Bitwig, Ardour,
 [StageRig](https://github.com/dguedry/stagerig) and others) like any other plugin. It can
 install them from a vendor's own app, like Native Access, or from a plain
 installer you downloaded. It sets up and repairs the Windows compatibility layer
-(Wine) for you, along with the many fixes plugins need under it, so you never
+([Wine](https://www.winehq.org/)) for you, along with the many fixes plugins need under it, so you never
 have to deal with it yourself.
 
 It works with Native Instruments, IK Multimedia, Steinberg, KORG, Arturia,
@@ -170,7 +170,8 @@ loads these plugins too.
    it helps. Change one at a time, press **Apply**, then start the program (or
    reload the plugin) and look. The dialog keeps a list of **what you have
    tried**: say **It helped** to keep a change, or **No, undo it** to put it
-   back. **Share this recipe…** sends your fix to the community library. Recipes
+   back. **Share this recipe…** sends your fix to the
+   [community library](https://stagerig.org/library.html#recipes). Recipes
    other people shared for the same program or plugin are listed there too,
    the most starred first. None is used unless you press **Use it**; if it
    works for you, give it a star so the next person knows which to trust. Sharing and starring sign you in once: with Google in your browser, or,
