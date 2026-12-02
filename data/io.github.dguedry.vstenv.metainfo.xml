@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.191" date="2026-12-02">
+      <description>
+        <p>Wine: a plugin's new threads no longer inherit the bridge's realtime priority (#41)</p>
+      </description>
+    </release>
     <release version="0.1.190" date="2026-12-02">
       <description>
         <p>Wine: JUCE popup menus stay open (Arturia V Collection ≡ menu, #44)</p>
