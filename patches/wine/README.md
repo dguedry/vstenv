@@ -957,3 +957,15 @@ on wined3d's command stream. Shapes now go into two per-context dynamic buffers
 107/106% of a core before, 93/91% after, screenshots byte-identical. Most of
 Squash's remaining cost is elsewhere (not yet profiled). On Xvfb (software GL)
 there was no measurable difference.
+
+## d2d1-zzzzzz-hold-device-state-<version>.patch
+
+After the upload buffers, Squash still used ~94% of a core. Sampling its plugin
+host with ptrace showed the time in wined3d's command queue: every Direct2D draw
+swapped the whole D3D state in and back out, and each swap re-emits all pipeline
+state. Direct2D's state now stays swapped in for a drawing session (until
+EndDraw, Flush or release, or until another device context on the device draws).
+Squash: 94/95% → 54/60% of a core; Squash's and SINE's editors pixel-identical.
+Risk to watch: a program that draws with D3D11 on the same immediate context in
+the middle of a Direct2D session without calling Flush would now see Direct2D's
+state there (Windows' own Direct2D also expects Flush before D3D use).
