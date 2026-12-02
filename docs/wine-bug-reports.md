@@ -3,7 +3,7 @@
 Seven Wine bugs that vstenv works around with its own patches (`patches/wine/`),
 written up for the Wine project's Bugzilla (https://bugs.winehq.org). Each was
 checked against Wine master on 2026-11-30 (after wine-11.23); the bug is still
-there in all of them (reports 6 and 7 added 2026-12-02).
+there in all five. Reports 6 and 7 were added 2026-12-02: 6 still fails with Wine 11.23; 7 was measured on 11.17 only (check master before filing).
 
 **These reports carry evidence and a suggested direction in words, never code.**
 The Wine project accepts no LLM-written code, and vstenv's patches were written
