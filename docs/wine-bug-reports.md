@@ -1,9 +1,9 @@
 # Wine bug reports (drafts)
 
-Five Wine bugs that vstenv works around with its own patches (`patches/wine/`),
+Seven Wine bugs that vstenv works around with its own patches (`patches/wine/`),
 written up for the Wine project's Bugzilla (https://bugs.winehq.org). Each was
 checked against Wine master on 2026-11-30 (after wine-11.23); the bug is still
-there in all five.
+there in all of them (reports 6 and 7 added 2026-12-02).
 
 **These reports carry evidence and a suggested direction in words, never code.**
 The Wine project accepts no LLM-written code, and vstenv's patches were written
@@ -213,3 +213,77 @@ whose core twin was already handled, so each click is delivered exactly once
 whichever arrives first. Alternatively, keep the raw selection on long enough
 to cover the press that causes the focus change. Probably related to the older
 bug 49229 (first click only activates the window, since 5.0-rc3).
+
+---
+
+## 6. winex11: caption-less WS_POPUP|WS_SYSMENU tool windows are managed; the WM's ConfigureNotify moves them
+
+- **Component:** winex11.drv
+- **Summary:** winex11: a WS_POPUP|WS_SYSMENU tool window without caption or frame is handed to the window manager; a ConfigureNotify then moves it to (0,0) and JUCE popup menus close at once
+
+**Description**
+
+`is_window_managed()` returns TRUE for any `WS_POPUP` with `WS_SYSMENU` ("popup
+with sysmenu == caption are managed"). JUCE creates its popup menus and their
+drop-shadow windows as `WS_POPUP|WS_SYSMENU` with `WS_EX_TOOLWINDOW` (the shadows
+also `WS_EX_LAYERED|WS_EX_TRANSPARENT`), shown with `SW_SHOWNA`. As managed
+windows they go through the window manager. On a compositing desktop (seen on
+Cinnamon/Muffin and reported on KDE), when a shadow window's X window is
+recreated, the window manager's first `ConfigureNotify` reports it at (0,0) with
+a serial newer than Wine's own move request; `window_update_client_config` then
+syncs the Win32 window to (0,0) with `SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE`.
+JUCE watches `WM_WINDOWPOSCHANGING` on its windows with a `WH_CALLWNDPROC` hook
+and dismisses an open popup menu when one of them moves, so the menu closes
+about 100 ms after opening, before it is drawn.
+
+**Affected programs:** every Arturia V Collection instrument (SQ80 V, Analog Lab
+V, CZ V, ...), standalone and as plugins; likely any JUCE program with drop
+shadows on its popup menus. Not reproducible on Xvfb (different WM timing).
+
+**Log (`WINEDEBUG=+x11drv`), one click on the menu button:**
+```
+window_set_config window 0x2009a/... requesting config (320,285)-(332,553) ... serial 1126
+handle_state_change window 0x2009a/... mismatch config (0,0)-(12,268)/1132, expected (320,285)-(332,553)/1126
+window_update_client_config window 0x2009a/... config changed (320,285)-(332,553) -> (0,0)-(12,268), flags 0x15
+```
+
+**Steps to reproduce:** open any Arturia V Collection instrument (the free demo
+works) under a compositing window manager on X11 and click its top-left menu
+button. On Windows the menu opens; under Wine nothing appears (the menu window is
+created and destroyed within ~100 ms).
+
+**Suggested direction (in words):** a tool window with neither a caption nor a
+thick frame has nowhere to show a system menu, so `WS_SYSMENU` alone should not
+make it a managed window; such overlays are positioned by the application. Not
+managing `WS_EX_TOOLWINDOW` popups for the sysmenu rule alone (other rules —
+activation, `WS_EX_APPWINDOW`, owned popups, full screen — unchanged) makes the
+menu open 18 of 18 times here, 0 of 18 before.
+
+---
+
+## 7. d2d1: each shape creates and releases two buffers and swaps the whole D3D state twice
+
+- **Component:** d2d
+- **Summary:** d2d1: FillGeometry/DrawGeometry create a vertex and an index buffer per shape and call SwapDeviceContextState twice per draw (high CPU in JUCE 8 GUIs)
+
+**Description**
+
+`d2d_device_context_fill_geometry()` and `d2d_device_context_draw_geometry()`
+create a new index and vertex buffer with the shape's data for every shape, draw
+once and release them, and `d2d_device_context_draw()` swaps Direct2D's
+`ID3DDeviceContextState` into the immediate context and the previous one back for
+every draw. Each swap re-emits all pipeline state to wined3d's command stream.
+JUCE 8 GUIs draw many small shapes per frame; sampling such a plugin host shows
+most of its time in `wined3d_cs_queue_submit`, SRW lock acquisition and the
+wined3d CS thread.
+
+**Affected program:** Minimal Audio Squash (and other JUCE 8 GUIs): about one
+full core with only its editor open (NVIDIA, wined3d).
+
+**Suggested direction (in words):** upload shape data into a per-context dynamic
+buffer (append with `D3D11_MAP_WRITE_NO_OVERWRITE`, discard on wrap) instead of
+creating buffers per shape; and keep Direct2D's device-context state swapped in
+for a drawing session (restore the previous state at EndDraw/Flush, or when
+another device context draws), as native Direct2D expects Flush before the
+application uses D3D on the same context. Together these took Squash from ~107%
+to ~57% of a core with pixel-identical output.
