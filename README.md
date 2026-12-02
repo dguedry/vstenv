@@ -197,10 +197,6 @@ Known problems and what to do:
 - **On GNOME, a program starts but its window never appears**, and then no
   other Windows window appears either: this is a GNOME problem the app can't
   fix. Log out and back in.
-- **SINE Player's sign-in fields don't show what you type.** The typing does
-  work: click the email field, type your email, click the password field, type
-  your password, then click Activate. Red text under the button tells you if
-  you made a typo.
 - **32-bit plugins aren't supported.** Use the 64-bit version, which almost
   every current plugin has.
 
@@ -226,7 +222,7 @@ on Windows:
 | Audio Modeling | Software Center | The Center reports its installs as failed; the app finishes them and tells you |
 | Minimal Audio | Minimal Hub | |
 | Mercurial Tones | Mercurial Tones Hub | |
-| Orchestral Tools | SINE Player | Sign-in fields don't show your typing (see above) |
+| Orchestral Tools | SINE Player | |
 | Spitfire Audio | Spitfire Audio app | |
 | Roland | Roland Cloud Manager | |
 | Rayzoon | Jamstix 4 Manager | |
