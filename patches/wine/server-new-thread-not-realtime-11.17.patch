@@ -1,0 +1,107 @@
+server: a new thread does not keep a realtime policy inherited from its creator
+
+A Linux thread starts with its creator's scheduling policy; a Windows thread
+starts at normal priority. Wine creates Windows threads with a plain
+pthread_create, so a thread created by a SCHED_FIFO thread comes out
+SCHED_FIFO. yabridge runs a plugin's setup and its control threads at
+SCHED_FIFO 5 on purpose, so every worker a plugin starts was SCHED_FIFO too.
+With twelve SINE Player instances in one host (issue #41) that was 57 such
+threads; busy ones keep their CPU from everything else until they yield, and
+the desktop froze for about a second at a time, with bursts of xruns.
+
+The server now puts a new thread (init_thread, so not a process's first
+thread) that arrives SCHED_FIFO or SCHED_RR back to SCHED_OTHER before its
+Windows priority is applied. A time-critical thread then gets the strongest
+nice value allowed, as Wine maps any priority: time-shared, as on Windows,
+where even a time-critical thread cannot starve the system. SINE's workers do
+ask for THREAD_PRIORITY_TIME_CRITICAL, so giving such threads their inherited
+SCHED_FIFO back was tried and dropped: it left all 57 realtime. Threads made
+realtime after they started (yabridge's audio-N threads at SCHED_FIFO 80,
+JACK's, chrt) are not touched. WINE_KEEP_INHERITED_RT=1 in a process's
+environment keeps the inheritance for that process.
+
+Measured 2026-12-01 (Wine 11.17 staging, isolated REAPER, 12 SINE Players in
+one yabridge host): 57 generic threads SCHED_FIFO 5 before, 0 after; the 12
+audio-N threads stay SCHED_FIFO 80. A test program under chrt -f 5: a plain
+worker comes out SCHED_OTHER nice 0, a time-critical one SCHED_OTHER nice -19,
+and with WINE_KEEP_INHERITED_RT=1 all stay SCHED_FIFO 5. Adam Delman's
+reproduction and opt-in version on his fork came first (#41).
+
+--- a/server/process.h
++++ b/server/process.h
+@@ -52,6 +52,7 @@
+     unsigned short       machine;         /* client machine type */
+     unsigned int         page_size;       /* client page size */
+     int                  unix_pid;        /* Unix pid for final SIGKILL */
++    int                  keep_inherited_rt; /* started with WINE_KEEP_INHERITED_RT=1: its new threads keep a realtime policy inherited from their creator; -1 until read */
+     int                  exit_code;       /* process exit code */
+     int                  running_threads; /* number of threads running in this process */
+     int                  user_threads;    /* number of user threads running in this process */
+--- a/server/process.c
++++ b/server/process.c
+@@ -613,6 +613,7 @@
+     process->machine         = native_machine;
+     process->page_size       = get_page_size();
+     process->unix_pid        = -1;
++    process->keep_inherited_rt = -1;
+     process->exit_code       = STILL_ACTIVE;
+     process->running_threads = 0;
+     process->user_threads    = 0;
+--- a/server/thread.c
++++ b/server/thread.c
+@@ -203,6 +203,45 @@
+     if (nice_limit < 0 && debug_level) fprintf(stderr, "wine: Using setpriority to control niceness in the [%d,%d] range\n", nice_limit, -nice_limit );
+ }
+ 
++/* A Linux thread starts with its creator's scheduling policy; a Windows thread starts at normal
++ * priority. A new Wine thread that arrives SCHED_FIFO or SCHED_RR inherited it from the thread that
++ * created it: yabridge runs a plugin's setup and its control threads SCHED_FIFO, so every worker a
++ * plugin starts came out SCHED_FIFO, and a busy one keeps its CPU from everything else until it
++ * yields (twelve SINE Players froze the desktop for a second at a time). Such a thread goes back to
++ * SCHED_OTHER, and its Windows priority is then applied as for any other thread: a time-critical
++ * one gets the strongest nice value allowed, time-shared as on Windows, where even a time-critical
++ * thread cannot starve the rest of the system. Threads made realtime after they started (the
++ * bridge's own audio threads, JACK's, chrt) are not touched. WINE_KEEP_INHERITED_RT=1 in a
++ * process's environment keeps the inheritance for it. */
++static int process_keeps_inherited_rt( struct process *process )
++{
++    char path[64], *var = NULL;
++    size_t size = 0;
++    FILE *f;
++
++    if (process->keep_inherited_rt != -1) return process->keep_inherited_rt;
++    process->keep_inherited_rt = 0;
++    snprintf( path, sizeof(path), "/proc/%d/environ", process->unix_pid );
++    if (!(f = fopen( path, "r" ))) return 0;
++    while (getdelim( &var, &size, 0, f ) != -1)
++        if (!strcmp( var, "WINE_KEEP_INHERITED_RT=1" )) { process->keep_inherited_rt = 1; break; }
++    free( var );
++    fclose( f );
++    return process->keep_inherited_rt;
++}
++
++static void reset_inherited_rt( struct thread *thread )
++{
++    struct sched_param param = { 0 };
++    int policy = sched_getscheduler( thread->unix_tid );
++
++    if (policy == -1) return;
++    policy &= ~SCHED_RESET_ON_FORK;
++    if (policy != SCHED_FIFO && policy != SCHED_RR) return;
++    if (process_keeps_inherited_rt( thread->process )) return;
++    sched_setscheduler( thread->unix_tid, SCHED_OTHER, &param );
++}
++
+ static void apply_thread_priority( struct thread *thread )
+ {
+     int min = -nice_limit, max = nice_limit, range = max - min, niceness;
+@@ -1792,6 +1831,9 @@
+     current->unix_tid = req->unix_tid;
+     current->teb      = req->teb;
+     current->entry_point = req->entry;
++#if defined(__linux__) && defined(RLIMIT_NICE)
++    reset_inherited_rt( current );
++#endif
+ 
+     init_thread_context( current );
+     if (!current->is_system) generate_debug_event( current, DbgCreateThreadStateChange, &req->entry );

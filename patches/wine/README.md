@@ -915,3 +915,34 @@ the unmodified bundle (`LicenseSupport.exe /quiet`: "Apply complete, result:
 0x0"). The bundle's Bonjour and VC++ 14.24 packages are not vital; the VC++
 ones exited 0x583 there. Not tested: the bundle's own window, iLok License
 Manager 6 signing in, a USB iLok.
+
+## server-new-thread-not-realtime-<version>.patch (ships bin/wineserver)
+
+Issue #41: with twelve SINE Player instances, bursts of xruns and the whole
+desktop frozen for about a second. A Linux thread starts with its creator's
+scheduling policy; Wine creates Windows threads with a plain `pthread_create`,
+and yabridge runs a plugin's setup and control threads at `SCHED_FIFO 5`, so
+every worker the plugin started came out `SCHED_FIFO` (57 in an isolated REAPER
+with 12 SINE Players). Busy `SCHED_FIFO` threads keep their CPU until they yield.
+
+The server puts a new thread that arrives `SCHED_FIFO`/`SCHED_RR` back to
+`SCHED_OTHER`, then applies its Windows priority as usual: a time-critical
+thread gets the strongest nice value allowed (time-shared, as on Windows).
+Giving time-critical threads their inherited `SCHED_FIFO` back was tried and
+dropped, because SINE's busy workers ask for time-critical. yabridge's own
+`audio-N` threads (`SCHED_FIFO 80`, set after they start), JACK's and anything
+set with `chrt` are untouched. `WINE_KEEP_INHERITED_RT=1` in a program's
+environment keeps the old inheritance for it.
+
+This is the first patch that ships a rebuilt `wineserver`. The build makes it
+from the second configure with ntsync (header vendored in
+`patches/wine/include`, since Ubuntu 24.04's kernel headers lack it) and
+inotify, and fails unless its request list matches the pinned build's exactly.
+Setup checks that it starts (`--version`) and puts the stock one back if not.
+That plumbing and the first, opt-in version of the reset are Adam Delman's
+(fork branch `inherit-reset-optin`).
+
+Measured: 12 SINE Players, 57 generic threads `SCHED_FIFO 5` before and 0
+after, audio threads still `SCHED_FIFO 80`. Not measured: the xruns and the
+desktop freeze themselves (no JACK load test here), and multi-threaded plugins
+whose audio workers relied on the inherited policy.
