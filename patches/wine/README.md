@@ -946,3 +946,14 @@ Measured: 12 SINE Players, 57 generic threads `SCHED_FIFO 5` before and 0
 after, audio threads still `SCHED_FIFO 80`. Not measured: the xruns and the
 desktop freeze themselves (no JACK load test here), and multi-threaded plugins
 whose audio workers relied on the inherited policy.
+
+## d2d1-zzzzz-upload-buffers-<version>.patch
+
+Direct2D created and released a vertex and an index buffer for every shape it
+filled or stroked. JUCE 8 interfaces draw many small shapes per frame (Squash's
+dotted bar: dozens of ellipses), and each pair meant a GPU allocation and a wait
+on wined3d's command stream. Shapes now go into two per-context dynamic buffers
+(`WRITE_NO_OVERWRITE`, `WRITE_DISCARD` on wrap). Squash on the real display:
+107/106% of a core before, 93/91% after, screenshots byte-identical. Most of
+Squash's remaining cost is elsewhere (not yet profiled). On Xvfb (software GL)
+there was no measurable difference.
