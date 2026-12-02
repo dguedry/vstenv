@@ -1,7 +1,7 @@
 # Wine bug reports (drafts)
 
 Seven Wine bugs that vstenv works around with its own patches (`patches/wine/`),
-written up for the Wine project's Bugzilla (https://bugs.winehq.org). Each was
+written up for the Wine project's Bugzilla (https://bugs.winehq.org). The first five were
 checked against Wine master on 2026-11-30 (after wine-11.23); the bug is still
 there in all five. Reports 6 and 7 were added 2026-12-02: 6 still fails with Wine 11.23; 7 was measured on 11.17 only (check master before filing).
 
