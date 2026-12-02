@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.193" date="2026-12-02">
+      <description>
+        <p>Wine: Direct2D keeps its D3D state for a whole drawing session (JUCE 8 GUIs: about half the CPU)</p>
+      </description>
+    </release>
     <release version="0.1.192" date="2026-12-02">
       <description>
         <p>Wine: Direct2D draws shapes from a reused buffer (JUCE 8 GUIs use less CPU)</p>
