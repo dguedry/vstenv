@@ -1,0 +1,50 @@
+winex11: a caption-less tool popup with WS_SYSMENU is not managed
+
+is_window_managed() hands every WS_POPUP with WS_SYSMENU to the window
+manager ("popup with sysmenu == caption are managed"). JUCE creates its popup
+menus and their drop-shadow windows exactly like that: WS_POPUP|WS_SYSMENU,
+WS_EX_TOOLWINDOW (the shadows also WS_EX_LAYERED|WS_EX_TRANSPARENT), shown
+with SW_SHOWNA. As managed windows they go through the WM, and on a real
+desktop (Cinnamon/Muffin here, KDE for the reporter) the WM's first
+ConfigureNotify for a just-(re)created shadow window reports it at (0,0)
+with a serial newer than Wine's own move request. window_update_client_config
+then "syncs" the Win32 window to (0,0) with SetWindowPos(SWP_NOSIZE|
+SWP_NOZORDER|SWP_NOACTIVATE). JUCE dismisses an open popup menu when a
+window it owns moves (a WH_CALLWNDPROC hook watching WM_WINDOWPOSCHANGING
+without SWP_NOMOVE), so the menu closed within ~100 ms of opening: every
+Arturia V Collection plugin's main menu (issue #44), standalone and bridged.
+
+Traced 2026-12-01 with +x11drv: "window 0x2009a/... mismatch config
+(0,0)-(12,268)/1132, expected (320,285)-(332,553)/1126", then
+"config changed ... -> (0,0)-(12,268), flags 0x15"; the WINDOWPOS seen by the
+plugin's hook (winedbg at MenuWindow::inputAttemptWhenModal) was that move.
+Not reproducible on Xvfb, whose WM timing differs. It became visible with
+Wine 9.8 (17c6ac1f removed server round trips from update_display_cache and
+changed the timing); the managed-popup rule itself is much older.
+
+A tool window with no caption and no thick frame has nowhere to show a system
+menu, so WS_SYSMENU says nothing about it being a top-level window the user
+manages. Such windows are now left unmanaged unless another rule applies
+(activated windows, WS_EX_APPWINDOW, owners of popups, full screen), as they
+were never meant to be moved by anyone but the application.
+
+Tested with SQ80 V 1.6.5 on Wine 11.17 staging, Cinnamon/Muffin, NVIDIA:
+menu opened 18/18 (3 launches x 6 clicks), 0/18 without the patch; submenus
+and drop shadows draw in place.
+
+--- a/dlls/winex11.drv/window.c
++++ b/dlls/winex11.drv/window.c
+@@ -453,8 +453,11 @@
+     if (style & WS_THICKFRAME) return TRUE;
+     if (style & WS_POPUP)
+     {
+-        /* popup with sysmenu == caption are managed */
+-        if (style & WS_SYSMENU) return TRUE;
++        /* popup with sysmenu == caption are managed, but not a tool window without a
++         * caption or frame: the system menu has nothing to show on it, and handing such
++         * an overlay (a JUCE popup menu or its drop shadow) to the window manager lets
++         * the WM's first ConfigureNotify move it back to where it was created */
++        if ((style & WS_SYSMENU) && !(NtUserGetWindowLongW( hwnd, GWL_EXSTYLE ) & WS_EX_TOOLWINDOW)) return TRUE;
+         /* full-screen popup windows are managed */
+         if (fullscreen) return TRUE;
+     }

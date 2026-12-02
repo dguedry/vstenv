@@ -712,6 +712,34 @@ activates Cubase and switches the page, delivered once; focused clicks come
 raw only; Notepad's File menu stays open after release. Not tested: a plugin
 editor embedded in a Linux DAW.
 
+## winex11-zzzzz-toolwindow-sysmenu-unmanaged-<version>.patch
+
+Arturia's V Collection plugins (issue #44; SQ80 V, Analog Lab V, CZ V, ARP 2600
+V3, standalone and in a DAW) built their ≡ menu and closed it within ~100 ms, so
+no menu ever appeared. JUCE makes its popup menus and their drop-shadow
+windows `WS_POPUP|WS_SYSMENU` with `WS_EX_TOOLWINDOW`, and Wine manages every
+popup with `WS_SYSMENU` ("popup with sysmenu == caption"). Through the window
+manager, a just-recreated shadow window got a `ConfigureNotify` at (0,0) with a
+serial newer than Wine's own move, Wine synced the Win32 window there
+(`SetWindowPos(SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE)`), and JUCE's hook that
+dismisses menus when an owned window moves closed the menu. Only on a real
+desktop: on Xvfb the timing never lined up.
+
+How it was found, for the next one like it: Wine 9.7 works and 9.8 fails
+(Kron4ek builds), a commit bisect with three launches per step pointed at
+17c6ac1f (fewer server round trips in `update_display_cache`, a timing change
+only); `winedbg` on the menu's `DestroyWindow`, then on JUCE's
+`inputAttemptWhenModal`, showed the dismissal came from a `WH_CALLWNDPROC` hook
+seeing `WM_WINDOWPOSCHANGING`; the `WINDOWPOS` and `+x11drv` showed Wine's own
+config sync moving the shadow window.
+
+The patch leaves a caption-less, frameless tool popup unmanaged even with
+`WS_SYSMENU` (activated windows, `WS_EX_APPWINDOW`, owners of popups and
+full-screen windows are still managed by their own rules). Tested with SQ80 V
+1.6.5 on Cinnamon/NVIDIA: the menu opened 18 of 18 times (3 launches × 6
+clicks), 0 of 18 without it; submenus and shadows draw in place. Upstream
+master has the same rule, so this is a bug-report candidate (evidence only).
+
 ## win32u.so (rebuilt unix library, no patch of its own)
 
 `dcomp-swapchain-present-<version>.patch` changes `dlls/win32u/menu.c` so that a
