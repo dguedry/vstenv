@@ -160,11 +160,12 @@ manages it for you. For playing live, the sister project
 loads these plugins too.
 
 StageRig on video:
-[Getting started](https://youtu.be/G7FDVrumcHo) (7 min) ·
-[Songs Deep Dive](https://youtu.be/_7hSR03C2M0) ·
-[Backing Tracks and Vamps](https://youtu.be/_arxwgpEyEo) ·
+[Getting started](https://youtu.be/Sr8G9v3juow) (7 min) ·
+[Songs Deep Dive](https://youtu.be/Dzg-mLhxl9g) ·
+[Backing Tracks and Vamps](https://youtu.be/HX7nikxUgh8) ·
 [Program Changes: a Sound, the Part, or the Song](https://youtu.be/Hr49B8ll1YY) ·
-[More Inputs, Footswitches, Knobs and MIDI Out](https://youtu.be/ZqcZiUOXNwM)
+[More Inputs, Footswitches, Knobs and MIDI Out](https://youtu.be/ZqcZiUOXNwM) ·
+[One Kontakt, Many Sounds](https://youtu.be/avoNLoR18ag)
 
 ## When something doesn't work
 
