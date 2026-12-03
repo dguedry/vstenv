@@ -159,6 +159,13 @@ manages it for you. For playing live, the sister project
 [StageRig](https://github.com/dguedry/stagerig) is a performance host that
 loads these plugins too.
 
+StageRig on video:
+[Getting started](https://youtu.be/G7FDVrumcHo) (7 min) ·
+[Songs Deep Dive](https://youtu.be/_7hSR03C2M0) ·
+[Backing Tracks and Vamps](https://youtu.be/_arxwgpEyEo) ·
+[Program Changes: a Sound, the Part, or the Song](https://youtu.be/Hr49B8ll1YY) ·
+[More Inputs, Footswitches, Knobs and MIDI Out](https://youtu.be/ZqcZiUOXNwM)
+
 ## When something doesn't work
 
 1. **Look at the Health tab.** It checks everything the app depends on and tells
