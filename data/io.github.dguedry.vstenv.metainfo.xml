@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.195" date="2026-12-04">
+      <description>
+        <p>Realtime wineserver (#40) on today's main</p>
+      </description>
+    </release>
     <release version="0.1.194" date="2026-12-02">
       <description>
         <p>Copy the environment to another computer: a file or SSH, with libraries</p>
