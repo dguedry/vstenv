@@ -322,20 +322,20 @@
      bool                   dbg_hidden;    /* hidden from debugger */
 --- a/server/process.c
 +++ b/server/process.c
-@@ -613,6 +613,7 @@
-     process->machine         = native_machine;
+@@ -614,6 +614,7 @@
      process->page_size       = get_page_size();
      process->unix_pid        = -1;
+     process->keep_inherited_rt = -1;
 +    process->rt_limit        = -1;
      process->exit_code       = STILL_ACTIVE;
      process->running_threads = 0;
      process->user_threads    = 0;
 --- a/server/process.h
 +++ b/server/process.h
-@@ -52,6 +52,7 @@
-     unsigned short       machine;         /* client machine type */
+@@ -53,6 +53,7 @@
      unsigned int         page_size;       /* client page size */
      int                  unix_pid;        /* Unix pid for final SIGKILL */
+     int                  keep_inherited_rt; /* started with WINE_KEEP_INHERITED_RT=1: its new threads keep a realtime policy inherited from their creator; -1 until read */
 +    int                  rt_limit;        /* SCHED_FIFO priority its threads may have (0: none, or it did not ask), -1 until read */
      int                  exit_code;       /* process exit code */
      int                  running_threads; /* number of threads running in this process */

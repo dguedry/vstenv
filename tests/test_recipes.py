@@ -318,9 +318,12 @@ class AudioHelpersTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(recipes, "FETCHED", Path(tmp) / "none.json"):
             p = FakePrefix(tmp)
             for exe in ("Cubase14.exe", "SINE Player.exe", "Native Access.exe"): self.assertNotIn("WINE_RT_THREADS", recipes.program_env(p, exe), exe)
-    def test_a_shared_recipe_turns_it_on_and_the_users_choice_wins(self):
-        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(recipes, "FETCHED", _table(tmp, {"programs": {"Daw.exe": {"audio_helpers": "on"}}})):
+    def test_a_shared_recipe_is_offered_picking_it_turns_it_on_and_the_users_choice_wins(self):
+        table = {"programs": {"Daw.exe": {"audio_helpers": "on", "id": "r1", "helped": 1, "failed": 0, "by": "Al B."}}}
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(recipes, "FETCHED", _table(tmp, table)):
             p = FakePrefix(tmp)
+            self.assertEqual(recipes.program_env(p, "Daw.exe"), {})                 # offered, not applied
+            self.assertEqual(recipes.use_offered(p, "programs", "Daw.exe", "r1"), {"audio_helpers": "on"})
             self.assertEqual(recipes.program_env(p, "Daw.exe"), {"WINE_RT_THREADS": "1"}); self.assertEqual(recipes.program_env(p, "Other.exe"), {})
             recipes.set_choice(p, "programs", "Daw.exe", audio_helpers="off"); self.assertEqual(recipes.program_env(p, "Daw.exe"), {})
             recipes.set_choice(p, "programs", "Other.exe", audio_helpers="on"); self.assertEqual(recipes.program_env(p, "Other.exe"), {"WINE_RT_THREADS": "1"})

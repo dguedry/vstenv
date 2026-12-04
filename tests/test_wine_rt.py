@@ -83,13 +83,14 @@ class WineRealtimeTest(unittest.TestCase):
     def tearDown(self):
         self._stop()
 
-    def _start(self, mode, *args, server_rtprio=RT, client_rtprio=RT, cpus=None, wait=True, asks=True):
+    def _start(self, mode, *args, server_rtprio=RT, client_rtprio=RT, cpus=None, wait=True, asks=True, fifo=0):
         """Start a fresh server and rtcheck.exe; returns the client Popen. Both are killed after 20 s.
         The program asks for realtime threads (WINE_RT_THREADS=1) unless asks is False."""
         pin = ["taskset", "-c", ",".join(map(str, cpus))] if cpus else []
         self._stop()
         self._server("-p5", prefix=["prlimit", f"--rtprio={server_rtprio}", *pin])
-        p = subprocess.Popen(["prlimit", f"--rtprio={client_rtprio}", *pin, f"{WINE}/bin/wine", str(self.exe), mode, *args],
+        chrt = ["chrt", "-f", str(fifo)] if fifo else []        # started realtime, as a plugin under yabridge is
+        p = subprocess.Popen(["prlimit", f"--rtprio={client_rtprio}", *pin, *chrt, f"{WINE}/bin/wine", str(self.exe), mode, *args],
                              env={**self.env, **({"WINE_RT_THREADS": "1"} if asks else {})}, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
         self.watch = threading.Timer(20, self._kill_all); self.watch.start()
         self.addCleanup(self.watch.cancel)
@@ -128,6 +129,14 @@ class WineRealtimeTest(unittest.TestCase):
         time.sleep(3.0)   # tc set back to normal at 3 s
         self.assertEqual(self._sched(t["tc"])[:2], (OTHER, 0))
         self.assertEqual(p.wait(10), 0)
+
+    def test_started_realtime_new_threads_start_normal_and_time_critical_is_still_promoted(self):
+        """With the inherited-priority fix (#41): a program started SCHED_FIFO 5 gives its new threads
+        SCHED_OTHER, and one that asks still gets FIFO 70 for its time-critical thread."""
+        self._start("basic", fifo=5)
+        t = self._threads(["tc", "normal"])
+        self.assertEqual(self._sched(t["normal"])[0], os.SCHED_OTHER)
+        self.assertEqual(self._sched(t["tc"])[:2], (os.SCHED_FIFO, 70))
 
     def test_a_program_that_did_not_ask_gets_the_nice_value(self):
         """No WINE_RT_THREADS=1 in its environment: the server makes none of its threads realtime."""
