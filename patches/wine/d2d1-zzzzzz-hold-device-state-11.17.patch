@@ -1,0 +1,141 @@
+d2d1: swap the D3D device state in once per drawing session, not twice per shape
+
+Every Direct2D draw swapped its own D3D state into the immediate context and the
+previous state back (SwapDeviceContextState), and each swap re-emits the whole
+pipeline state to wined3d's command stream: dozens of packets each way, twice per
+shape. A JUCE 8 GUI drawing many shapes a frame (Minimal Audio Squash) spent most
+of a core in wined3d_cs_queue_submit, RtlAcquireSRWLockShared and the CS thread
+(profiled 2026-12-02 by ptrace sampling: 68% of a core on the wined3d_cs thread).
+
+Direct2D's state now stays swapped in from a context's first draw until its
+EndDraw, Flush or release, which put the previous state back. The device tracks
+which context holds it; when another device context on the same device draws,
+the holder's previous state is restored first, so sessions on different threads
+cannot leave a context with the wrong state. D3D code running between sessions
+sees exactly the state it set.
+
+Measured (Squash editor open, isolated REAPER, NVIDIA, wined3d): host CPU 94% and
+95% with the upload-buffers patch alone, 54% and 60% with this one; Squash's and
+SINE Player's editors are pixel-identical before and after.
+
+--- a/dlls/d2d1/d2d1_private.h
++++ b/dlls/d2d1/d2d1_private.h
+@@ -691,6 +691,11 @@
+     ID3D10Blob *precompiled_shape_vs[D2D_SHAPE_TYPE_COUNT];
+     ID3D10Blob *precompiled_shape_ps;
+ 
++    /* The device context whose D3D state is swapped in, held from its first draw to its EndDraw/Flush,
++     * and the state it replaced. */
++    struct d2d_device_context *state_holder;
++    ID3DDeviceContextState *held_prev_state;
++
+     /* D3D objects every device context draws with; made once per device. */
+     bool d3d_objects_ready;
+     struct d2d_shape_resources shape_resources[D2D_SHAPE_TYPE_COUNT];
+--- a/dlls/d2d1/device.c
++++ b/dlls/d2d1/device.c
+@@ -166,6 +166,46 @@
+     return upload->buffer;
+ }
+ 
++/* Give the D3D state that was active before Direct2D's back. Called with the device's lock held. */
++static void d2d_device_release_held_state(struct d2d_device *device, ID3D11DeviceContext1 *context)
++{
++    if (!device->state_holder)
++        return;
++    ID3D11DeviceContext1_SwapDeviceContextState(context, device->held_prev_state, NULL);
++    if (device->held_prev_state)
++        ID3DDeviceContextState_Release(device->held_prev_state);
++    device->held_prev_state = NULL;
++    device->state_holder = NULL;
++}
++
++/* End of a drawing session (EndDraw, Flush, release): if this context holds the device's D3D state, put
++ * the previous state back, so D3D code running between sessions sees what it set. */
++static void d2d_device_context_end_state(struct d2d_device_context *render_target)
++{
++    ID3D11DeviceContext1 *context;
++    ID3D11Multithread *multithread;
++
++    if (!render_target->device || render_target->device->state_holder != render_target)
++        return;
++    if (render_target->cs)
++        EnterCriticalSection(render_target->cs);
++    ID3D11Device1_GetImmediateContext1(render_target->d3d_device, &context);
++    if (FAILED(ID3D11DeviceContext1_QueryInterface(context, &IID_ID3D11Multithread, (void **)&multithread)))
++        multithread = NULL;
++    if (multithread)
++        ID3D11Multithread_Enter(multithread);
++    if (render_target->device->state_holder == render_target)
++        d2d_device_release_held_state(render_target->device, context);
++    if (multithread)
++    {
++        ID3D11Multithread_Leave(multithread);
++        ID3D11Multithread_Release(multithread);
++    }
++    ID3D11DeviceContext1_Release(context);
++    if (render_target->cs)
++        LeaveCriticalSection(render_target->cs);
++}
++
+ static void d2d_device_context_draw_internal(struct d2d_device_context *render_target, enum d2d_shape_type shape_type,
+         ID3D11Buffer *ib, unsigned int index_count, ID3D11Buffer *vb, unsigned int vb_stride,
+         struct d2d_brush *brush, struct d2d_brush *opacity_brush,
+@@ -219,7 +259,17 @@
+             LeaveCriticalSection(render_target->cs);
+         return;
+     }
+-    ID3D11DeviceContext1_SwapDeviceContextState(context, render_target->d3d_state, &prev_state);
++    /* Swapping the whole D3D state in and out costs dozens of command-stream packets each way; doing it
++     * for every shape made drawing-heavy JUCE 8 GUIs spend most of a core in wined3d's queue. The state
++     * stays swapped in until the session ends (d2d_device_context_end_state) or another device context
++     * draws on this device. */
++    if (render_target->device->state_holder != render_target)
++    {
++        d2d_device_release_held_state(render_target->device, context);
++        ID3D11DeviceContext1_SwapDeviceContextState(context, render_target->d3d_state, &prev_state);
++        render_target->device->held_prev_state = prev_state;
++        render_target->device->state_holder = render_target;
++    }
+ 
+     ID3D11DeviceContext1_IASetInputLayout(context, shape_resources->il);
+     ID3D11DeviceContext1_IASetPrimitiveTopology(context, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+@@ -273,14 +323,12 @@
+     else
+         ID3D11DeviceContext1_Draw(context, index_count, 0);
+ 
+-    ID3D11DeviceContext1_SwapDeviceContextState(context, prev_state, NULL);
+     if (multithread)
+     {
+         ID3D11Multithread_Leave(multithread);
+         ID3D11Multithread_Release(multithread);
+     }
+     ID3D11DeviceContext1_Release(context);
+-    ID3DDeviceContextState_Release(prev_state);
+ 
+     if (render_target->cs)
+         LeaveCriticalSection(render_target->cs);
+@@ -376,6 +424,7 @@
+     {
+         unsigned int i, j, k;
+ 
++        d2d_device_context_end_state(context);
+         d2d_clip_stack_cleanup(&context->clip_stack);
+         if (context->layer_opacity_brush)
+             ID2D1Brush_Release(context->layer_opacity_brush);
+@@ -1869,6 +1918,7 @@
+ 
+     FIXME("iface %p, tag1 %p, tag2 %p stub!\n", iface, tag1, tag2);
+ 
++    d2d_device_context_end_state(context);
+     if (context->ops && context->ops->device_context_present)
+         context->ops->device_context_present(context->outer_unknown);
+ 
+@@ -2095,6 +2145,7 @@
+     if (tag2)
+         *tag2 = context->error.tag2;
+ 
++    d2d_device_context_end_state(context);
+     if (context->ops && context->ops->device_context_present)
+     {
+         if (FAILED(hr = context->ops->device_context_present(context->outer_unknown)))

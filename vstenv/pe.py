@@ -5,14 +5,29 @@ from pathlib import Path
 
 RT_ICON, RT_GROUP_ICON = 3, 14
 
+# Native Access's exe is 170 MB and the Programs page asked for its version on
+# every refresh: reading it whole took 0.6 s each time. The file is mapped, not
+# read, and the answer is kept until the file's size or time changes.
+_versions: dict[str, tuple[tuple[int, int], str | None]] = {}
+
 def version(exe: Path) -> str | None:
     """FileVersion from the PE VS_FIXEDFILEINFO block (signature 0xFEEF04BD)."""
-    try: d = Path(exe).read_bytes()
+    import mmap
+    try: st = Path(exe).stat()
     except OSError: return None
-    i = _fixed_info(d)
-    if i < 0 or i + 24 > len(d): return None
-    ms, ls = struct.unpack_from("<II", d, i + 8)
-    return f"{ms >> 16}.{ms & 0xffff}.{ls >> 16}" + (f".{ls & 0xffff}" if ls & 0xffff else "")
+    stamp = (st.st_size, st.st_mtime_ns)
+    hit = _versions.get(str(exe))
+    if hit and hit[0] == stamp: return hit[1]
+    try:
+        with open(exe, "rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as d:
+            i = _fixed_info(d)
+            if i < 0 or i + 24 > len(d): v = None
+            else:
+                ms, ls = struct.unpack_from("<II", d, i + 8)
+                v = f"{ms >> 16}.{ms & 0xffff}.{ls >> 16}" + (f".{ls & 0xffff}" if ls & 0xffff else "")
+    except (OSError, ValueError): return None          # ValueError: an empty file cannot be mapped
+    _versions[str(exe)] = (stamp, v)
+    return v
 
 STRING_KEYS = ("CompanyName", "ProductName", "FileDescription", "OriginalFilename")
 

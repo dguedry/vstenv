@@ -104,8 +104,10 @@ for U in "${UNIX_MODULES[@]}"; do
     make -j"$(nproc)" "$(unix_module_path "$U")" >/dev/null
     strip --strip-unneeded -o "$PKG/x86_64-unix/$U" "$SRC/$(unix_module_path "$U")" 2>/dev/null || cp "$SRC/$(unix_module_path "$U")" "$PKG/x86_64-unix/$U"
 done
-# wineserver (bin/): time-critical threads (audio callbacks) get SCHED_FIFO where
-# RLIMIT_RTPRIO allows. Built from the second configure, which keeps inotify (the
+# wineserver (bin/): a new thread that inherited a realtime policy from its creator starts at
+# normal priority (server-new-thread-not-realtime); in a program that asks for it
+# (WINE_RT_THREADS=1), time-critical threads (audio callbacks) get SCHED_FIFO where
+# RLIMIT_RTPRIO allows (server-realtime-priority). Built from the second configure, which keeps inotify (the
 # server's directory change notifications) as the pinned build has it.
 echo "== build wineserver"
 make -j"$(nproc)" server/wineserver >/dev/null

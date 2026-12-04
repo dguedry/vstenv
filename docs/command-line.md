@@ -19,8 +19,11 @@ vstenv webview2 software-gl [on|off]   software rendering for WebView2 apps (the
 vstenv recipe list | show program|plugin NAME | set program|plugin NAME rendering=wine [wm_away=on] [browser_software_gl=on] [desktop_menu_colors=on] [hide_wine=on]
 vstenv recipe set program NAME hide_wine=on | winver=win7|win8|win10|win11      | dpi_aware=on|off | audio_helpers=on      set plugin NAME dpi_aware=on
 vstenv recipe show program|plugin NAME     its settings, and the list of what has been tried
+vstenv recipe signin [--email ADDRESS [--as-name NAME]] | signout      sign in to the library: Google in the browser, or a code mailed to ADDRESS
+vstenv recipe use program|plugin NAME      use the most starred recipe other people shared for it (nothing is used unasked)
 vstenv recipe helped | undo program|plugin NAME     the last change helped; or it did not: put it back
-vstenv recipe reset program|plugin NAME | share program|plugin NAME [--symptom "..."] [--failed] | update
+vstenv recipe reset program|plugin NAME | share program|plugin NAME --symptom "..." | vote program|plugin NAME helped|failed | update
+vstenv recipe share ... --failed     nothing helped: opens a report on GitHub instead     | signin | signout     (the community library)
 vstenv wineasio [status|enable|disable] | set NAME VALUE | settings    an ASIO driver over PipeWire/JACK, off by default (Health → Audio)
 ```
 

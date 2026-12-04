@@ -38,6 +38,12 @@ def run(p: wine.Prefix | None = None, on_check=None) -> list[Check]:
     c.append(Check("Wine modules find their host libraries", ok, detail, fix="install the named libraries with your package manager (optional modules only lose that feature)"))
     c.append(Check("prefix", p.exists, str(p.path), fix="vstenv setup"))
     if not p.exists: return c
+    from . import transfer
+    gone = transfer.copied_away()
+    if gone:
+        c.append(Check("environment not copied to another computer", False,
+                       f"copied on {gone.get('when', '?')}: both copies carry the same licences, use the plugins only on the new computer",
+                       fix="vstenv remove-environment, once the new computer works"))
     try:
         exes = dcomp.program_exes(p); missing = [e for e in exes if not dcomp.program_fix_applied(p, e)]
         c.append(Check("DirectComposition programs run on Wine's own Direct3D", not missing,
@@ -111,7 +117,7 @@ def run(p: wine.Prefix | None = None, on_check=None) -> list[Check]:
                        {True: "a probe program got its window at once",
                         None: "not checked: the probe could not run"}.get(ok,
                        "a probe hung waiting for the session's desktop: nothing new gets a window until the Wine session restarts"),
-                       fix="" if ok is not False else "vstenv wedge clear (closes running Windows programs, including a DAW's plugins)"))
+                       fix="" if ok is not False else "Restart Wine, below (closes running Windows programs, including a DAW's plugins; or vstenv wedge clear)"))
     except Exception as e:
         c.append(Check("a new Wine window can open", True, f"not checked: {str(e)[:80]}"))
 
@@ -122,7 +128,7 @@ def run(p: wine.Prefix | None = None, on_check=None) -> list[Check]:
                        f"{len(stuck)} program(s) hung windowless after loading dcomp.dll (pids "
                        f"{', '.join(str(s) for s in stuck)}); every DirectComposition GUI stays hung until "
                        "the Wine session restarts",
-                       fix="vstenv wedge clear (closes running Windows programs, including a DAW's plugins)"))
+                       fix="Restart Wine, below (closes running Windows programs, including a DAW's plugins; or vstenv wedge clear)"))
     except Exception as e:
         c.append(Check("DirectComposition programs are not wedged", True, f"not checked: {str(e)[:80]}"))
     scope = p.wineserver_scope()
@@ -182,9 +188,17 @@ def run(p: wine.Prefix | None = None, on_check=None) -> list[Check]:
     c.append(Check("yabridge lists only this prefix", not foreign_dirs,
                    "" if not foreign_dirs else f"{len(foreign_dirs)} plugin directories of other vstenv prefixes are registered", fix="vstenv sync"))
     in_use = yabridge.plugins_in_use(p)
+    try:
+        from . import inuse
+        hv = [v for v in vendors.all() if v.helper_exe_names()]
+        procs = p.processes() if hv else []
+        helpers = [n for v in hv for n in inuse.holders(p, v, procs=procs, loaded=[]).helper_names()]
+    except Exception: helpers = []
     c.append(Check("no plugin loaded by a DAW right now", not in_use,
-                   "" if not in_use else "loaded: " + ", ".join(in_use) + " -- vendor installers and updates of these fail with 'files in use' until the DAW unloads them",
-                   fix="close the DAW (or remove the plugin from its session) before installing or updating it"))
+                   ("" if not in_use else "loaded: " + ", ".join(in_use) + " -- vendor installers and updates of these fail with 'files in use' until the DAW unloads them")
+                   + (("; " if in_use else "") + "vendor helpers running: " + ", ".join(helpers) + " (an update of their vendor fails while they run)" if helpers else ""),
+                   fix="close the DAW (or remove the plugin from its session) before installing or updating it; "
+                       "Close vendor helpers on the Health page (or vstenv helpers close) stops the helpers"))
     broken = yabridge.broken_bundles()
     c.append(Check("bridged plugins point at existing files", not broken,
                    "" if not broken else "missing target for: " + ", ".join(b.name for b in broken) + " (uninstalled, or an update that did not finish)",

@@ -109,7 +109,20 @@ def browser_window_exes(p: Prefix | None = None) -> set[str]:
 # no module yet.
 _KNOWN_BROWSER_WINDOWS = {"SINE Player.exe"}
 
+_bundled_memo: dict[str, tuple[tuple, set[str]]] = {}
+
 def _bundled_runtime_exes(p: Prefix) -> set[str]:
+    """_bundled_runtime_exes_scan, remembered until Program Files changes
+    (programs.program_files_stamp)."""
+    from . import programs
+    stamp = programs.program_files_stamp(p)
+    hit = _bundled_memo.get(str(p.path))
+    if hit and hit[0] == stamp: return set(hit[1])
+    out = _bundled_runtime_exes_scan(p)
+    _bundled_memo[str(p.path)] = (stamp, out)
+    return set(out)
+
+def _bundled_runtime_exes_scan(p: Prefix) -> set[str]:
     """Exes shipping their own Chromium runtime beside them.
 
     A program that carries msedgewebview2.exe in its own folder is drawing

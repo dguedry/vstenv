@@ -61,6 +61,96 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.194" date="2026-12-02">
+      <description>
+        <p>Copy the environment to another computer: a file or SSH, with libraries</p>
+      </description>
+    </release>
+    <release version="0.1.193" date="2026-12-02">
+      <description>
+        <p>Wine: Direct2D keeps its D3D state for a whole drawing session (JUCE 8 GUIs: about half the CPU)</p>
+      </description>
+    </release>
+    <release version="0.1.192" date="2026-12-02">
+      <description>
+        <p>Wine: Direct2D draws shapes from a reused buffer (JUCE 8 GUIs use less CPU)</p>
+      </description>
+    </release>
+    <release version="0.1.191" date="2026-12-02">
+      <description>
+        <p>Wine: a plugin's new threads no longer inherit the bridge's realtime priority (#41)</p>
+      </description>
+    </release>
+    <release version="0.1.190" date="2026-12-02">
+      <description>
+        <p>Wine: JUCE popup menus stay open (Arturia V Collection ≡ menu, #44)</p>
+      </description>
+    </release>
+    <release version="0.1.189" date="2026-12-01">
+      <description>
+        <p>Wine: upstream's focus fix replaces ours, plus the activating click</p>
+      </description>
+    </release>
+    <release version="0.1.188" date="2026-12-01">
+      <description>
+        <p>Merge pull request #25 from adamdelman/dcomp-cubase14-composition</p>
+      </description>
+    </release>
+    <release version="0.1.187" date="2026-12-01">
+      <description>
+        <p>patches/wine/README: the raw-clicks patch</p>
+      </description>
+    </release>
+    <release version="0.1.186" date="2026-12-01">
+      <description>
+        <p>Wine programs no longer take clicks meant for other programs</p>
+      </description>
+    </release>
+    <release version="0.1.185" date="2026-12-01">
+      <description>
+        <p>Programs and Plugins pages fill in a fraction of the time</p>
+      </description>
+    </release>
+    <release version="0.1.184" date="2026-12-01">
+      <description>
+        <p>Opening a program that is already running brings its window to the front</p>
+      </description>
+    </release>
+    <release version="0.1.183" date="2026-12-01">
+      <description>
+        <p>Cubase 16 installs from its Download Assistant package</p>
+      </description>
+    </release>
+    <release version="0.1.182" date="2026-12-01">
+      <description>
+        <p>Health: a Restart Wine button, which the stuck-session message now names</p>
+      </description>
+    </release>
+    <release version="0.1.181" date="2026-11-30">
+      <description>
+        <p>report: when Wine stops answering, skip the checks that ask it instead of hanging (#42)</p>
+      </description>
+    </release>
+    <release version="0.1.180" date="2026-11-29">
+      <description>
+        <p>Sign in to the library with a code by email, without a Google account</p>
+      </description>
+    </release>
+    <release version="0.1.179" date="2026-11-29">
+      <description>
+        <p>A shared recipe is used only when the person chooses it</p>
+      </description>
+    </release>
+    <release version="0.1.178" date="2026-11-29">
+      <description>
+        <p>A shared recipe shows in the app as on the library's page: plain words and a star count</p>
+      </description>
+    </release>
+    <release version="0.1.177" date="2026-11-29">
+      <description>
+        <p>Recipes go to the community library, and come back from it within a day</p>
+      </description>
+    </release>
     <release version="0.1.176" date="2026-11-29">
       <description>
         <p>Troubleshoot: high-resolution screen support for programs too; the drop setting no longer reads as REAPER-only</p>

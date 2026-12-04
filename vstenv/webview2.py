@@ -207,7 +207,21 @@ def set_software_gl(p: Prefix, on: bool, reporter=None) -> list[str]:
     (r.ok if len(done) == len(exes) else r.fail)(", ".join(exes))
     return done
 
+_hosts_memo: dict[str, tuple[tuple, list[str]]] = {}
+
 def host_exes(p: Prefix) -> list[str]:
+    """host_exes, remembered until something is installed or removed under
+    Program Files (programs.program_files_stamp): the walk took about a second
+    and the Programs page asked on every visit."""
+    from . import programs
+    stamp = programs.program_files_stamp(p)
+    hit = _hosts_memo.get(str(p.path))
+    if hit and hit[0] == stamp: return list(hit[1])
+    out = _host_exes(p)
+    _hosts_memo[str(p.path)] = (stamp, out)
+    return list(out)
+
+def _host_exes(p: Prefix) -> list[str]:
     """Exe names of installed programs that host a WebView2 control -- the policy
     key's per-app value names. The exe carrying the marker, or (next to a bundled
     BrowserRuntime) every exe but the uninstaller. A PLUGIN that hosts WebView2

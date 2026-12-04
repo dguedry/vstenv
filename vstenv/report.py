@@ -22,6 +22,8 @@ REDACT = [
     (re.compile(r"eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]+"), "<token>"),
 ]
 
+WINE_PROBE_SECONDS = 30
+
 def scrub(text: str) -> str:
     """Remove the identifying things vendors' software writes into its logs."""
     home = str(Path.home())
@@ -63,7 +65,22 @@ def summary(p: wine.Prefix | None = None) -> str:
         if others: w(f"other prefixes {', '.join(prefixes.short(o) for o in others)}\n")
     w("\n")
 
+    # After a plugin crash the Wine session can stop answering. Every check below
+    # that asks the prefix would then wait out its own timeout (a minute each,
+    # dozens of them) and the report seemed to hang (#42). Ask once; when Wine
+    # does not answer, say so and keep to what needs no Wine: the running
+    # processes here, and the logs write_bundle adds.
+    responsive = True
     if p is not None and p.exists:
+        try: p.run([p.REG64, "query", r"HKCU\Software\Wine"], timeout=WINE_PROBE_SECONDS)
+        except subprocess.TimeoutExpired: responsive = False
+        except Exception: pass
+        if not responsive:
+            w(f"## Wine is not responding\nA registry query did not finish in {WINE_PROBE_SECONDS} s, so the checks "
+              "that ask the prefix were skipped. A crashed plugin often leaves Wine like this; "
+              "the processes below show what is still running.\n\n")
+
+    if p is not None and p.exists and responsive:
         for v in vendors.all():
             w(f"## {v.name}\n")
             try:
@@ -90,7 +107,9 @@ def summary(p: wine.Prefix | None = None) -> str:
         w("\n## DXVK\n")
         try: w(json.dumps(dxvk.status(p), indent=2) + "\n")
         except Exception as e: w(f"(failed: {e})\n")
-        w("\n## Running in this prefix\n")
+        w("\n")
+    if p is not None and p.exists:
+        w("## Running in this prefix\n")
         try:
             procs = p.processes()
             if not procs: w("  nothing\n")
@@ -98,6 +117,9 @@ def summary(p: wine.Prefix | None = None) -> str:
         except Exception as e: w(f"(failed: {e})\n")
 
     w("\n## Health checks\n")
+    if not responsive:
+        w("  skipped: Wine is not responding\n")
+        return scrub(out.getvalue())
     try:
         for c in doctor.run(p):
             w(f"  [{'ok ' if c.ok else 'FAIL'}] {c.name}{(': ' + c.detail) if c.detail else ''}\n")

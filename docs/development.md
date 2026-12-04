@@ -9,18 +9,23 @@ Pushing to `main` auto-tags the next patch release and publishes the bundle; the
 push's last commit subject becomes the release note. `scripts/release.sh`
 cuts a release with a chosen version and note.
 
-**Reviewing a recipe.** A user's *Share this recipe…* files an issue with the
-`recipe` label and a ```json block. Check that the symptom and the setting
-make sense (the block can only hold the fixed menu of settings, so there is
-nothing dangerous to look for — only whether it is plausible and specific
-enough to help others), then add the `approved` label. The
-`.github/workflows/recipe.yml` workflow merges the block into
-`vstenv/recipes.json` with `scripts/merge-recipe.py` (a second report of the
-same recipe adds a confirmation rather than replacing it), commits to `main`
-with `[no-release]`, and closes the issue; every app picks the table up at its
-next setup pass. An issue without a usable block gets a comment saying what is
-missing and loses the label. To merge one by hand: save the issue body to a
-file and run `scripts/merge-recipe.py <file>`.
+**Recipes.** A user's *Share this recipe…* goes straight to the community
+library (`vstenv/library.py`; the service and its API are in stagerig.org's
+`library/`), where it is published at once: nothing to review before it
+reaches people. What keeps the table honest is the players' *It helped* /
+*It did not help* on each recipe, and the library's rule that a recipe with
+more failures than successes leaves the table. Moderation is the library
+admin's: a reported or nonsensical recipe is hidden (`PATCH
+/v1/recipes/<id> {"hidden": true}` with an admin session) and a sharer can
+be banned, as for sounds. The table shipped in `vstenv/recipes.json` is the
+base layer under the fetched one; `scripts/merge-recipe.py` still merges a
+recipe block into it by hand, for a recipe worth shipping with the app.
+Against a library running locally (`wrangler dev` in
+stagerig.org/library/worker, with `DEV_FAKE_GOOGLE=1`):
+`VSTENV_LIBRARY_URL=http://127.0.0.1:8787/v1 VSTENV_LIBRARY_FAKE_UID=me vstenv recipe share ...`.
+The email sign-in against the same local library, started with
+`wrangler dev --var DEV_FAKE_MAIL:1` (no mail is sent; the code comes back and is filled in):
+`VSTENV_LIBRARY_URL=http://127.0.0.1:8787/v1 vstenv recipe signin --email you@example.org`.
 
 An install report (*Share this fix…* after a remedy worked, *Share this
 failure…* after one did not) also carries **The file** (size, installer

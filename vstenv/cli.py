@@ -1,7 +1,7 @@
 """Command-line front end. Every subcommand is a thin call into the package."""
 import argparse, sys, time
 from pathlib import Path
-from . import __version__, APP_NAME, paths, wine, yabridge, doctor, prefixes, programs, setup, vendors, menu, unmanaged, recipes
+from . import __version__, APP_NAME, paths, wine, yabridge, doctor, prefixes, programs, setup, vendors, menu, unmanaged, recipes, library
 from .progress import ConsoleReporter
 
 def _prefix(create=False) -> wine.Prefix:
@@ -44,13 +44,17 @@ def cmd_manager(a):
         p = _prefix(create=True); v.install_manager(p, Path(a.file), r); _fail_if(r)
         setup.after_change(p, r); print(f"\n{v.manager_name} installed. Start it with: {APP_NAME} manager {v.id} launch")
     elif a.action == "launch":
-        p = _prefix(); t0 = time.time(); proc = v.launch_manager(p, r, args=a.args)
         from . import launchwait
-        proc.vstenv_window_watch = launchwait.watch_and_resync(p, v.manager_exe_names())
+        p = _prefix(); t0 = time.time(); before = launchwait.running_pids(p, v.manager_exe_names())
+        proc = v.launch_manager(p, r, args=a.args)
+        proc.vstenv_window_watch = launchwait.watch_and_resync(p, v.manager_exe_names(), before=before)
         print(f"{v.manager_name} started (pid {proc.pid})")
         if a.wait:
+            from . import inuse
+            w = inuse.notify_while_running(p, v, proc) if v.helper_exe_names() else None
             proc.wait(); print(f"{v.manager_name} exited; finishing installs and bridging")
             v.finish_installs(p, r, since=t0); setup.after_change(p, r)
+            if w is not None: w.join(3600)
         else: _join_window_watch(proc)       # stay until the window is up, for the resync
     elif a.action == "apply-pending-update":
         # A fallback: the manager downloaded an update for itself and its own
@@ -113,6 +117,21 @@ def cmd_wineasio(a):
     else: wineasio.unregister(p, r)
     _fail_if(r)
 
+def cmd_helpers(a):
+    """Vendor helpers and loaded plugins that keep a vendor's files in use, so its
+    update fails ("access denied", "files in use"); `close` stops the helpers."""
+    from . import inuse
+    p = _prefix(); r = ConsoleReporter(); any_ = False
+    for v in vendors.all():
+        h = inuse.holders(p, v)
+        if not h: continue
+        any_ = True
+        if a.action == "close" and h.helpers: inuse.close_helpers(p, h, r)
+        elif h.helpers: print(f"{v.name}: helper running: {', '.join(h.helper_names())}")
+        if h.plugins: print(f"{v.name}: loaded in a DAW (close it there): {', '.join(Path(x).stem for x in h.plugins)}")
+    if not any_: print("Nothing holds a vendor's files: no vendor helper is running and no vendor plugin is loaded.")
+    elif a.action != "close": print(f"Stop the helpers with: {APP_NAME} helpers close (plugins in a DAW are left alone)")
+
 def cmd_wedge(a):
     """The DirectComposition wedge: every dcomp GUI hangs until Wine restarts."""
     from . import wedge
@@ -168,21 +187,25 @@ def _install_plugin_files(p, src, r) -> Path | None:
 
 def cmd_install(a):
     p = _prefix(); r = ConsoleReporter(); src = Path(a.installer)
-    if not a.generic:
+    kind, v = ("program", None) if a.generic else vendors.classify_installer(src)
+    # A vendor's package before plugin files: a Steinberg product is a zip too
+    # (Cubase 16's was unpacked as a plugin archive and offered three installers)
+    if not a.generic and kind == "program":
         from . import plugfiles
         if plugfiles.handles(src):
             src = _install_plugin_files(p, src, r)
             if src is None:
                 if not a.no_sync: setup.after_change(p, r)
                 return
-    kind, v = ("program", None) if a.generic else vendors.classify_installer(src)
+            kind, v = vendors.classify_installer(src)
     if kind == "manager":
         print(f"  recognized: the {v.manager_name} installer")
         v.install_manager(p, src, r)
     elif kind == "product":
         print(f"  recognized: a {v.name} product installer")
         res = v.install_product(p, src, r, keep_trace=a.keep_trace)
-        print(f"  {res['name']}: installed via {res['method']}")
+        if res.get("failed"): print(f"  {res['name']}: not installed: {', '.join(res['failed'])} failed (see above)")
+        else: print(f"  {res['name']}: installed via {res['method']}")
     else:
         remedy = None
         if a.remedy:
@@ -263,13 +286,38 @@ def cmd_recipe(a):
         return
     if a.action == "update":
         recipes.update(ConsoleReporter()); return
+    if a.action == "signin":
+        try:
+            if a.email:
+                r = library.email_start(a.email, a.as_name or "")
+                print(f"A six-digit code is on its way to {a.email}. It works once, for {r.get('minutes', 15)} minutes.")
+                who = library.email_finish(r["request"], r.get("devCode") or input("The code: "))
+            else:
+                if library.sign_in_ways()["email"]: print(f"(no Google account? {APP_NAME} recipe signin --email you@example.org)")
+                who = library.sign_in()
+        except library.LibraryError as e: sys.exit(str(e))
+        print(f"signed in to the library as {who.get('name', '?')}"); return
+    if a.action == "signout":
+        library.sign_out(); print("signed out of the library"); return
     if not a.kind or not a.name: sys.exit(f"usage: {APP_NAME} recipe {a.action} program|plugin <name> ...")
     key, label, prog, exe_path = _recipe_target(p, a.kind, a.name)
     if a.action == "show":
         for knob, (v, who) in recipes.effective(p, kind, key).items():
             print(f"{label}: {knob} = {v} ({'your choice' if who == 'you' else 'from a recipe' if who == 'recipe' else 'detected'})")
+        entry = recipes.offered_for(kind, key)
+        if entry:
+            print(f"shared by {entry.get('by', 'a player')}: {recipes.settings_text(recipes.offered_settings(kind, key))} ({recipes.tally_text(entry.get('helped', 0), entry.get('failed', 0))})"
+                  + ("; in use" if recipes.using_offered(p, kind, key) else f"; not used unless you run: {APP_NAME} recipe use {a.kind} \"{a.name}\""))
         lines = recipes.tried_lines(p, kind, key) if kind != "installs" else []
         if lines: print("tried so far:\n" + "\n".join("  " + l for l in lines))
+        return
+    if a.action == "use":
+        try: cur = recipes.use_offered(p, kind, key)
+        except ValueError as e: sys.exit(f"{label}: {e}")
+        said = recipes.settings_text({k: v for k, v in cur.items() if k in recipes.KNOBS[kind]})
+        if kind == "programs": recipes.apply_program(p, key, cur, ConsoleReporter(), exe_path); print(f"{label}: {said}. Restart it to see the change.")
+        elif kind == "installs": print(f"{label}: {said}. Used the next time this file is installed.")
+        else: setup.after_change(p, ConsoleReporter(), force=True); print(f"{label}: {said}. Reload the plugin in your DAW to see the change.")
         return
     if a.action in ("helped", "undo"):
         if kind == "installs" or not recipes.tried(p, kind, key): sys.exit(f"{label}: nothing has been tried yet")
@@ -304,9 +352,28 @@ def cmd_recipe(a):
         return
     if a.action == "share":
         settings = {k: v for k, (v, who) in recipes.effective(p, kind, key).items() if who == "you"}
-        url = recipes.share_url(p, kind, key, settings, a.symptom or "", prog.version if prog else None, worked=not a.failed,
-                                history=(recipes.tried_lines(p, kind, key)[-10:] if kind != "installs" else None))
-        print("Open this link to send the recipe in (nothing is sent until you press Submit there):\n" + url)
+        if a.failed:
+            # Nothing worked: that is a report for a person, on GitHub, not a recipe
+            url = recipes.share_url(p, kind, key, settings, a.symptom or "", prog.version if prog else None, worked=False,
+                                    history=(recipes.tried_lines(p, kind, key)[-10:] if kind != "installs" else None))
+            print("Open this link to send the report in (nothing is sent until you press Submit there):\n" + url)
+            return
+        if not settings: sys.exit(f"{label}: nothing to share -- every setting is still what the app detected")
+        if not a.symptom: sys.exit("say what was wrong: --symptom \"...\"")
+        if not library.signed_in(): print("your browser is opening Google's sign-in page; choose an account there and come back")
+        try: r = library.share(kind, key, settings, a.symptom, prog.version if prog else None, recipes.environment(p))
+        except library.LibraryError as e: sys.exit(str(e))
+        print(f"{label}: " + ("the library already had this recipe, and now knows it helped you too" if r.get("same")
+                              else "shared; within a day it is offered to everyone who has it"))
+        recipes.update()
+        return
+    if a.action == "vote":
+        entry = recipes.offered_for(kind, key)
+        if not entry: sys.exit(f"{label}: the library has no recipe for it")
+        if not a.settings or a.settings[0] not in ("helped", "failed"): sys.exit(f"usage: {APP_NAME} recipe vote {a.kind} \"{a.name}\" helped|failed")
+        try: r = library.vote(entry["id"], a.settings[0] == "helped", recipes.environment(p))
+        except library.LibraryError as e: sys.exit(str(e))
+        print(f"{label}: noted; " + recipes.tally_text(r.get("helped", 0), r.get("failed", 0)))
         return
 
 def cmd_run(a):
@@ -327,6 +394,8 @@ def cmd_run(a):
         _join_window_watch(proc)
         programs.watch_plugins(p, proc, lambda: setup.after_change(p, r))
         setup.after_change(p, r)
+    w = getattr(proc, "vstenv_inuse_watch", None)
+    if w is not None: w.join(3600)   # a manager that closed to update itself: its installer may still be blocked
 
 def _join_window_watch(proc, seconds=40.0):
     """Wait for the window watcher programs.run attached (it fixes a window the WM
@@ -365,6 +434,60 @@ def cmd_remove_environment(a):
         if input("Type 'remove' to go ahead: ").strip() != "remove": sys.exit("nothing was changed")
     teardown.remove_environment(p, ConsoleReporter(), downloads=a.downloads)
     print(f"\nRemoved. Licences stay on your vendor accounts. Run {APP_NAME} setup (or open the app) to start fresh.")
+
+def _pick_libraries(libs, a) -> set[str]:
+    if a.all_libraries: return {l.id for l in libs}
+    want = {str(Path(x).resolve()) for x in (a.library or [])}
+    return {l.id for l in libs if l.path in want or l.id in (a.library or [])}
+
+def cmd_copy(a):
+    """Copy the environment to another computer: a file, or straight over SSH."""
+    from . import transfer
+    import getpass
+    p = _prefix()
+    libs = transfer.find_libraries(p.path, sizes=a.action == "libraries" or a.all_libraries or bool(a.library))
+    if a.action == "libraries":
+        if not libs: print("No sample libraries outside the environment: everything is inside it.")
+        for l in libs: print(f"  {l.id}  {transfer.human(l.size):>9}  {l.path}  ({l.via})")
+        if libs: print(f"\nTake them along with --library <id or path> (repeatable) or --all-libraries.")
+        return
+    chosen = _pick_libraries(libs, a)
+    left = [l for l in libs if l.id not in chosen]
+    print(transfer.LICENCE_WARNING)
+    if left: print("\nNot taken along (point the vendor's app at them on the new computer): " + ", ".join(l.path for l in left))
+    if not a.yes and input("\nType 'copy' to go ahead: ").strip() != "copy": sys.exit("nothing was copied")
+    r = ConsoleReporter()
+    if a.action == "file":
+        if not a.dest: sys.exit("say where to write the copy: vstenv copy file <folder>")
+        parts = transfer.export_archive(p, Path(a.dest), libs, chosen, r)
+        print(f"\nWrote {parts[0]}" + (f" and {len(parts) - 1} more part(s) beside it: take them all" if len(parts) > 1 else ""))
+        print(f"On the new computer: install the app, then {APP_NAME} import {parts[0].name} (or open the app: menu → Copy from another computer).")
+    else:
+        if not a.dest: sys.exit("say where to send the copy: vstenv copy ssh <user@computer>")
+        pw = getpass.getpass(f"Password for {a.dest} (empty: use your SSH key): ") if a.ask_password else ""
+        rm = transfer.Remote(a.dest, pw, a.port)
+        transfer.send_ssh(p, rm, libs, chosen, r)
+        print(f"\nSent. On the new computer, open the app (it offers to finish) or run: {APP_NAME} import")
+    print("Do not use the plugins on this computer any more; remove the environment here once the new one works.")
+
+def cmd_import(a):
+    from . import transfer
+    src = Path(a.source) if a.source else transfer.INCOMING
+    man = transfer.read_manifest(src)
+    print(f"Copy from {man.source_host}, {man.created}: {transfer.human(man.size)}, made by version {man.app_version}")
+    dest = dict(x.split("=", 1) for x in a.library_dest or [])
+    found = dict(x.split("=", 1) for x in a.library_found or [])
+    for l in man.libraries:
+        if l.get("copied"): print(f"  {l['id']}: {l['path']} → {dest.get(l['id']) or transfer.default_destination(l, man)}")
+        else: print(f"  {l['id']}: {l['path']} (not in the copy){' → found at ' + found[l['id']] if l['id'] in found else ''}")
+    if paths.PREFIX.exists(): print(f"The environment already here is set aside (renamed), not deleted.")
+    if not a.yes and input("Type 'import' to go ahead: ").strip() != "import": sys.exit("nothing was changed")
+    r = ConsoleReporter()
+    res = transfer.import_copy(src, dest, found, r)
+    _fail_if(r, "the import finished with failures")
+    print("\nDone. Open the app; a vendor that checks the hardware may ask you to sign in once.")
+    if res.get("aside"): print(f"The environment that was here is in {res['aside']}: delete it when you no longer need it.")
+    for m in res.get("missing") or []: print(f"Drive {m}: that folder is not on this computer.")
 
 def cmd_menu(a):
     p = _prefix(); r = ConsoleReporter()
@@ -502,12 +625,14 @@ def main(argv=None):
                       description=f"{recipes.UNNECESSARY}\n\nSettings: " + "; ".join(f"{k}: {', '.join(v)}" for k, v in recipes.KNOBS['programs'].items())
                                   + "\n\n" + "\n".join(f"rendering={k}: {v}" for k, v in recipes.RENDERING_TEXT.items()),
                       formatter_class=argparse.RawDescriptionHelpFormatter)
-    s.add_argument("action", choices=["list", "show", "set", "reset", "helped", "undo", "share", "update"])
+    s.add_argument("action", choices=["list", "show", "set", "reset", "helped", "undo", "use", "share", "vote", "update", "signin", "signout"])
     s.add_argument("kind", nargs="?", choices=["program", "plugin", "install"])
     s.add_argument("name", nargs="?", help="program name (or part of it), a bridged plugin's file name, or an installer's file name")
     s.add_argument("settings", nargs="*", help="for set: rendering=wine wm_away=on hide_wine=on winver=win11 audio_helpers=on (a plugin: dpi_aware=on); for an install: silent=on winver=win8 ...")
-    s.add_argument("--symptom", help="for share: what you saw, in a sentence")
-    s.add_argument("--failed", action="store_true", help="for share: report that the setting did not help")
+    s.add_argument("--symptom", help="for share: what was wrong, in a sentence")
+    s.add_argument("--email", help="for signin: sign in with a code mailed to this address, without a Google account")
+    s.add_argument("--as-name", help="for signin --email, the first time: the name shown on what you share (as a first name and an initial)")
+    s.add_argument("--failed", action="store_true", help="for share: nothing helped; opens a report on GitHub instead of sharing a recipe")
     s.set_defaults(f=cmd_recipe)
     s = sp.add_parser("unmanaged", help=f"{unmanaged.LABEL.lower()} for one program (menus that flash and close)",
                       description=unmanaged.EXPLAIN)
@@ -518,6 +643,16 @@ def main(argv=None):
     s = sp.add_parser("uninstall", help="uninstall a program (its own uninstaller) or a vendor product without one (an NI application or library)"); s.add_argument("name"); s.add_argument("--no-sync", action="store_true"); s.set_defaults(f=cmd_uninstall)
     s = sp.add_parser("remove-environment", help="delete the prefix and everything setup made (bridged plugins, menu and file manager entries, URL handlers), so the next start sets up fresh")
     s.add_argument("--downloads", action="store_true", help="also delete the cached downloads (~/.cache/vstenv)"); s.add_argument("--yes", action="store_true", help="do not ask"); s.set_defaults(f=cmd_remove_environment)
+    s = sp.add_parser("copy", help="copy the environment to another computer: libraries (list sample libraries outside it) | file <folder> | ssh <user@computer>")
+    s.add_argument("action", choices=["libraries", "file", "ssh"]); s.add_argument("dest", nargs="?")
+    s.add_argument("--library", action="append", help="take this library along (id or path from 'copy libraries'); repeatable")
+    s.add_argument("--all-libraries", action="store_true"); s.add_argument("--port", type=int)
+    s.add_argument("--ask-password", action="store_true", help="ask for the other computer's password instead of using an SSH key")
+    s.add_argument("--yes", action="store_true", help="skip the licence confirmation"); s.set_defaults(f=cmd_copy)
+    s = sp.add_parser("import", help="bring in a copy from another computer (an archive, or the copy sent over SSH when no file is given)")
+    s.add_argument("source", nargs="?"); s.add_argument("--library-dest", action="append", metavar="ID=PATH", help="where a library taken along goes")
+    s.add_argument("--library-found", action="append", metavar="ID=PATH", help="where a library not in the copy is on this computer")
+    s.add_argument("--yes", action="store_true"); s.set_defaults(f=cmd_import)
     s = sp.add_parser("menu", help="desktop menu entries for the prefix's programs, and the file manager's \"Install with VST Environment\""); s.add_argument("action", nargs="?", default="update", choices=["update", "remove"]); s.set_defaults(f=cmd_menu)
     sp.add_parser("doctor", help="check every fix and prerequisite").set_defaults(f=cmd_doctor)
     sp.add_parser("status", help="yabridge status").set_defaults(f=cmd_status)
@@ -539,6 +674,7 @@ def main(argv=None):
     s = sp.add_parser("url-handlers", help="desktop handlers for the vendors' sign-in callback links"); s.add_argument("action", nargs="?", default="register", choices=["register", "unregister", "status"]); s.set_defaults(f=cmd_url_handlers)
     s = sp.add_parser("report", help="write a diagnostic bundle to send with a bug report"); s.add_argument("-o", "--output"); s.add_argument("--summary-only", action="store_true"); s.set_defaults(f=cmd_report)
     s = sp.add_parser("ntsync", help="Wine's fast thread synchronization (kernel ntsync driver): show it, or turn it on"); s.add_argument("action", nargs="?", default="status", choices=["status", "enable"]); s.set_defaults(f=cmd_ntsync)
+    s = sp.add_parser("helpers", help="what keeps a vendor's update from replacing its files: its helpers and loaded plugins; close stops the helpers"); s.add_argument("action", nargs="?", default="status", choices=["status", "close"]); s.set_defaults(f=cmd_helpers)
     s = sp.add_parser("wedge", help="DirectComposition programs all hang windowless: show it, or restart the Wine session"); s.add_argument("action", nargs="?", default="status", choices=["status", "clear"]); s.set_defaults(f=cmd_wedge)
     sp.add_parser("rescue-install", help="an installer has stopped responding: stop it and finish the install from its payload").set_defaults(f=cmd_rescue)
     s = sp.add_parser("finish-installs", help="complete installs a vendor's manager started but did not finish"); s.add_argument("--no-sync", action="store_true"); s.set_defaults(f=cmd_finish_installs)

@@ -452,6 +452,91 @@ re-applying the hunks and renaming the file; `winefixes.wine_version()` picks
 the asset by the pinned build's version. Written for Wine 11.17, verified with
 HALion Sonic 7 on 2026-09-26; a candidate for upstreaming to wine-staging.
 
+## dcomp-swapchain-present-offscreen-<version>.patch
+
+Cubase 14's project cursor line (the line under the downward triangle in the
+ruler, down the track area) flickered, with the project stopped. A 60 fps
+recording of just that line showed it in one of two states, a bright line or
+only the faint bar line, two frames each, repeating about every four frames.
+The compositor of `dcomp-steinberg` drew every visual of a tick straight onto
+the target window's DC, one after another, so the window could reach the screen
+with the base visual drawn and the overlay visual (the cursor line) not yet on
+top of it. The patch composes each tick into an off-screen bitmap (the window's
+current content copied in first, so what no visual draws is kept), then copies
+the result to the window once. The bitmap lives on the target while the window
+size holds; if it cannot be made the old direct drawing is used. Tried and
+ruled out first: skipping the reblit timer's `Present(0,0)` of
+`dcomp-swapchain-present` did not change the flicker and left parts of the
+window unpainted. With this patch the line no longer flickers (Cubase 14,
+wine-staging 11.17) and idle CPU right after start was lower (about 6.3 cores
+against 8.6 in a 10 s sample; both include start-up scanning). Layers on
+`dcomp-steinberg`; a candidate for upstreaming with it.
+
+## dcomp-zz-compose-thread-keeps-running-<version>.patch
+
+Cubase 14, after minimize and restore, kept the window as it was when it
+went away: no redraw until something else forced one. The compositor thread
+of `dcomp-steinberg` ends the first time a tick draws nothing (a failed
+tick, or a target with no root) and only `IDCompositionDevice::Commit()`
+starts it again, which a program with nothing new to say never calls. The
+patch counts a target for as long as its window exists, regardless of the
+tick's result, so the thread ends only when all windows of the device are
+gone; and it skips drawing while the target's top-level window is
+minimized or destroyed (the first tick after the restore redraws every
+visual). Candidate fix from reading the source; built, not yet run in Cubase.
+Layers on `dcomp-swapchain-present-offscreen`.
+
+## dcomp-zz-swapchain-alpha-blend-<version>.patch
+
+Cubase 14's start-up splash showed a black strip, about 20 px tall, across
+the bottom of the window (cutting the steinberg logo) where the progress bar
+and the loading text belong. That overlay is a composition swapchain with
+premultiplied alpha, transparent around the bar and text, and the compositor
+copied its buffer with SRCCOPY, so transparent pixels came out black.
+wined3d now sets the window property `__wine_dcomp_comp_alpha` when the
+swapchain is premultiplied and the compositor then uses AlphaBlend. Checked
+with a test program (a blue window, a premultiplied composition swapchain
+cleared to 0,0,0,0 as an overlay visual, headless kwin Xwayland): the overlay
+area was black (0,0,0) with the stock DLLs and blue (0,0,255) with the patched
+dcomp.dll and wined3d.dll. Not yet seen in Cubase itself. A translucent overlay
+is re-blended each tick over the window content if no base visual redraws it.
+Layers on `dcomp-zz-compose-thread-keeps-running`.
+
+## dcomp-zz-recompose-on-restore-<version>.patch
+
+After a minimize and restore of Cubase 14's project window (with
+`dcomp-zz-compose-thread-keeps-running` and `winex11-zz-wm-restore-follows`)
+the transport row, the track area and the channel and inspector bodies were
+black. X drops the window's content when it is unmapped, and the compositor
+read the window into its off-screen frame at every tick, so a tick after the
+restore began from black. A first version kept the frame only when a tick saw
+the window minimized; in Cubase it worked for the first cycle only (the
+cycles are fast, the size passes through odd values and the frame was thrown
+away on every size change). Now the window is read once, for the first frame,
+and the frame is carried over on resize. Test (MinGW program, headless KWin
+Xwayland :3: a GDI-painted window painted once plus a composition-swapchain
+visual, WM_CHANGE_STATE Iconic then _NET_ACTIVE_WINDOW after 0.05, 0.1, 0.3, 1
+and 3 s, whole window compared to the first snapshot): 84111 pixels differ in
+every cycle with the compose-thread dcomp, 0 with this patch. Limit: what a
+program paints onto the top-level window itself after the first frame is
+overwritten by the retained frame (child windows are not touched). Layers on
+`dcomp-zz-swapchain-alpha-blend`.
+
+The same patch carries the child-window fix for Cubase 14's splash. The
+splash is a 750x407 window whose image is one dcomp target; the progress bar
+and the loading text are a child ("Plugin View" with a 750x21 child of its
+own) with a second device and target, a premultiplied virtual surface redrawn
+every 33 ms. The parent's device context has WS_CLIPCHILDREN, so nothing ever
+painted the image under the child, and the child's transparent pixels showed
+the black window: a black strip over the lower edge of the image (the xwd of
+the splash window itself showed it, so not a compositor or KWin issue). A
+child's target now takes its base from the nearest composed ancestor's frame.
+Test (MinGW program `sp.cpp`: a WS_CLIPCHILDREN popup with an image target, a
+child with its own device, target and virtual surface redrawn every 33 ms by
+another thread; headless KWin Xwayland :3): the strip row without the bar was
+(0,0,0) with the live dcomp.dll and (42,46,51), the image, with this patch;
+the bar stayed visible. In Cubase 14 (Xwayland, KDE Plasma) the splash's progress bar still does not show.
+
 ## d2d1-zzz-multithread-protect-<version>.patch
 
 Cubase 14 hung when it opened a project with DXVK as `d3d11`. The hung process had one
@@ -596,6 +681,65 @@ deletes what it moved when it sees `XdndFinished`. Only `winex11.so` is rebuilt.
 Verified with an mp3 dragged from Dolphin onto a Cubase 14 audio track on
 wine-staging 11.17; a candidate for upstreaming to Wine.
 
+## winex11-zzz-focus-raw-events-6aba44f1-<version>.patch (upstream backport)
+
+Clicks in another program landed in the Wine program underneath: Cubase 16's
+Hub jumped in front on every click in a browser above it and opened the
+manual whose link lay under the pointer, tab after tab; the Steinberg
+Download Assistant jumped in front the same way. Wine selects XInput2 raw
+button events on the root window while it has the focus and then takes clicks
+only from those; 11.17 counted that selection in FocusIn/FocusOut after early
+returns, so the count could stay up after the focus left, and every click on
+the screen became a hardware click for the Wine window at that spot. Upstream
+fixed the counting in commit 6aba44f1 (Rémi Bernon, Wine bug 60290, first in
+wine-11.18); this is that commit unchanged. Drop it when the pinned Wine is
+11.18 or newer. (Our own first fix, a filter on raw clicks, shipped in
+v0.1.186–0.1.188 and was replaced by this backport.)
+
+## winex11-zzzz-activating-click-<version>.patch
+
+With the counting fixed, the click that brings a background Wine window
+forward was lost: it is pressed while the raw selection is off, and the window
+manager hands the core press over only after moving the focus, when FocusIn
+has turned the selection on and the core handler steps aside. The core
+handlers now step aside only when the raw twin (same server time) was taken,
+and the raw handler skips an event whose core twin came first, so each click
+is delivered once. Upstream master has the same gap, so this is a bug-report
+candidate (as evidence, not as code: Wine accepts no LLM-written code).
+Tested on Cubase 16 / Cinnamon with XTest clicks: clicks on an xmessage over
+the background Cubase take no raw clicks; the first click on a Hub page button
+activates Cubase and switches the page, delivered once; focused clicks come
+raw only; Notepad's File menu stays open after release. Not tested: a plugin
+editor embedded in a Linux DAW.
+
+## winex11-zzzzz-toolwindow-sysmenu-unmanaged-<version>.patch
+
+Arturia's V Collection plugins (issue #44; SQ80 V, Analog Lab V, CZ V, ARP 2600
+V3, standalone and in a DAW) built their ≡ menu and closed it within ~100 ms, so
+no menu ever appeared. JUCE makes its popup menus and their drop-shadow
+windows `WS_POPUP|WS_SYSMENU` with `WS_EX_TOOLWINDOW`, and Wine manages every
+popup with `WS_SYSMENU` ("popup with sysmenu == caption"). Through the window
+manager, a just-recreated shadow window got a `ConfigureNotify` at (0,0) with a
+serial newer than Wine's own move, Wine synced the Win32 window there
+(`SetWindowPos(SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE)`), and JUCE's hook that
+dismisses menus when an owned window moves closed the menu. Only on a real
+desktop: on Xvfb the timing never lined up.
+
+How it was found, for the next one like it: Wine 9.7 works and 9.8 fails
+(Kron4ek builds), a commit bisect with three launches per step pointed at
+17c6ac1f (fewer server round trips in `update_display_cache`, a timing change
+only); `winedbg` on the menu's `DestroyWindow`, then on JUCE's
+`inputAttemptWhenModal`, showed the dismissal came from a `WH_CALLWNDPROC` hook
+seeing `WM_WINDOWPOSCHANGING`; the `WINDOWPOS` and `+x11drv` showed Wine's own
+config sync moving the shadow window.
+
+The patch leaves a caption-less, frameless tool popup unmanaged even with
+`WS_SYSMENU` (activated windows, `WS_EX_APPWINDOW`, owners of popups and
+full-screen windows are still managed by their own rules). Tested with SQ80 V
+1.6.5 on Cinnamon/NVIDIA: the menu opened 18 of 18 times (3 launches × 6
+clicks), 0 of 18 without it; submenus and shadows draw in place. Upstream
+master has the same rule, so this is a bug-report candidate (evidence only).
+
 ## win32u.so (rebuilt unix library, no patch of its own)
 
 `dcomp-swapchain-present-<version>.patch` changes `dlls/win32u/menu.c` so that a
@@ -639,6 +783,29 @@ in a copy of the prefix (shrink, capture after 10 s): black 6 of 6 with the
 shipped `win32u.so`, drawn 3 of 3 with the stock one, drawn 4 of 4 with the
 patch; Softube Central unchanged. Not tested: SynthEdit, which the invalidation
 was written for in the fork it came from.
+
+## dcomp-zzz-direct-single-visual-<version>.patch
+
+Follow-up to the four Cubase 14 dcomp patches (`dcomp-swapchain-present-offscreen`
+and the three `dcomp-zz-*` after it), for what they cost programs that do not
+need them. As submitted, the series raised SINE Player (a JUCE 8 plugin in
+REAPER, editor open) from 60 % to 71-72 % of a core.
+
+- A visual tree with one drawing visual and no composed window above it is
+  drawn straight onto the window, as before the series. The off-screen frame
+  exists to hide a partly composed frame and to put a child target over its
+  parent's frame; such a tree has neither, and a JUCE 8 editor is exactly that.
+- wined3d sets the `__wine_dcomp_comp_alpha` property when the composition
+  buffer is created, not on every present (a server call per frame).
+- The composed-window property holds a target pointer; the ancestor walk stops
+  at the first window of another process, whose pointer would mean nothing here.
+- "Target has no root" is a TRACE (it printed a FIXME on every tick).
+
+Percent of one core in REAPER, stock / series as submitted / with this patch:
+SINE Player 60 / 71-72 / 60-61, Squash 121 / 124-126 / 119-122, Kontakt 8
+16 / 16 / 16. Not tested here: the off-screen path itself (several visuals,
+child targets), which is what Cubase uses; there is no Cubase on the test
+machine.
 
 ## dwrite-text-source-single-chunk-<version>.patch
 
@@ -749,6 +916,60 @@ the unmodified bundle (`LicenseSupport.exe /quiet`: "Apply complete, result:
 ones exited 0x583 there. Not tested: the bundle's own window, iLok License
 Manager 6 signing in, a USB iLok.
 
+## server-new-thread-not-realtime-<version>.patch (ships bin/wineserver)
+
+Issue #41: with twelve SINE Player instances, bursts of xruns and the whole
+desktop frozen for about a second. A Linux thread starts with its creator's
+scheduling policy; Wine creates Windows threads with a plain `pthread_create`,
+and yabridge runs a plugin's setup and control threads at `SCHED_FIFO 5`, so
+every worker the plugin started came out `SCHED_FIFO` (57 in an isolated REAPER
+with 12 SINE Players). Busy `SCHED_FIFO` threads keep their CPU until they yield.
+
+The server puts a new thread that arrives `SCHED_FIFO`/`SCHED_RR` back to
+`SCHED_OTHER`, then applies its Windows priority as usual: a time-critical
+thread gets the strongest nice value allowed (time-shared, as on Windows).
+Giving time-critical threads their inherited `SCHED_FIFO` back was tried and
+dropped, because SINE's busy workers ask for time-critical. yabridge's own
+`audio-N` threads (`SCHED_FIFO 80`, set after they start), JACK's and anything
+set with `chrt` are untouched. `WINE_KEEP_INHERITED_RT=1` in a program's
+environment keeps the old inheritance for it.
+
+This is the first patch that ships a rebuilt `wineserver`. The build makes it
+from the second configure with ntsync (header vendored in
+`patches/wine/include`, since Ubuntu 24.04's kernel headers lack it) and
+inotify, and fails unless its request list matches the pinned build's exactly.
+Setup checks that it starts (`--version`) and puts the stock one back if not.
+That plumbing and the first, opt-in version of the reset are Adam Delman's
+(fork branch `inherit-reset-optin`).
+
+Measured: 12 SINE Players, 57 generic threads `SCHED_FIFO 5` before and 0
+after, audio threads still `SCHED_FIFO 80`. Not measured: the xruns and the
+desktop freeze themselves (no JACK load test here), and multi-threaded plugins
+whose audio workers relied on the inherited policy.
+
+## d2d1-zzzzz-upload-buffers-<version>.patch
+
+Direct2D created and released a vertex and an index buffer for every shape it
+filled or stroked. JUCE 8 interfaces draw many small shapes per frame (Squash's
+dotted bar: dozens of ellipses), and each pair meant a GPU allocation and a wait
+on wined3d's command stream. Shapes now go into two per-context dynamic buffers
+(`WRITE_NO_OVERWRITE`, `WRITE_DISCARD` on wrap). Squash on the real display:
+107/106% of a core before, 93/91% after, screenshots byte-identical. Most of
+Squash's remaining cost is elsewhere (not yet profiled). On Xvfb (software GL)
+there was no measurable difference.
+
+## d2d1-zzzzzz-hold-device-state-<version>.patch
+
+After the upload buffers, Squash still used ~94% of a core. Sampling its plugin
+host with ptrace showed the time in wined3d's command queue: every Direct2D draw
+swapped the whole D3D state in and back out, and each swap re-emits all pipeline
+state. Direct2D's state now stays swapped in for a drawing session (until
+EndDraw, Flush or release, or until another device context on the device draws).
+Squash: 94/95% → 54/60% of a core; Squash's and SINE's editors pixel-identical.
+Risk to watch: a program that draws with D3D11 on the same immediate context in
+the middle of a Direct2D session without calling Flush would now see Direct2D's
+state there (Windows' own Direct2D also expects Flush before D3D use).
+
 ## server-realtime-priority-<version>.patch
 
 Wine's server maps a thread's Windows priority to a nice value only ("FIXME:
@@ -799,8 +1020,7 @@ objects. A thread that sleeps between periods is never held back.
 
 **Fallback.** With `RLIMIT_RTPRIO` 0, or when the kernel refuses, the nice
 mapping applies as before. Wine-Staging carried an opt-in version
-(`server-Realtime_Priority`, `STAGING_RT_PRIORITY_BASE`) until February 2025;
-this one needs no variable.
+(`server-Realtime_Priority`, `STAGING_RT_PRIORITY_BASE`) until February 2025.
 
 **Build.** Only `bin/wineserver` is rebuilt, from the second configure (it keeps
 inotify, as the pinned build has it). The build script checks that the server

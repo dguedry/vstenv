@@ -5,7 +5,7 @@ from pathlib import Path
 import gi
 gi.require_version("Gtk", "4.0"); gi.require_version("Adw", "1")
 from gi.repository import Adw, GLib, Gtk, Gio, Gdk
-from . import __version__, APP_ID, APP_NAME, paths, wine, yabridge, doctor, programs, setup, vendors, menu, runtime, dcomp, unmanaged, recipes, webview2, plugfiles
+from . import __version__, APP_ID, APP_NAME, paths, wine, yabridge, doctor, programs, setup, vendors, menu, runtime, dcomp, unmanaged, recipes, webview2, plugfiles, library
 from .progress import Reporter, OK, FAIL, SKIP, RUN
 from .filtering import Filter
 
@@ -81,6 +81,9 @@ class TaskPage(Gtk.Box):
         self.reporter._downloading = False
         self.logbuf.set_text(""); self.details.set_visible(False)
         if title: self.group.set_title(title)
+
+RESTART_WINE = "Restart Wine"     # Health → Repair; launchguard and doctor name it
+CLOSE_HELPERS = "Close vendor helpers"   # Health → Repair; the notification and doctor name it
 
 def _row(title, subtitle, icon, cb, tooltip=None):
     r = Adw.ActionRow(title=title, subtitle=subtitle, activatable=True)
@@ -168,10 +171,13 @@ class TroubleshootDialog(Adw.Dialog):
                                                                eff["browser_software_gl"])
         page.add(g)
         page.add(self._tried_group())
+        shared = self._shared_group()
+        if shared is not None: page.add(shared)
         g2 = Adw.PreferencesGroup(title="Share what you found",
-                                  description="A setting that fixed something here can help the next person. Share opens a "
-                                              "prefilled issue on the project's GitHub in your browser; nothing is sent until "
-                                              "you press Submit there.")
+                                  description="A setting that fixed something here can help the next person. Share sends it to the "
+                                              "community library, where it is offered to everyone who has the same program or plugin: the settings "
+                                              "above, your sentence, and this machine's graphics, desktop and versions. Nothing about "
+                                              "you but your first name. The first time, your browser asks you to sign in with Google.")
         self.symptom = Adw.EntryRow(title="What was wrong, in a sentence"); g2.add(self.symptom)
         share = Adw.ActionRow(title="Share this recipe…", subtitle="With the settings chosen above", activatable=True)
         share.add_suffix(Gtk.Image(icon_name="go-next-symbolic")); share.connect("activated", lambda *_: self.share())
@@ -223,6 +229,42 @@ class TroubleshootDialog(Adw.Dialog):
             g.add(row)
         return g
 
+    def _shared_group(self):
+        """The recipe other players settled on for this program or plugin, when
+        the library has one: what it sets, who shared it, how many it helped; and
+        the two buttons that keep the count honest."""
+        entries = recipes.offered_all(self.kind, self.key)
+        if not entries: return None
+        g = Adw.PreferencesGroup(title="From other players",
+                                 description="Recipes people shared for this, the most starred first: a star is one person it worked for. "
+                                             "Nothing changes here unless you press Use it. Afterwards, give it a star if it worked for "
+                                             "you, so the next person knows which one to trust.")
+        for entry in entries[:5]:
+            settings = {k: v for k, v in entry.items() if k in recipes.KNOBS[self.kind]}
+            using = recipes.using_offered(self.win.prefix, self.kind, self.key, entry["id"])
+            helped, failed = int(entry.get("helped", 0)), int(entry.get("failed", 0))
+            # The same words and the same star as the library's page (stagerig.org/library.html#recipes)
+            row = Adw.ActionRow(title=GLib.markup_escape_text(recipes.settings_text(settings)), title_lines=0,
+                                subtitle=GLib.markup_escape_text((f"{entry['why']} · " if entry.get("why") else "") + f"shared by {entry.get('by', 'a player')} · "
+                                                                 + recipes.tally_text(helped, failed)), subtitle_lines=0)
+            use = Gtk.Button(label="In use" if using else "Use it", sensitive=not using, valign=Gtk.Align.CENTER, css_classes=["flat"] if using else ["suggested-action"])
+            use.connect("clicked", lambda *_, rid=entry["id"]: self.use_shared(rid))
+            yes = Gtk.Button(label="★ It worked", tooltip_text="Give it a star: it worked for me", valign=Gtk.Align.CENTER, css_classes=["flat"])
+            no = Gtk.Button(label="It did not", tooltip_text="I tried it and it did not help", valign=Gtk.Align.CENTER, css_classes=["flat"])
+            yes.connect("clicked", lambda *_, rid=entry["id"]: self.vote(rid, True)); no.connect("clicked", lambda *_, rid=entry["id"]: self.vote(rid, False))
+            row.add_suffix(use); row.add_suffix(yes); row.add_suffix(no); g.add(row)
+        return g
+
+    def use_shared(self, recipe_id=None):
+        """The person's decision: that shared recipe's settings become their own choices."""
+        try: cur = recipes.use_offered(self.win.prefix, self.kind, self.key, recipe_id)
+        except ValueError as e: self.win.toast(str(e)); return
+        self.close(); self.win.apply_recipe(self.kind, self.key, self.label, cur, self.exe_path)
+
+    def vote(self, recipe_id, helped):
+        self.win.library_call(lambda: library.vote(recipe_id, helped, recipes.environment(self.win.prefix)),
+                              lambda r: "Noted, thank you: " + recipes.tally_text(r.get("helped", 0), r.get("failed", 0)))
+
     def undo_last(self):
         cur = recipes.undo_try(self.win.prefix, self.kind, self.key)
         self.close(); self.win.apply_recipe(self.kind, self.key, self.label, cur, self.exe_path)
@@ -241,9 +283,76 @@ class TroubleshootDialog(Adw.Dialog):
         self.close(); self.win.apply_recipe(self.kind, self.key, self.label, {}, self.exe_path)
 
     def share(self):
-        url = recipes.share_url(self.win.prefix, self.kind, self.key, self.values(), self.symptom.get_text().strip(), self.version,
-                                history=recipes.tried_lines(self.win.prefix, self.kind, self.key)[-10:])
-        Gtk.UriLauncher(uri=url).launch(self.win, None, None)
+        settings = {k: v for k, v in self.values().items() if v != "auto"}
+        if not settings: self.win.toast("Nothing to share: every setting is still what the app detected"); return
+        why = self.symptom.get_text().strip()
+        if not why: self.win.toast("Say what was wrong, in a sentence: without it nobody can tell what the recipe fixes"); self.symptom.grab_focus(); return
+        self.win.library_call(lambda: library.share(self.kind, self.key, settings, why, self.version, recipes.environment(self.win.prefix)),
+                              lambda r: ("Thank you: the library already had this recipe, and now knows it helped you too" if r.get("same")
+                                         else f"Shared, thank you: {self.label}'s recipe is offered to everyone who has it within a day"),
+                              after=lambda: threading.Thread(target=lambda: recipes.update(), daemon=True).start())
+
+
+class SignInDialog(Adw.Dialog):
+    """Sharing and starring need to know who you are. Google in the browser, or,
+    for people without a Google account, six digits the library mails to an
+    address. `done(how)` is called once: "google", "email" (signed in) or None."""
+    def __init__(self, win, done):
+        super().__init__(title="Sign in to the library", content_width=520)
+        self.win, self.done, self.request, self.answered = win, done, None, False
+        tv = Adw.ToolbarView(); tv.add_top_bar(Adw.HeaderBar())
+        page = Adw.PreferencesPage()
+        g = Adw.PreferencesGroup(description="Sharing a recipe or giving one a star needs a sign-in, once. Only your first name and an initial are shown.")
+        google = Adw.ActionRow(title="Sign in with Google", subtitle="Opens your browser", activatable=True)
+        google.add_suffix(Gtk.Image(icon_name="go-next-symbolic")); google.connect("activated", lambda *_: self.answer("google"))
+        g.add(google); page.add(g)
+        self.mail = Adw.PreferencesGroup(title="Or with a code by email",
+                                         description="No Google account needed. The library sends six digits to your address; type them here. "
+                                                     "The address is used for that one mail and is not kept.")
+        self.address = Adw.EntryRow(title="Your email address"); self.address.set_input_purpose(Gtk.InputPurpose.EMAIL)
+        self.name = Adw.EntryRow(title="Name to show on what you share (the first time)")
+        self.code = Adw.EntryRow(title="The six-digit code from the mail", visible=False); self.code.set_input_purpose(Gtk.InputPurpose.DIGITS)
+        self.note = Adw.ActionRow(title="", title_lines=0, visible=False)
+        for row in (self.address, self.name, self.note, self.code): self.mail.add(row)
+        self.address.connect("entry-activated", lambda *_: self.go()); self.code.connect("entry-activated", lambda *_: self.go())
+        page.add(self.mail)
+        tv.set_content(page)
+        bar = Gtk.Box(spacing=8, margin_top=6, margin_bottom=12, margin_start=12, margin_end=12, halign=Gtk.Align.END)
+        self.button = Gtk.Button(label="Send me a code", css_classes=["suggested-action"]); self.button.connect("clicked", lambda *_: self.go()); bar.append(self.button)
+        tv.add_bottom_bar(bar)
+        self.set_child(tv)
+        self.connect("closed", lambda *_: self.answer(None))
+
+    def answer(self, how):
+        if self.answered: return
+        self.answered = True; self.done(how); self.close()
+
+    def say(self, text):
+        self.note.set_title(GLib.markup_escape_text(text)); self.note.set_visible(bool(text))
+
+    def go(self):
+        """Send the code, or, once it is sent, sign in with the digits typed."""
+        self.button.set_sensitive(False)
+        address, name, code, request = self.address.get_text().strip(), self.name.get_text().strip(), self.code.get_text(), self.request
+        def work():
+            try:
+                if request is None:
+                    if not address: raise library.LibraryError("Type your email address.")
+                    r = library.email_start(address, name)
+                    def sent():
+                        self.request = r["request"]
+                        self.say(f"A code is on its way to {address}. It works once, for {r.get('minutes', 15)} minutes. Look in the spam folder if it does not come.")
+                        self.address.set_visible(False); self.name.set_visible(False); self.code.set_visible(True)
+                        self.code.set_text(r.get("devCode") or ""); self.code.grab_focus(); self.button.set_label("Sign in")
+                    ui(sent)
+                else:
+                    if not "".join(code.split()): raise library.LibraryError("Type the six digits from the mail.")
+                    library.email_finish(request, code)
+                    ui(lambda: self.answer("email")); return
+            except library.LibraryError as e: ui(lambda e=e: self.say(str(e)))
+            except Exception as e: ui(lambda e=e: self.say(f"That did not work: {e}"))
+            ui(lambda: self.button.set_sensitive(True))
+        threading.Thread(target=work, daemon=True).start()
 
 
 class InstallFailedDialog(Adw.Dialog):
@@ -263,6 +372,13 @@ class InstallFailedDialog(Adw.Dialog):
             g.add(Adw.ActionRow(title=GLib.markup_escape_text(line), title_lines=0))
         page.add(g)
         g2 = Adw.PreferencesGroup(title="Try one", description="Each runs the installer again with one change. Pick the one whose description matches what you saw.")
+        shared = recipes.offered_for("installs", self.path.name)      # what made this file install for someone else: offered first, never run unasked
+        if shared:
+            fix = recipes.offered_settings("installs", self.path.name)
+            row = Adw.ActionRow(title=GLib.markup_escape_text("What worked for other people: " + recipes.settings_text(fix)), title_lines=0, activatable=True,
+                                subtitle=GLib.markup_escape_text((f"{shared['why']} · " if shared.get("why") else "") + f"shared by {shared.get('by', 'a player')} · "
+                                                                 + recipes.tally_text(shared.get("helped", 0), shared.get("failed", 0))), subtitle_lines=0)
+            row.add_suffix(Gtk.Image(icon_name="go-next-symbolic")); row.connect("activated", lambda *_, s=fix: self.retry(s)); g2.add(row)
         for rid, lab, when, settings, suggested in remedies.options(tech, code, getattr(err, "log_tail", lambda: "")()):
             row = Adw.ActionRow(title=lab, subtitle=when, subtitle_lines=0, activatable=True)
             if suggested: row.add_suffix(_pill("patched")); row.set_title(lab + "  (fits this failure)")
@@ -334,7 +450,9 @@ class Window(Adw.ApplicationWindow):
         header = Adw.HeaderBar(); switcher = Adw.ViewSwitcherTitle(stack=self.stack, title=TITLE); header.set_title_widget(switcher)
         from . import webview2
         m = Gio.Menu(); m.append("Re-run setup / repair", "app.setup"); m.append("Update the app menu", "app.menu")
-        m.append(webview2.SOFTWARE_GL_LABEL, "app.softgl"); m.append("Remove the environment…", "app.teardown"); m.append("About", "app.about")
+        m.append(webview2.SOFTWARE_GL_LABEL, "app.softgl")
+        m.append("Copy to another computer…", "app.copyto"); m.append("Copy from another computer…", "app.copyfrom")
+        m.append("Remove the environment…", "app.teardown"); m.append("About", "app.about")
         header.pack_end(Gtk.MenuButton(icon_name="open-menu-symbolic", menu_model=m))
         # Activity indicator: visible on every page while a task runs or a vendor
         # manager is open, so nothing the app does looks like a hang. Click → Progress.
@@ -345,6 +463,11 @@ class Window(Adw.ApplicationWindow):
         self._activity_btn.connect("clicked", lambda *_: self.stack.set_visible_child_name("task" if self._activity["task"] else "install"))
         header.pack_start(self._activity_btn)
         tv.add_top_bar(header); tv.set_content(self.stack)
+        # After the environment was copied to another computer (transfer.py): both
+        # now carry the same activations, so this one should not be used any more.
+        self.copied_banner = Adw.Banner(button_label="Remove…")
+        self.copied_banner.connect("button-clicked", lambda *_: self.remove_environment())
+        tv.add_top_bar(self.copied_banner); self.update_copied_banner()
         # Tab icons ship with the app (vstenv/icons/README.md): a desktop theme could
         # replace a stock name with one that draws nothing, or lack it altogether.
         Gtk.IconTheme.get_for_display(self.get_display()).add_search_path(str(Path(__file__).parent / "icons"))
@@ -358,18 +481,45 @@ class Window(Adw.ApplicationWindow):
         self._stale = set()
         self.stack.connect("notify::visible-child-name", self._refresh_stale_page)
         b = wine.installed_build(); self.prefix = wine.Prefix(paths.PREFIX, b) if b else None
-        if not self.is_ready(): self.run_setup(first=True)
+        from . import transfer, gui_transfer
+        incoming = transfer.incoming_ready()      # a copy sent here over SSH has arrived
+        if incoming is not None:
+            first = not self.is_ready()
+            if not first: self.refresh_all()
+            GLib.idle_add(lambda: (gui_transfer.open_import(self, transfer.INCOMING,
+                                   on_cancel=(lambda: self.run_setup(first=True)) if first else None), False)[1])
+        elif not self.is_ready(): self.run_setup(first=True)
         elif setup.needs_upgrade_pass():
             # first launch after an update: land the new fixes (patched DLLs,
             # launcher blocks, registry keys) without waiting for a manual repair
             self.run_bg("Applying this update's fixes", lambda r: setup.upgrade_pass(self.prefix, r))
         else: self.refresh_all()
+        # The recipe table, once a day: a recipe shared anywhere reaches this app by tomorrow
+        if self.prefix is not None: threading.Thread(target=recipes.update_if_stale, daemon=True).start()
         if os.environ.get("VSTENV_PAGE"): self.stack.set_visible_child_name(os.environ["VSTENV_PAGE"])
         act = os.environ.get("VSTENV_ACTION")   # test hook: run an action at startup
         if act: GLib.timeout_add(500, lambda: ({"sync": self.sync, "setup": self.run_setup}[act](), False)[1])
 
     # ---- state ------------------------------------------------------------------
     def is_ready(self): return self.prefix is not None and self.prefix.exists and runtime.status(self.prefix)["prepared"]
+    def update_copied_banner(self):
+        from . import transfer
+        c = transfer.copied_away()
+        def go():
+            if c: self.copied_banner.set_title(GLib.markup_escape_text(
+                f"Copied to another computer on {c.get('when', '?')}. Use your plugins only there now: "
+                "both copies carry the same licences."))
+            self.copied_banner.set_revealed(bool(c))
+        ui(go)
+    def copy_to(self):
+        from . import gui_transfer
+        if not self.is_ready(): self.toast("There is no environment to copy yet"); return
+        if self.busy: self.toast(f"Busy: {self._busy_title or 'a task is running'}"); return
+        gui_transfer.CopyDialog(self).present(self)
+    def copy_from(self, source=None):
+        from . import gui_transfer
+        if self.busy: self.toast(f"Busy: {self._busy_title or 'a task is running'}"); return
+        gui_transfer.open_import(self, source)
     def toast(self, text, timeout=4): ui(lambda: self.toasts.add_toast(Adw.Toast(title=text, timeout=timeout)))
     def activity(self, kind, text):
         """Set (or clear with None) what the header indicator says for 'task' or 'manager'."""
@@ -804,6 +954,69 @@ class Window(Adw.ApplicationWindow):
         d.connect("response", lambda _d, resp: self._do_uninstall(prog) if resp == "uninstall" else None)
         d.present(self)
 
+    def restart_wine(self):
+        """Health → Restart Wine: what `vstenv wedge clear` does, confirmed first
+        because it closes the plugins of a DAW that is playing."""
+        from . import wedge
+        d = Adw.AlertDialog(heading="Restart Wine?",
+                            body="Every Windows program closes, and so do the Windows plugins in a DAW "
+                                 "that is open: save your project first. Then Wine starts again and you "
+                                 "can open the program again.")
+        d.add_response("cancel", "Cancel")
+        d.add_response("restart", "Restart Wine")
+        d.set_response_appearance("restart", Adw.ResponseAppearance.DESTRUCTIVE)
+        d.set_default_response("cancel"); d.set_close_response("cancel")
+        def go(_d, resp):
+            if resp != "restart": return
+            self.run_bg("Restarting Wine", lambda r: wedge.clear(self.prefix, r),
+                        lambda res, err: (not err) and (self.toast("Wine restarted: open the program again"), self.refresh_health()))
+        d.connect("response", go)
+        d.present(self)
+
+    def files_in_use(self, h, updating=True, then=None):
+        """A vendor's files are in use (inuse.py): say what to close, and offer to
+        stop its helpers. Plugins in a DAW are only named. `then` (installing
+        from this app) runs after the person chose to go on."""
+        from . import inuse
+        d = Adw.AlertDialog(heading=f"{h.vendor.name} can’t replace files that are in use" if updating
+                            else f"Close {h.vendor.name}’s plugins first?",
+                            body=inuse.message(h, updating))
+        d.add_response("cancel", "Cancel" if then else "Not now")
+        if then: d.add_response("anyway", "Install anyway")
+        if h.helpers: d.add_response("close", "Close helpers" + (" and install" if then else ""))
+        if h.helpers: d.set_response_appearance("close", Adw.ResponseAppearance.SUGGESTED)
+        d.set_default_response("close" if h.helpers else "cancel"); d.set_close_response("cancel")
+        def go(_d, resp):
+            if resp == "anyway" and then: then(); return
+            if resp != "close": return
+            def done(res, err):
+                if err: return
+                self.toast(("Closed " + ", ".join(res) if res else "Nothing to close")
+                           + ("" if then else (" — press Retry in the installer" if updating else "")), 8)
+                if then: then()
+            self.run_bg(f"Closing {h.vendor.name}’s helpers", lambda r: inuse.close_helpers(self.prefix, h, r), done)
+        d.connect("response", go)
+        d.present(self)
+
+    def close_vendor_helpers(self):
+        """Health → Close vendor helpers: for an update that says a file is in use
+        and was not started from this app."""
+        from . import inuse
+        def work(r):
+            hs = [inuse.holders(self.prefix, v) for v in vendors.all()]
+            gone = []
+            for h in hs:
+                if h.helpers: gone += inuse.close_helpers(self.prefix, h, r)
+            plugins = [x for h in hs for x in h.plugins]
+            return gone, plugins
+        def done(res, err):
+            if err or res is None: return
+            gone, plugins = res
+            msg = ("Closed " + ", ".join(gone)) if gone else "No vendor helper was running"
+            if plugins: msg += "; still loaded in a DAW: " + ", ".join(Path(x).stem for x in plugins)
+            self.toast(msg, 10); self.refresh_health()
+        self.run_bg("Closing vendor helpers", work, done)
+
     def remove_environment(self):
         """Delete the prefix and everything setup made, then close: the next start
         sets up fresh (teardown.py)."""
@@ -899,22 +1112,49 @@ class Window(Adw.ApplicationWindow):
         except Exception: pass
         d = Adw.AlertDialog(heading=f"{name} installed",
                             body=f"It worked with: {remedies_label(remedy)}. That is kept for this file, so installing it again "
-                                 "just works.\n\nShare it? That opens a prefilled issue on the project's GitHub in your browser; once "
-                                 "merged, everyone's app applies it to this installer by itself. It carries the file's name, size, maker "
-                                 "and version, how each attempt at it ended, and this machine's graphics and desktop. Nothing is sent "
-                                 "until you press Submit there.")
-        # Without this a reviewer sees that something worked, and not what was wrong.
+                                 "just works.\n\nShare it? It goes to the community library, and every VST Environment applies it to "
+                                 "this installer by itself from tomorrow. It carries the file's name, your sentence, and this machine's "
+                                 "graphics, desktop and versions; nothing about you but your first name. The first time, your browser "
+                                 "asks you to sign in with Google.")
+        # Without this the next person sees that something worked, and not what was wrong.
         symptom = Gtk.Entry(placeholder_text="What went wrong before, in a sentence"); d.set_extra_child(symptom)
         d.add_response("later", "Not now"); d.add_response("share", "Share this fix…")
         d.set_response_appearance("share", Adw.ResponseAppearance.SUGGESTED); d.set_default_response("share"); d.set_close_response("later")
         def resp(_d, r):
             if r == "share":
-                from . import report, remedies
-                try: tail = report.scrub(programs.log_path(Path(path)).read_text(errors="replace")[-6000:])
-                except OSError: tail = ""
-                Gtk.UriLauncher(uri=recipes.share_url(self.prefix, "installs", name, remedy, symptom.get_text().strip(), worked=True, extra=tail,
-                                                      facts=remedies.file_facts(Path(path)), history=programs.history(name))).launch(self, None, None)
+                self.library_call(lambda: library.share("installs", name, remedy, symptom.get_text().strip(), None, recipes.environment(self.prefix)),
+                                  lambda res: ("Thank you: the library already had this fix, and now knows it worked for you too" if res.get("same")
+                                               else f"Shared, thank you: {name}'s fix is offered to everyone who installs it within a day"))
         d.connect("response", resp); d.present(self)
+
+    def ask_sign_in(self):
+        """Called off the main thread: shows the sign-in dialog and waits for it.
+        Returns "google" (the person chose it), "email" (they are signed in now) or None (they closed it)."""
+        chosen = {}; done = threading.Event()
+        def finish(how): chosen.setdefault("how", how); done.set()
+        ui(lambda: SignInDialog(self, finish).present(self))
+        done.wait()
+        return chosen.get("how")
+
+    def library_call(self, work, said, after=None):
+        """Runs `work()` (a library call) off the main thread, signing in first
+        when there is no session -- the browser opens, and the call waits for it
+        -- and toasts `said(result)`, or what went wrong."""
+        def go():
+            try:
+                if not library.signed_in():
+                    # Google, or (where the library can send mail) a code by email for people without a Google account
+                    how = self.ask_sign_in() if library.sign_in_ways()["email"] else "google"
+                    if how is None: return
+                    if how == "google":
+                        self.toast("Your browser is opening Google's sign-in page. Choose an account there and come back.", timeout=8)
+                        library.sign_in(lambda url: ui(lambda: Gtk.UriLauncher(uri=url).launch(self, None, None)))
+                result = work()
+            except library.LibraryError as e: self.toast(str(e), timeout=8); return
+            except Exception as e: self.toast(f"The library call failed: {e}", timeout=8); return
+            self.toast(said(result), timeout=8)
+            if after: after()
+        threading.Thread(target=go, daemon=True).start()
 
     # ---- install page -------------------------------------------------------------------
     def build_install(self):
@@ -976,6 +1216,9 @@ class Window(Adw.ApplicationWindow):
         "run setup first" at the moment someone just asked for an install."""
         if not path.exists():
             self.toast(f"{path.name} is gone"); return
+        from . import transfer
+        if transfer.SUFFIX in path.name.lower():
+            self.copy_from(path); return
         if path.suffix.lower() not in (".exe", ".msi") and not plugfiles.handles(path):
             self.toast(f"{path.name} is not a Windows installer or plugin"); return
         self.stack.set_visible_child_name("install")
@@ -998,17 +1241,29 @@ class Window(Adw.ApplicationWindow):
 
         Takes a path as str or Path; the flows below want a Path."""
         path = Path(path)
-        if plugfiles.handles(path):
-            self.install_plugin_files(path); return
+        # A vendor's package before plugin files: a Steinberg product is a zip too
+        # (Cubase 16's was unpacked as a plugin archive and offered three installers)
         kind, v = vendors.classify_installer(path)
+        if kind == "program" and plugfiles.handles(path):
+            self.install_plugin_files(path); return
         if kind == "manager":
             self.toast(f"Recognized the {v.manager_name} installer — installing it with {v.name}'s fixes")
-            self.install_manager(v, path)
+            self._unless_in_use(v, lambda: self.install_manager(v, path))
         elif kind == "product":
             self.toast(f"Recognized a {v.name} product installer")
-            self.install_product(v, path)
+            self._unless_in_use(v, lambda: self.install_product(v, path))
         else:
             self.install_program(path)
+    def _unless_in_use(self, v, go):
+        """Before installing a vendor's file: if its plugins are loaded in a DAW or
+        its helpers run, the installer would stop on "files in use" -- say so
+        first (inuse.py). The process scan runs off the main loop."""
+        from . import inuse
+        def check():
+            try: h = inuse.holders(self.prefix, v) if self.prefix is not None and self.prefix.exists else None
+            except Exception: h = None
+            ui(lambda: self.files_in_use(h, updating=False, then=go) if h else go())
+        threading.Thread(target=check, daemon=True, name="in-use-check").start()
     def install_plugin_files(self, path: Path):
         """Plugins that come without an installer: a .zip (or .7z, .rar), a
         .vst3/.clap/.dll, or a folder. Copied into the standard plugin folders
@@ -1052,13 +1307,20 @@ class Window(Adw.ApplicationWindow):
     def open_manager(self, v):
         if not self.is_ready(): self.toast("Run setup first"); return
         if not v.manager_installed(self.prefix): self.toast(f"{v.manager_name} is not installed yet — get it from {v.name} and pick the installer here"); return
+        from . import launchwait
+        before = launchwait.running_pids(self.prefix, v.manager_exe_names())
         try: proc = self.with_startup_id(v.manager_name, lambda: v.launch_manager(self.prefix))
         except Exception as e: self.toast(str(e)); return
-        from . import launchwait
-        launchwait.watch_and_resync(self.prefix, v.manager_exe_names())
+        launchwait.watch_and_resync(self.prefix, v.manager_exe_names(), before=before)
         self.toast(f"{v.manager_name} is starting…"); self.starting(v.manager_name, seconds=30); t0 = time.time()
         self.wait_cursor_until_window(v.manager_exe_names(), v.manager_name)
         self._guard_launch(v.manager_exe_names(), v.manager_name, lambda: v.launch_manager(self.prefix))
+        def in_use():
+            # The manager updating itself or a product while the vendor's files are
+            # held (a plugin in a DAW, its helper): say so the moment it starts.
+            from . import inuse
+            inuse.watch(self.prefix, v, lambda: proc.poll() is None, lambda h, _inst: ui(lambda: self.files_in_use(h)))
+        threading.Thread(target=in_use, daemon=True, name="in-use-watch").start()
         def watch():
             # While the manager runs: rescue an install it drives that stopped making
             # progress, and bridge plugins as they appear (people install a product and
@@ -1152,6 +1414,14 @@ class Window(Adw.ApplicationWindow):
         g = Adw.PreferencesGroup(title="Speed")
         g.add(_row("Speed up plugins", "Turns on the kernel's ntsync driver, so plugins with many threads (Kontakt) waste less CPU. Asks for your password once.",
                    "power-profile-performance-symbolic", lambda: self.enable_ntsync()))
+        page.add(g)
+        g = Adw.PreferencesGroup(title="Repair")
+        g.add(_row(RESTART_WINE, "When Windows programs no longer open, or open without a window. "
+                   "Closes every Windows program and plugin, then starts Wine again.",
+                   "view-refresh-symbolic", self.restart_wine))
+        g.add(_row(CLOSE_HELPERS, "When a vendor’s update says a file is in use or access is denied. "
+                   "Stops background helpers such as Arturia’s Software Center Agent; plugins in a DAW are left alone.",
+                   "process-stop-symbolic", self.close_vendor_helpers))
         page.add(g)
         g = Adw.PreferencesGroup(title="Audio", description="Programs already get sound through Wine's normal audio. WineASIO is an extra for programs "
                                  "that only use ASIO (Cubase) when you need less delay or more channels.")
@@ -1299,6 +1569,7 @@ class App(Adw.Application):
             webview2.software_gl(wine.Prefix(paths.PREFIX, b) if b else None)))
         sg.connect("change-state", lambda act, val: self.win.set_software_gl(act, val.get_boolean())); self.add_action(sg)
         for name, cb in (("setup", lambda *_: self.win.run_setup()), ("about", self.about), ("teardown", lambda *_: self.win.remove_environment()),
+                         ("copyto", lambda *_: self.win.copy_to()), ("copyfrom", lambda *_: self.win.copy_from()),
                          ("menu", lambda *_: self.win.run_bg("Updating the app menu", lambda r: menu.sync(self.win.prefix, r)))):
             act = Gio.SimpleAction(name=name); act.connect("activate", cb); self.add_action(act)
         for i, page in enumerate(("plugins", "programs", "install", "health"), start=1):

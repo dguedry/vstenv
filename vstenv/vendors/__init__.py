@@ -93,6 +93,12 @@ class Vendor:
         """Version advice for the user (newer available, known bad), or None."""
         return None
     def manager_exe_names(self) -> tuple[str, ...]: return ()
+    def helper_exe_names(self) -> tuple[str, ...]:
+        """Background helpers of this vendor that keep its files in use and are
+        safe to stop (whatever needs one starts it again): the vendor's own
+        updates cannot replace them while they run (inuse.py). Not the manager,
+        not a plugin, not a service the hardware depends on."""
+        return ()
     def manager_running(self, p: "Prefix") -> bool:
         return any(p.is_running(x) for x in self.manager_exe_names())
     def accepts_manager_installer(self, f: Path) -> bool: return False
@@ -110,6 +116,9 @@ class Vendor:
     def products(self, p: "Prefix") -> list[Product]: return []
     def programs(self, p: "Prefix") -> list: return []        # extra Program sources (programs.py)
     def plugin_dirs(self) -> list[str]: return []              # prefix-relative dirs to bridge, beyond the standard ones
+    # Prefix-relative folders whose .vst3/.clap files belong to an application and
+    # load only inside it (a DAW's own effects): plugin discovery leaves them out.
+    def private_plugin_dirs(self) -> list[str]: return []
     def content_dirs(self, p: "Prefix") -> list[str]: return []   # Windows paths of libraries, maybe outside the prefix
     def pending_manager_update(self, p: "Prefix") -> "Path | None":
         """An update the manager downloaded for itself but has not installed.

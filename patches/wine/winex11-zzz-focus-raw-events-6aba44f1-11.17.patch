@@ -1,0 +1,137 @@
+Backport of upstream Wine commit 6aba44f1b2894e2dce42d4a7822ba4d677a46b7e
+(first released in wine-11.18), unchanged; applies to 11.17 with line offsets.
+https://gitlab.winehq.org/wine/wine/-/commit/6aba44f1
+Wine-Bug: https://bugs.winehq.org/show_bug.cgi?id=60290
+Drop it when the pinned Wine is 11.18 or newer.
+
+From 6aba44f1b2894e2dce42d4a7822ba4d677a46b7e Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?R=C3=A9mi=20Bernon?= <rbernon@codeweavers.com>
+Date: Sat, 5 Sep 2026 09:08:03 +0200
+Subject: [PATCH] winex11: Don't ignore some focus events wrt. XI2 raw mouse
+ events.
+
+In particular we might receive FocusOut events for destroyed windows,
+and the root window user counter should be decremented.
+
+Wine-Bug: http://bugs.winehq.org/show_bug.cgi?id=60290
+---
+ dlls/winex11.drv/event.c | 32 ++++++++++++++++++++++----------
+ dlls/winex11.drv/mouse.c |  8 ++++++--
+ 2 files changed, 28 insertions(+), 12 deletions(-)
+
+diff --git a/dlls/winex11.drv/event.c b/dlls/winex11.drv/event.c
+index 38ad7f89d66..884814b3557 100644
+--- a/dlls/winex11.drv/event.c
++++ b/dlls/winex11.drv/event.c
+@@ -691,9 +691,19 @@ static BOOL X11DRV_FocusIn( HWND hwnd, XEvent *xev )
+     XFocusChangeEvent *event = &xev->xfocus;
+     BOOL was_grabbed;
+ 
++    TRACE( "window %p/%lx FocusIn serial %lu, detail %s, mode %s, foreground %p\n", hwnd, event->window,
++           event->serial, focus_details[event->detail], focus_modes[event->mode], foreground );
++
+     if (event->detail == NotifyPointer) return FALSE;
+-    if (!hwnd) return FALSE;
++    if (event->mode != NotifyWhileGrabbed && event->detail != NotifyVirtual && event->detail != NotifyNonlinearVirtual)
++        x11drv_xinput2_enable( event->display, DefaultRootWindow( event->display ) );
+ 
++    if (!hwnd)
++    {
++        WARN( "Ignoring destroyed window %p/%lx FocusIn serial %lu, detail %s, mode %s, foreground %p\n",
++              hwnd, event->window, event->serial, focus_details[event->detail], focus_modes[event->mode], foreground );
++        return FALSE;
++    }
+     if (window_has_pending_wm_state( hwnd, -1 ))
+     {
+         WARN( "Ignoring window %p/%lx FocusIn serial %lu, detail %s, mode %s, foreground %p during WM_STATE change\n",
+@@ -701,9 +711,6 @@ static BOOL X11DRV_FocusIn( HWND hwnd, XEvent *xev )
+         return FALSE;
+     }
+ 
+-    TRACE( "window %p/%lx FocusIn serial %lu, detail %s, mode %s, foreground %p\n", hwnd, event->window,
+-           event->serial, focus_details[event->detail], focus_modes[event->mode], foreground );
+-
+     /* when focusing in the virtual desktop window, re-apply the cursor clipping rect */
+     if (is_virtual_desktop() && hwnd == NtUserGetDesktopWindow()) reapply_cursor_clipping();
+     if (hwnd == NtUserGetDesktopWindow()) return FALSE;
+@@ -717,7 +724,6 @@ static BOOL X11DRV_FocusIn( HWND hwnd, XEvent *xev )
+     /* ignore wm specific NotifyUngrab / NotifyGrab events w.r.t focus */
+     if (event->mode == NotifyGrab || event->mode == NotifyUngrab) return FALSE;
+ 
+-    x11drv_xinput2_enable( event->display, DefaultRootWindow( event->display ) );
+     xim_set_focus( hwnd, TRUE );
+ 
+     if (use_take_focus) return TRUE;
+@@ -776,6 +782,9 @@ static BOOL X11DRV_FocusOut( HWND hwnd, XEvent *xev )
+     HWND foreground = NtUserGetForegroundWindow();
+     XFocusChangeEvent *event = &xev->xfocus;
+ 
++    TRACE( "window %p/%lx FocusOut serial %lu, detail %s, mode %s, foreground %p\n", hwnd, event->window,
++           event->serial, focus_details[event->detail], focus_modes[event->mode], foreground );
++
+     if (event->detail == NotifyPointer)
+     {
+         if (!hwnd && event->window == x11drv_thread_data()->clip_window)
+@@ -787,8 +796,15 @@ static BOOL X11DRV_FocusOut( HWND hwnd, XEvent *xev )
+         }
+         return TRUE;
+     }
+-    if (!hwnd) return FALSE;
++    if (event->mode != NotifyWhileGrabbed && event->detail != NotifyVirtual && event->detail != NotifyNonlinearVirtual)
++        x11drv_xinput2_disable( event->display, DefaultRootWindow( event->display ) );
+ 
++    if (!hwnd)
++    {
++        WARN( "Ignoring destroyed window %p/%lx FocusOut serial %lu, detail %s, mode %s, foreground %p\n",
++              hwnd, event->window, event->serial, focus_details[event->detail], focus_modes[event->mode], foreground );
++        return FALSE;
++    }
+     if (window_has_pending_wm_state( hwnd, NormalState )) /* ignore FocusOut only if the window is being shown */
+     {
+         WARN( "Ignoring window %p/%lx FocusOut serial %lu, detail %s, mode %s, foreground %p during WM_STATE change\n",
+@@ -802,16 +818,12 @@ static BOOL X11DRV_FocusOut( HWND hwnd, XEvent *xev )
+         return FALSE;
+     }
+ 
+-    TRACE( "window %p/%lx FocusOut serial %lu, detail %s, mode %s, foreground %p\n", hwnd, event->window,
+-           event->serial, focus_details[event->detail], focus_modes[event->mode], foreground );
+-
+     /* in virtual desktop mode or when keyboard is grabbed, release any cursor grab but keep the clipping rect */
+     keyboard_grabbed = event->mode == NotifyGrab || event->mode == NotifyWhileGrabbed;
+     if (is_virtual_desktop() || keyboard_grabbed) ungrab_clipping_window();
+     /* ignore wm specific NotifyUngrab / NotifyGrab events w.r.t focus */
+     if (event->mode == NotifyGrab || event->mode == NotifyUngrab) return FALSE;
+ 
+-    x11drv_xinput2_disable( event->display, DefaultRootWindow( event->display ) );
+     focus_out( event->display, hwnd );
+     return TRUE;
+ }
+diff --git a/dlls/winex11.drv/mouse.c b/dlls/winex11.drv/mouse.c
+index fdd796ec29f..efcab915ff9 100644
+--- a/dlls/winex11.drv/mouse.c
++++ b/dlls/winex11.drv/mouse.c
+@@ -336,7 +336,9 @@ void x11drv_xinput2_enable( Display *display, Window window )
+ 
+     if (window == DefaultRootWindow( display ))
+     {
+-        if (x11drv_thread_data()->root_window_users++) return;
++        struct x11drv_thread_data *data = x11drv_thread_data();
++        TRACE( "Incrementing root_window_users to %d\n", data->root_window_users + 1 );
++        if (data->root_window_users++) return;
+         XISetMask( mask_bits, XI_DeviceChanged );
+         XISetMask( mask_bits, XI_RawMotion );
+         XISetMask( mask_bits, XI_RawButtonPress );
+@@ -370,7 +372,9 @@ void x11drv_xinput2_disable( Display *display, Window window )
+ 
+     if (window == DefaultRootWindow( display ))
+     {
+-        if (--x11drv_thread_data()->root_window_users) return;
++        struct x11drv_thread_data *data = x11drv_thread_data();
++        TRACE( "Decrementing root_window_users to %d\n", data->root_window_users - 1 );
++        if (--data->root_window_users) return;
+         XISetMask( mask_bits, XI_DeviceChanged );
+     }
+ 
+-- 
+GitLab
+

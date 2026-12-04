@@ -247,6 +247,25 @@ def invalidate():
     """Forget the cached program list (after an install, uninstall or repair)."""
     _CACHE.clear()
 
+def program_files_stamp(p: Prefix) -> tuple:
+    """Modification times of Program Files, Program Files (x86) and the folders
+    two levels inside them: an install or uninstall changes one of these. The
+    page refreshes key their slower scans of those trees on it (webview2.host_exes,
+    dcomp's bundled-runtime scan), about 200 stats instead of a full walk."""
+    out = []
+    for base in ("Program Files", "Program Files (x86)"):
+        root = p.drive_c / base
+        try: out.append((base, root.stat().st_mtime_ns))
+        except OSError: continue
+        try:
+            for d in root.iterdir():
+                if not d.is_dir(): continue
+                out.append((d.name, d.stat().st_mtime_ns))
+                try: out.extend((f"{d.name}/{x.name}", x.stat().st_mtime_ns) for x in d.iterdir() if x.is_dir())
+                except OSError: pass
+        except OSError: pass
+    return tuple(sorted(out))
+
 def installed(p: Prefix, fresh: bool = False) -> list[Program]:
     """Programs in the prefix, merged from the registry and Start Menu shortcuts.
 
@@ -335,8 +354,12 @@ def run(p: Prefix, prog: Program, reporter=None):
     from . import vendors
     v = vendors.for_program(prog)
     if v is not None and "vendor" in prog.sources and v.is_manager_program(prog):
+        before = launchwait.running_pids(p, v.manager_exe_names())
         proc = v.launch_manager(p, r)          # the vendor's manager has its own launch fixes
-        proc.vstenv_window_watch = launchwait.watch_and_resync(p, v.manager_exe_names())
+        proc.vstenv_window_watch = launchwait.watch_and_resync(p, v.manager_exe_names(), before=before)
+        if v.helper_exe_names():   # its updates stop on "files in use": say so when one starts (inuse.py)
+            from . import inuse
+            proc.vstenv_inuse_watch = inuse.notify_while_running(p, v, proc)
         return proc
     why = v.cannot_run(p, prog) if v is not None else None
     if why: raise RuntimeError(f"{prog.name} cannot run here: {why}")
@@ -362,6 +385,7 @@ def run(p: Prefix, prog: Program, reporter=None):
         renv = recipes.program_env(p, prog.exe.rsplit("\\", 1)[-1])
         if renv: env = {**(env or {}), **renv}; r.log("this program's settings: " + ", ".join(f"{k}={val}" for k, val in renv.items()))
     except Exception: pass                      # a setting that cannot be read never blocks a launch
+    before = launchwait.running_pids(p, (prog.exe.rsplit("\\", 1)[-1],))   # already open: raised below if no new window
     proc = p.spawn(argv, cwd=str(cwd) if cwd and cwd.is_dir() else None, env=env)
     if v is not None and type(v).watch_program is not vendors.Vendor.watch_program:
         # this vendor observes the live program (Vendor.watch_program). Daemon
@@ -374,7 +398,7 @@ def run(p: Prefix, prog: Program, reporter=None):
         t.start(); proc.vstenv_watch = t
     # The WM may maximize the window on sight, leaving Wine's idea of its position
     # stale and the pointer off (see launchwait.resync_if_maximized).
-    proc.vstenv_window_watch = launchwait.watch_and_resync(p, (prog.exe.rsplit("\\", 1)[-1],))
+    proc.vstenv_window_watch = launchwait.watch_and_resync(p, (prog.exe.rsplit("\\", 1)[-1],), before=before)
     r.ok(prog.exe); return proc
 
 _MSI_BY_CODE = re.compile(r"msiexec(?:\.exe)?\s+/[ix]\s*(\{[0-9a-f-]{36}\})", re.I)

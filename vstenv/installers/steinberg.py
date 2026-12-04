@@ -127,6 +127,12 @@ def _minor_update(p: Prefix, msi: Path) -> bool:
         return any(code in (x.uninstall or "").lower() and _vtuple(x.version) != _vtuple(ver) for x in programs.installed(p, fresh=True))
     except Exception: return False
 
+def _log_says_installed(log: Path) -> bool:
+    """A verbose msiexec log whose INSTALL action ended with success (1)."""
+    try: tail = log.read_bytes()[-4000:].decode("latin-1")
+    except OSError: return False
+    return re.search(r"Action ended [^:]*:\d\d:\d\d: INSTALL\. Return value 1\.", tail) is not None
+
 def install(p: Prefix, pkg: Path, reporter=None) -> dict:
     """Extract a package and install its MSIs silently. Returns a summary dict."""
     r = null_reporter(reporter); paths.ensure_dirs()
@@ -137,7 +143,9 @@ def install(p: Prefix, pkg: Path, reporter=None) -> dict:
         if s.prerun: r.log(f"{s.title}: skipping prerun script(s) {', '.join(s.prerun)} (only stop running Steinberg processes)")
         done, failed = [], []
         for name in s.msis:
-            msi = _find_msi(d, name, getattr(s, "search", []))
+            # Cubase 16 keeps setup.xml in "Additional Content/Installer Data" and its
+            # MSI beside that folder, so look through the whole package last
+            msi = _find_msi(d, name, getattr(s, "search", [])) or next(iter(sorted(work.rglob(name))), None)
             r.step(f"Installing {name}")
             if msi is None: r.fail("not in the package"); failed.append(name); continue
             have = _already_newer(p, msi)
@@ -147,6 +155,11 @@ def install(p: Prefix, pkg: Path, reporter=None) -> dict:
             cp = p.run(["msiexec", "/i", str(msi), "/qn", "/l*v", p.to_win(log), *extra], timeout=3600, cwd=str(msi.parent))
             if cp.returncode in (0, 3010, 1638):          # ok, ok-needs-reboot, same-or-newer already installed
                 r.ok("installed" if cp.returncode != 1638 else "already installed"); done.append(name); log.unlink(missing_ok=True)
+            elif _log_says_installed(log):
+                # Cubase 16 (2026-11-30): the install finished ("INSTALL. Return value 1")
+                # and msiexec still exited 194, crashing on its way out
+                r.ok(f"installed (msiexec exited {cp.returncode} afterwards; its log says the install finished)")
+                done.append(name)
             else:
                 r.fail(f"msiexec exit {cp.returncode} (log: {log.name})"); failed.append(name)
         if s.library: r.log(f"{s.title}: {len(s.library)} VST Sound content entries are left for the Steinberg Library Manager")

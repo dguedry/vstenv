@@ -37,7 +37,7 @@ FIXES = {"dcomp.dll": "DirectComposition (Steinberg's VSTGUI: HALion Sonic 7, Cu
          "dxgi.dll": "DXGI composition swapchains that present into the host window (JUCE 8 apps like the Spitfire app), and follow the app's resizes (TONEX drew pixelated after a resize)",
          "wined3d.dll": "keep-back-buffers swapchains and the composition GL present path (composition swapchains)",
          "win32u.dll": "window and OpenGL plumbing for composition swapchains",
-         "d2d1.dll": "Direct2D's copy blend mode (JUCE 8 plugins clear cached images with it; Minimal Audio's readouts smeared when they changed), and the shaders every drawing context needs are made once per device (Squash made them 190 times a second)",
+         "d2d1.dll": "Direct2D's copy blend mode (JUCE 8 plugins clear cached images with it; Minimal Audio's readouts smeared when they changed), and the shaders every drawing context needs are made once per device (Squash made them 190 times a second); shapes are drawn from a reused upload buffer instead of a new pair of buffers each and its D3D state is swapped in once per drawing session instead of twice per shape (Squash: 107% → 57% of a core)",
          "dwrite.dll": "font fallback reads an app's text once, as Windows does (SINE Player 1.4.5 crashed at start: JUCE has its text at position 0 only)",
          "sensapi.dll": "\"is the network up?\" answers the way Windows does (KORG Software Pass said \"No Internet Connection\")",
          "ntdll.dll": "a plugin host can hide Wine from JUCE 8.0.13 plugins (Minimal Audio's sign-in panel and interface stayed empty), and DXVK no longer spins the CPU while it waits for the next screen refresh (SINE Player, Hammond B-3X: 40% of a core per open plugin)",
@@ -54,9 +54,9 @@ FIXES = {"dcomp.dll": "DirectComposition (Steinberg's VSTGUI: HALion Sonic 7, Cu
          "wineasio.dll": "WineASIO's PE half: an ASIO driver over JACK/PipeWire for low-latency audio (Cubase); off until `vstenv wineasio enable`",
          "x86_64-unix/wineasio.dll.so": "WineASIO's unix half, under the name Wine loads it by",
          "nirescan.exe": "NI controllers plugged in after Wine started are seen (Komplete Kontrol keyboards, Maschine; from ni-wine)",
-         "x86_64-unix/winex11.so": "a cursor set from another process shows as an arrow, not nothing (WebView2 windows: Minimal Hub); a dropped file's dialog takes clicks, one taskbar click restores a minimized window, and closing a window ends its open menu first (Cubase 14)",
+         "x86_64-unix/winex11.so": "a cursor set from another process shows as an arrow, not nothing (WebView2 windows: Minimal Hub); a dropped file's dialog takes clicks, one taskbar click restores a minimized window, and closing a window ends its open menu first (Cubase 14); clicks in other programs no longer reach a Wine program behind them, and the click that brings one forward is not lost (Cubase 16 jumped in front and opened help tabs); JUCE popup menus stay open (Arturia V Collection ≡ menus closed at once, #44)",
          "x86_64-unix/win32u.so": "menu icons keep their alpha (32-bit menu bitmaps are alpha-blended); built with FreeType and fontconfig",
-         "bin/wineserver": "in a program whose audio_helpers setting is on, threads at priority 15 and up (the audio workers) run SCHED_FIFO 70-80 where RLIMIT_RTPRIO allows (WineASIO at 64 samples dropped periods)"}
+         "bin/wineserver": "a plugin's new threads start at normal priority, as on Windows, instead of inheriting the bridge's realtime policy (twelve SINE Players' busy workers froze the desktop and caused xruns, #41); time-critical ones get the strongest nice value; WINE_KEEP_INHERITED_RT=1 keeps the old inheritance; in a program whose audio_helpers setting is on, threads at priority 15 and up (the audio workers) run SCHED_FIFO 70-80 where RLIMIT_RTPRIO allows (Cubase on WineASIO at 64 samples dropped periods)"}
 
 def dest(build: wine.WineBuild, name: str) -> Path:
     """Where a packaged file goes in the Wine build: a bare name is a 64-bit PE

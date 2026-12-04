@@ -7,7 +7,7 @@ Linux DAW or plugin host (REAPER, Bitwig, Ardour,
 [StageRig](https://github.com/dguedry/stagerig) and others) like any other plugin. It can
 install them from a vendor's own app, like Native Access, or from a plain
 installer you downloaded. It sets up and repairs the Windows compatibility layer
-(Wine) for you, along with the many fixes plugins need under it, so you never
+([Wine](https://www.winehq.org/)) for you, along with the many fixes plugins need under it, so you never
 have to deal with it yourself.
 
 It works with Native Instruments, IK Multimedia, Steinberg, KORG, Arturia,
@@ -159,6 +159,14 @@ manages it for you. For playing live, the sister project
 [StageRig](https://github.com/dguedry/stagerig) is a performance host that
 loads these plugins too.
 
+StageRig on video:
+[Getting started](https://youtu.be/Sr8G9v3juow) (7 min) ·
+[Songs Deep Dive](https://youtu.be/Dzg-mLhxl9g) ·
+[Backing Tracks and Vamps](https://youtu.be/HX7nikxUgh8) ·
+[Program Changes: a Sound, the Part, or the Song](https://youtu.be/Hr49B8ll1YY) ·
+[More Inputs, Footswitches, Knobs and MIDI Out](https://youtu.be/ZqcZiUOXNwM) ·
+[One Kontakt, Many Sounds](https://youtu.be/avoNLoR18ag)
+
 ## When something doesn't work
 
 1. **Look at the Health tab.** It checks everything the app depends on and tells
@@ -170,12 +178,23 @@ loads these plugins too.
    it helps. Change one at a time, press **Apply**, then start the program (or
    reload the plugin) and look. The dialog keeps a list of **what you have
    tried**: say **It helped** to keep a change, or **No, undo it** to put it
-   back. **Share this recipe…** sends your fix to the project, so it can reach
-   everyone else too.
+   back. **Share this recipe…** sends your fix to the
+   [community library](https://stagerig.org/library.html#recipes). Recipes
+   other people shared for the same program or plugin are listed there too,
+   the most starred first. None is used unless you press **Use it**; if it
+   works for you, give it a star so the next person knows which to trust. Sharing and starring sign you in once: with Google in your browser, or,
+   without a Google account, with a six-digit code the library mails to your
+   address. Nothing about you goes with a recipe but your first name.
 3. **An installer that fails:** the app explains what went wrong where it can,
-   and offers ways to run it again, with the most likely one first. **Share this
-   failure…** reports it.
-4. **Still stuck?** Click **Save a diagnostic report** on the Health tab, and
+   and offers ways to run it again, with the most likely one first. A way that
+   worked can be shared like a recipe; **Share this failure…** reports one that
+   did not, as an issue on GitHub.
+4. **An update that says a file is in use, or "access denied":** a vendor's
+   plugin loaded in your DAW, or its background helper, still has the file open.
+   The app tells you when such an update starts, names the plugins to remove
+   from your project, and offers **Close helpers**. Then press **Retry** in the
+   installer. **Health → Close vendor helpers** does the same at any time.
+5. **Still stuck?** Click **Save a diagnostic report** on the Health tab, and
    [open an issue](https://github.com/dguedry/vstenv/issues) with it attached.
    The report leaves out your serial numbers, licence tokens and home folder path.
 
@@ -187,10 +206,6 @@ Known problems and what to do:
 - **On GNOME, a program starts but its window never appears**, and then no
   other Windows window appears either: this is a GNOME problem the app can't
   fix. Log out and back in.
-- **SINE Player's sign-in fields don't show what you type.** The typing does
-  work: click the email field, type your email, click the password field, type
-  your password, then click Activate. Red text under the button tells you if
-  you made a typo.
 - **32-bit plugins aren't supported.** Use the 64-bit version, which almost
   every current plugin has.
 
@@ -216,7 +231,7 @@ on Windows:
 | Audio Modeling | Software Center | The Center reports its installs as failed; the app finishes them and tells you |
 | Minimal Audio | Minimal Hub | |
 | Mercurial Tones | Mercurial Tones Hub | |
-| Orchestral Tools | SINE Player | Sign-in fields don't show your typing (see above) |
+| Orchestral Tools | SINE Player | |
 | Spitfire Audio | Spitfire Audio app | |
 | Roland | Roland Cloud Manager | |
 | Rayzoon | Jamstix 4 Manager | |
@@ -247,6 +262,41 @@ listed? It may well work: try it, and please
 Uninstalling the Flatpak alone does **not** remove the Windows folder, and
 neither does deleting the app's data with `--delete-data`. Use **Remove the
 environment…** first.
+
+## Moving to a new computer
+
+☰ → **Copy to another computer…** takes everything along: programs,
+plugins, the libraries inside the environment, sign-ins and activations. It
+also lists any sample libraries the environment uses from elsewhere on the
+computer (another drive, a folder in your home), and you choose which of
+those come too. Close your DAW and Windows programs first, then pick one:
+
+- **Save to a file**, on a USB disk or another drive. On a drive that can't
+  hold files over 4 GB, the copy is saved in numbered parts; bring all of
+  them. On the new computer, install the app, then ☰ → **Copy from another
+  computer…** and open the file.
+- **Send over the network (SSH)**: type the new computer's user and name
+  (`alex@studio-pc.local`) and that user's password. The new computer needs
+  SSH turned on (the `openssh-server` package) and `rsync`. If the transfer
+  stops, send again and it picks up where it left off. When the app next
+  opens on the new computer, it offers to finish.
+
+On the new computer the app fits the copy to that machine: your user name,
+home folder, drive letters, and where each library went (you can choose a
+place for each one). Then it sets up Wine and puts the plugins in your DAW
+folders. If the new computer already had an environment, it is renamed and
+kept, not deleted.
+
+**Licences:** the copy keeps the old computer's Windows identity, so your
+activations come along. That also means **you can no longer use the
+environment on the old computer**: two computers presenting the same identity
+can get licences deactivated or flagged. Afterwards the old computer shows a
+reminder with a button to remove the environment there. A vendor that also
+checks the hardware may ask you to sign in once on the new computer.
+
+From a terminal: `vstenv copy libraries`, `vstenv copy file <folder>`,
+`vstenv copy ssh <user@computer> --ask-password`, and on the new computer
+`vstenv import [file]`.
 
 ## Your files and disk space
 

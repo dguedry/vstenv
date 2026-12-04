@@ -230,18 +230,12 @@ silent SWAM instrument is usually by design — they need an expression signal
 (CC11) to make sound, so raise the Expression slider in the plugin or map a
 controller to it.
 
-One known quirk: **SINE Player's login takes your typing but does not display
-it.** The login card is native JUCE (not the embedded browser, as it long
-looked): the fields receive every keystroke and the whole flow works — typing a
-bad address and pressing Activate answers "Email is missing @ or domain", and
-made-up credentials come back from Orchestral Tools' servers as "User not found
-or invalid credentials". Only the glyphs inside the editable fields never draw
-(a Wine Direct2D editable-text gap; everything else, including the red
-responses, renders). So you can sign in blind: click the upper field, type your
-email, click the lower field, type your password, click Activate — the red text
-under the button tells you if a typo slipped in. Once signed in, the bridged
-SINE Player plugin plays in a Linux DAW as usual. (Authorizing once on a
-Windows machine or VM also still works, if you prefer not to type blind.)
+SINE Player's login card is native JUCE (not the embedded browser, as it long
+looked). Its fields used to take every keystroke without drawing the text; the
+Direct2D fixes since then (the copy blend mode among them) made editable JUCE
+text fields draw, so the sign-in works as on Windows (re-checked 2026-12-02 with
+SINE 1.4.3's search field). Once signed in, the bridged SINE Player plugin plays
+in a Linux DAW as usual.
 
 Two SINE rough edges remain after signing in. Close the "getting started"
 video with its own ✕ before switching tabs — while it is open, tab clicks are
@@ -275,7 +269,7 @@ through yabridge, including [StageRig](https://github.com/dguedry/stagerig).
 | Minimal Audio | Minimal Hub 1.1.11 (Tauri + WebView2) | Installed as a program from its download; signs in and shows the account's library, drawn through software rendering (solid black without it); installs Squash 1.4 through its PowerShell-driven install script (carried out by the app's PowerShell replacement), bridged as VST3 and VST2. Squash 1.4 in Reaper shows its interface and its Get Started and Log In screens (it was an empty gray card before); signing in and using it not yet verified |
 | KORG (no module: plain Windows program) | KORG Software Pass 1.3.16 (JUCE), TRITON 1.4.7 | Opened on "No Internet Connection" until the patched `sensapi.dll` (Wine's `IsNetworkAlive` left a stale last error); signs in through the browser, the `kchub://` callback reaching it through the handler made for any scheme a program registers; installs TRITON as VST3, VST2 and standalone. TRITON loads in StageRig (about 20 s to load) and its standalone plays |
 | Rayzoon (no module: plain Windows program) | Jamstix 4 Manager 1.3.0, run from the Install tab | Opens and draws correctly through its GDI+ canvas (a 32-bit FireMonkey program: it needed the 32-bit DXVK DLLs to start and the FireMonkey override to draw); downloads and installs Jamstix 4 and audioM8 as 64-bit VST2, bridged when the Manager closes. The plugin's editor opens embedded in Reaper and takes clicks, in both of Jamstix's modes; playing a song and hearing audio not yet verified |
-| Orchestral Tools (no module: plain Windows installer) | SINE Player (JUCE + WebView2) | Installs and bridges; sign-in works against Orchestral Tools' servers, typed blind — the fields take input but do not display it (see "WebView2 apps"); the Store browses and the tips video plays; a web tab's page sticks over the native views until a restart |
+| Orchestral Tools (no module: plain Windows installer) | SINE Player (JUCE + WebView2) | Installs and bridges; sign-in works against Orchestral Tools' servers; the Store browses and the tips video plays; a web tab's page sticks over the native views until a restart |
 | Gig Performer (no module: plain Windows installer) | Gig Performer 5 (5.3.3) installer, run from the Install tab | Installs and runs as a standalone host under Wine, OpenGL interface and all. Its window is maximized by the window manager on sight, which left Wine's idea of its position stale and the pointer landing off its targets; the app now resyncs the window as it appears, so clicks land where the pointer is |
 
 Health lists every check behind these; when one fails it names the fix.
@@ -339,18 +333,41 @@ Health lists every check behind these; when one fails it names the fix.
   `yabridge.toml`. yabridge applies the first section that matches, so any
   section you write yourself above that block still takes precedence.
 - **Recipes** — a setting that fixed something for you can fix it for the
-  next person. *Share this recipe…* in the Troubleshoot dialog opens a
-  prefilled issue on this project's GitHub in your browser, with the
-  settings, your one-line description of the symptom and the facts a
-  maintainer needs (vstenv, Wine and DXVK versions, GPU, session type);
-  nothing is sent until you press Submit there. Merged recipes live in
-  [`vstenv/recipes.json`](../vstenv/recipes.json); the app ships a copy and
-  fetches a newer one from the repository at setup, so a recipe reaches
-  everyone without a release. A recipe can only set values from the fixed
-  menu above — no commands, no paths — so the worst a bad one can do is make
-  one program draw wrong until it is reset. The built-in detection stays the
-  default; a recipe narrows it for one named program or plugin. No recipe is
-  needed for the vendor fixes in "What needs help": those are not settings.
+  next person. *Share this recipe…* in the Troubleshoot dialog sends it to
+  the community library (`library.stagerig.org`, the same service that keeps
+  StageRig's shared sounds; `vstenv/library.py` is the client, and the API is
+  described in stagerig.org's `library/SCHEMA.md`): the settings, your
+  one-line description of the symptom and the facts the next person needs
+  (vstenv, Wine and DXVK versions, GPU, session type, distribution). It is
+  published the moment it is sent. The app fetches what the library has at
+  setup and once a day (`~/.local/share/vstenv/recipes.json`, the most starred
+  recipe per program, and `recipes-offered.json`, every recipe per program), so
+  a recipe is offered to everyone within a day, without a release. Offered, not
+  applied: the app applies by itself only what ships with it
+  ([`vstenv/recipes.json`](../vstenv/recipes.json), the project's own). The
+  Troubleshoot dialog lists the library's recipes for that program under *From
+  other players*, the most starred first (a star is one person it worked for,
+  less those who said it did not; one more people found wanting than helped by
+  is not shown). *Use it* copies a recipe's settings into your own choices, so
+  it goes on the list of what you tried and *No, undo it* takes it back; a
+  recipe for an installer is the first option when that installer fails. *★ It
+  worked* and *It did not* are your vote. From a terminal: `vstenv recipe show`
+  lists the offer, `recipe use` takes it, `recipe vote` votes. Sharing and voting sign you in with
+  Google once, in the browser (the same loopback flow StageRig uses: Google
+  sends the browser back to a page the app serves on 127.0.0.1 for a moment,
+  and the library trades the code for a session, since Google's desktop
+  clients need a secret for that and the secret lives only there). Where the
+  library can send mail, the sign-in dialog also offers a code by email, for
+  people without a Google account: the library mails six digits, typed into
+  the dialog (`library.email_start` / `email_finish`; `vstenv recipe signin
+  --email you@example.org`). The address is sent to the library for that one
+  mail and kept by neither side. A recipe
+  can only set values from the fixed menu above — no commands, no paths —
+  and the app cleans the fetched table against that menu again, so the worst
+  a bad one can do is make one program draw wrong until it is reset. The
+  built-in detection stays the default; a recipe narrows it for one named
+  program or plugin. No recipe is needed for the vendor fixes in "What needs
+  help": those are not settings.
 - **A failed install ends in things to try, not a toast.** The installer's
   output is kept (`logs/install-<file>.log`) and every attempt is journaled
   (`logs/installs.jsonl`). When one fails, the app says what the exit code and
@@ -514,6 +531,42 @@ say the same thing first: most programs do not need this, and it is worth
 trying only for the symptom it describes — a program's own menus flashing and
 closing as soon as they open. Turned on where it is not needed, it costs the
 desktop's window controls for nothing.
+
+**Copying to another computer** (`vstenv/transfer.py`). A copy is the prefix,
+the app's settings, and any outside sample libraries the person picks; the
+app's Wine, logs and downloads stay behind, because the new computer
+provisions its own. Outside libraries are found from drive letters that
+point at a folder, links in `drive_c` that leave it, and folders named
+through a drive letter in the registry or in settings files (`.xml`,
+`.json`, `.ini` and similar). User folders, fonts, system paths and the
+app's own folders don't count. A copy travels in one of two ways:
+
+- As an uncompressed tar. The manifest comes first and an end marker last,
+  so a cut-short copy is refused. A new part starts when the drive answers
+  `EFBIG` (FAT32's 4 GB limit).
+- With rsync over SSH into `~/.cache/vstenv/incoming` on the other
+  computer. The manifest is sent last, which marks the copy complete. The
+  password goes through a one-line `SSH_ASKPASS` script.
+
+On import, the following are rewritten in the registry (doubled
+backslashes), in settings files (one or two backslashes, or forward slashes,
+UTF-8 or UTF-16) and in the app's own files:
+
+- `drive_c/users/<user>`, renamed to `$USER` (the name Wine uses);
+- `C:\users\<user>`;
+- `Z:\<old home>` and `/<old home>`;
+- the app's data folder;
+- each library's old and new place.
+
+Drive letters and absolute links are re-pointed. The old machine's disk
+devices (`d::`) are dropped, and Wine's mount manager makes its own.
+Binary registry values are left alone. The registry is otherwise kept
+whole, MachineGuid included, so activations carry over. That is why the
+source computer gets a marker (`copied-away.json`): it drives a banner and
+a Health check saying the old copy must not be used. An environment already
+on the new computer is renamed to `prefix.before-copy-<time>`, not deleted,
+and is put back if unpacking fails. Then setup and the after-install pass
+run as on any start.
 
 **Vendor modules.** `vstenv/vendors/__init__.py` defines the interface; the
 core calls it and never names a vendor. A module says what its manager is and
