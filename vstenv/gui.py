@@ -5,7 +5,7 @@ from pathlib import Path
 import gi
 gi.require_version("Gtk", "4.0"); gi.require_version("Adw", "1")
 from gi.repository import Adw, GLib, Gtk, Gio, Gdk
-from . import __version__, APP_ID, APP_NAME, paths, wine, yabridge, doctor, programs, setup, vendors, menu, runtime, dcomp, unmanaged, recipes, webview2, plugfiles, library
+from . import __version__, APP_ID, APP_NAME, paths, wine, yabridge, doctor, programs, setup, vendors, menu, runtime, dcomp, unmanaged, recipes, webview2, plugfiles, library, downloadslib
 from .progress import Reporter, OK, FAIL, SKIP, RUN
 from .filtering import Filter
 
@@ -652,6 +652,9 @@ class Window(Adw.ApplicationWindow):
         # the plugins with the system Wine. Health has said so since v0.1.142, where it was missed (#37).
         self.sysyab_banner = Adw.Banner(revealed=False, button_label="Details"); box.append(self.sysyab_banner)
         self.sysyab_banner.connect("button-clicked", lambda *_: self.stack.set_visible_child_name("health"))
+        # Sample libraries in ~/Downloads (SINE's default folder): one clean-up and they are gone.
+        self.dl_banner = Adw.Banner(revealed=False, button_label="Details"); box.append(self.dl_banner)
+        self.dl_banner.connect("button-clicked", lambda *_: self.stack.set_visible_child_name("health"))
         bar, self.plugins_search = _search_bar(lambda: self.refresh_plugins(cached=True))
         box.append(bar)
         page = Adw.PreferencesPage(vexpand=True); box.append(page)
@@ -668,10 +671,22 @@ class Window(Adw.ApplicationWindow):
     def _plugin_filter(self) -> Filter:
         return Filter(self.plugins_search.get_text() if hasattr(self, "plugins_search") else "")
 
-    def _draw_plugins(self, prods, notes, progs, bridged, dc, state, sysyab=()):
+    def _draw_dl_banner(self, dl):
+        """The Plugins-page warning for sample libraries in (or lost from) ~/Downloads (downloadslib)."""
+        dl = dl or {}
+        if dl.get("missing"):
+            what = " and ".join(f"{n} {label}" for _v, label, n in dl["missing"])
+            self.dl_banner.set_title(f"{what} were downloaded into your Downloads folder and are gone. "
+                                     "Download them again to a folder outside Downloads.")
+        elif dl.get("present"):
+            self.dl_banner.set_title("Sample libraries are kept in your Downloads folder: clearing it would delete them. "
+                                     "Move them in the vendor's app.")
+        self.dl_banner.set_revealed(bool(dl.get("missing") or dl.get("present")))
+    def _draw_plugins(self, prods, notes, progs, bridged, dc, state, sysyab=(), dl=None):
         """Draw the plugins page from data already fetched. Separate from the
         fetch so the search box can re-draw without touching the prefix."""
-        self._plugins_data = dict(prods=prods, notes=notes, progs=progs, bridged=bridged, dc=dc, state=state, sysyab=sysyab)
+        self._plugins_data = dict(prods=prods, notes=notes, progs=progs, bridged=bridged, dc=dc, state=state, sysyab=sysyab, dl=dl)
+        self._draw_dl_banner(dl)
         if sysyab: self.sysyab_banner.set_title(f"A second yabridge is installed on this system ({sysyab[0]}). Your DAW may use it and run "
                                                 "plugins with the wrong Wine: uninstall your distribution's yabridge package.")
         self.sysyab_banner.set_revealed(bool(sysyab))
@@ -746,7 +761,9 @@ class Window(Adw.ApplicationWindow):
             except Exception: dc = []
             try: sysyab = tuple(yabridge.system_installs())
             except Exception: sysyab = ()
-            ui(lambda: self._draw_plugins(prods, notes, progs, bridged, dc, state, sysyab))
+            try: dl = downloadslib.status(self.prefix)
+            except Exception: dl = None
+            ui(lambda: self._draw_plugins(prods, notes, progs, bridged, dc, state, sysyab, dl))
         threading.Thread(target=work, daemon=True).start()
 
     # ---- programs page ------------------------------------------------------------------
