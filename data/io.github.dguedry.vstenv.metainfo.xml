@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.196" date="2026-12-05">
+      <description>
+        <p>Warn about sample libraries kept in, or lost from, Downloads</p>
+      </description>
+    </release>
     <release version="0.1.195" date="2026-12-04">
       <description>
         <p>Realtime wineserver (#40) on today's main</p>
