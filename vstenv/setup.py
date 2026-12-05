@@ -1,7 +1,7 @@
 """Setting the environment up and keeping it consistent: the core steps, then
 every vendor module's own, in one idempotent pass."""
 from pathlib import Path
-from . import paths, runtime, dxvk, yabridge, menu, urlschemes, vendors, tools, winefixes, wineasio, shim, dcomp, desktopfix, webview2, programs, runtimedir, recipes, filemanager
+from . import paths, runtime, dxvk, yabridge, menu, urlschemes, vendors, tools, winefixes, wineasio, shim, dcomp, desktopfix, webview2, programs, runtimedir, recipes, filemanager, desktoplinks
 from .progress import null_reporter
 from .wine import Prefix
 
@@ -42,6 +42,7 @@ def prepare(p: Prefix, reporter=None):
     _guarded(r, "File manager entries", lambda: filemanager.apply(r))   # right-click "Install with VST Environment"
     _guarded(r, "Wine runtime folder", runtimedir.heal)     # distro Wine refuses a /run/user/<uid>/wine open to others
     _guarded(r, "Desktop window behaviour", lambda: desktopfix.apply(r))   # Cinnamon: stop Wine windows raising themselves
+    _guarded(r, "Windows shortcuts", lambda: desktoplinks.apply(p, r))     # .lnk files on ~/Desktop do nothing on Linux
     _guarded(r, "Desktop menu entries", lambda: menu.sync(p, r))
 
 def setup(p: Prefix, reporter=None, installer: Path | None = None):
