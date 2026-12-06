@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.199" date="2026-12-06">
+      <description>
+        <p>Merge PR #46 from carlblomqvist: dcomp: implement IDCompositionSurface::Scroll (Cubase 14 project window, #45)</p>
+      </description>
+    </release>
     <release version="0.1.198" date="2026-12-06">
       <description>
         <p>dcomp: implement surface Scroll (Cubase project window scrolling, #45)</p>
