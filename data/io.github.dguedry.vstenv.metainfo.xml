@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.198" date="2026-12-06">
+      <description>
+        <p>dcomp: implement surface Scroll (Cubase project window scrolling, #45)</p>
+      </description>
+    </release>
     <release version="0.1.197" date="2026-12-05">
       <description>
         <p>Keep Windows shortcuts off the Linux desktop</p>
