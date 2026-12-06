@@ -1,0 +1,139 @@
+dcomp: implement IDCompositionSurface::Scroll
+
+Cubase 14 scrolls its project window by Scroll()ing the virtual surface and
+drawing only the uncovered strip; the stub left the old pixels in place.
+
+--- a/dlls/dcomp/surface.c
++++ b/dlls/dcomp/surface.c
+@@ -22,6 +22,7 @@
+ #include "windef.h"
+ #include "winbase.h"
+ #include "dcomp_private.h"
++#include "d3d11_4.h"
+ #include "wine/debug.h"
+ 
+ WINE_DEFAULT_DEBUG_CHANNEL(dcomp);
+@@ -323,12 +324,121 @@
+     return E_NOTIMPL;
+ }
+ 
++/* Moves the pixels of src_rect in one texture by (dx, dy) to dst_rect. Source and
++ * destination overlap, which CopySubresourceRegion does not allow within one
++ * subresource, so the pixels go through a temporary texture. */
++static HRESULT scroll_texture(ID3D11Device *d3d11_device, ID3D11DeviceContext *context,
++        IUnknown *texture_unk, const RECT *dst_rect, int dx, int dy)
++{
++    ID3D11Texture2D *texture, *temp;
++    D3D11_TEXTURE2D_DESC desc;
++    D3D11_BOX box;
++    HRESULT hr;
++
++    if (FAILED(hr = IUnknown_QueryInterface(texture_unk, &IID_ID3D11Texture2D, (void **)&texture)))
++        return hr;
++
++    ID3D11Texture2D_GetDesc(texture, &desc);
++    desc.Width = dst_rect->right - dst_rect->left;
++    desc.Height = dst_rect->bottom - dst_rect->top;
++    desc.MipLevels = 1;
++    desc.ArraySize = 1;
++    desc.Usage = D3D11_USAGE_DEFAULT;
++    desc.BindFlags = 0;
++    desc.CPUAccessFlags = 0;
++    desc.MiscFlags = 0;
++    if (FAILED(hr = ID3D11Device_CreateTexture2D(d3d11_device, &desc, NULL, &temp)))
++    {
++        ERR("Failed to create a scroll texture, hr %#lx.\n", hr);
++        ID3D11Texture2D_Release(texture);
++        return hr;
++    }
++
++    box.left = dst_rect->left - dx;
++    box.top = dst_rect->top - dy;
++    box.right = dst_rect->right - dx;
++    box.bottom = dst_rect->bottom - dy;
++    box.front = 0;
++    box.back = 1;
++    ID3D11DeviceContext_CopySubresourceRegion(context, (ID3D11Resource *)temp, 0, 0, 0, 0,
++            (ID3D11Resource *)texture, 0, &box);
++
++    box.left = 0;
++    box.top = 0;
++    box.right = desc.Width;
++    box.bottom = desc.Height;
++    ID3D11DeviceContext_CopySubresourceRegion(context, (ID3D11Resource *)texture, 0,
++            dst_rect->left, dst_rect->top, 0, (ID3D11Resource *)temp, 0, &box);
++
++    ID3D11Texture2D_Release(temp);
++    ID3D11Texture2D_Release(texture);
++    return S_OK;
++}
++
+ static HRESULT STDMETHODCALLTYPE surface_Scroll(IDCompositionSurfaceUnknown *iface, const RECT *scroll,
+         const RECT *clip, int offset_x, int offset_y)
+ {
+-    FIXME("iface %p, scroll %s, clip %s, offset_x %d, offset_y %d stub!\n", iface,
++    struct composition_surface *surface = impl_from_IDCompositionSurfaceUnknown(iface);
++    struct composition_surface_factory *factory = impl_from_IDCompositionSurfaceFactory(surface->factory);
++    struct composition_device *device = impl_from_IDCompositionDevice(factory->device);
++    ID3D11DeviceContext *context;
++    ID3D11Multithread *multithread;
++    ID3D11Device *d3d11_device;
++    RECT bounds, src_rect, dst_rect, clip_rect;
++    HRESULT hr;
++
++    TRACE("iface %p, scroll %s, clip %s, offset_x %d, offset_y %d.\n", iface,
+             wine_dbgstr_rect(scroll), wine_dbgstr_rect(clip), offset_x, offset_y);
+-    return E_NOTIMPL;
++
++    dcomp_lock();
++    if (device->drawing_surface)
++    {
++        dcomp_unlock();
++        return DCOMPOSITION_ERROR_SURFACE_BEING_RENDERED;
++    }
++    dcomp_unlock();
++
++    if (!surface->physical_surface || (!offset_x && !offset_y))
++        return S_OK;
++
++    /* Pixels of the scroll rectangle move by the offset; only those landing inside
++     * the clip rectangle (and the surface) are written. */
++    SetRect(&bounds, 0, 0, surface->width, surface->height);
++    src_rect = bounds;
++    if (scroll && !IntersectRect(&src_rect, scroll, &bounds))
++        return S_OK;
++    clip_rect = bounds;
++    if (clip && !IntersectRect(&clip_rect, clip, &bounds))
++        return S_OK;
++    dst_rect = src_rect;
++    OffsetRect(&dst_rect, offset_x, offset_y);
++    if (!IntersectRect(&dst_rect, &dst_rect, &clip_rect))
++        return S_OK;
++
++    if (!factory->dxgi_device
++            || FAILED(hr = IDXGIDevice_QueryInterface(factory->dxgi_device, &IID_ID3D11Device, (void **)&d3d11_device)))
++    {
++        FIXME("No d3d11 device to scroll with.\n");
++        return E_NOTIMPL;
++    }
++    ID3D11Device_GetImmediateContext(d3d11_device, &context);
++    if (FAILED(ID3D11DeviceContext_QueryInterface(context, &IID_ID3D11Multithread, (void **)&multithread)))
++        multithread = NULL;
++    if (multithread)
++        ID3D11Multithread_Enter(multithread);
++
++    hr = scroll_texture(d3d11_device, context, surface->physical_surface, &dst_rect, offset_x, offset_y);
++    if (SUCCEEDED(hr) && surface->draw_surface)
++        hr = scroll_texture(d3d11_device, context, (IUnknown *)surface->draw_surface, &dst_rect, offset_x, offset_y);
++
++    if (multithread)
++    {
++        ID3D11Multithread_Leave(multithread);
++        ID3D11Multithread_Release(multithread);
++    }
++    ID3D11DeviceContext_Release(context);
++    ID3D11Device_Release(d3d11_device);
++    return hr;
+ }
+ 
+ static HRESULT STDMETHODCALLTYPE surface_Unknown1(IDCompositionSurfaceUnknown *iface)

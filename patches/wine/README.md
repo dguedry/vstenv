@@ -1083,3 +1083,31 @@ ntsync, 128 samples is clean as well, and the audio threads wait in
 `ntsync_schedule` instead of `anon_pipe_read`. A native JACK client on the same
 graph also drops 2 to 8 periods a minute at 64 samples, so part of any
 remaining dropout is the host's and PipeWire's scheduling.
+
+## dcomp-zzzz-surface-scroll-<version>.patch
+
+Cubase 14's project window scrolled by moving stale pixels: after a horizontal
+or vertical scroll only the strip that came into view was redrawn, and the rest
+of the event display and the track list kept the previous position's events,
+grid lines and ruler, piling up copies until something repainted the whole
+area (moving the locators, or a scroll wider than the view). An `xwd` capture
+of the X window showed the same content, so it was Wine's output, not the
+compositor.
+
+`IDCompositionSurface::Scroll` (and `IDCompositionVirtualSurface::Scroll`,
+which forwards to it) was still the staging stub returning `E_NOTIMPL`. The
+patch implements it as documented: the pixels of the scroll rectangle (the
+whole surface when NULL) move by the offset, and only those landing inside the
+clip rectangle (the whole surface when NULL) and the surface are written. The
+move goes through a temporary texture, since `CopySubresourceRegion` cannot
+copy between overlapping regions of one subresource, and is applied to the
+physical surface the compositor reads and to the draw surface, so later
+partial `EndDraw` copies stay consistent. It holds the device's
+`ID3D11Multithread` lock as the compositor does, and fails with
+`DCOMPOSITION_ERROR_SURFACE_BEING_RENDERED` between `BeginDraw` and `EndDraw`.
+
+Tested in Cubase 14.0.41 (wine-staging 11.17, built with
+`scripts/install-from-source.sh`) on niri with xwayland-satellite, AMD RX 9070
+XT, Mesa 26.2: horizontal (Shift+wheel) and vertical scrolling of the event
+display and the track list now redraw correctly. Layers on the `dcomp-zzz-*`
+patches.
