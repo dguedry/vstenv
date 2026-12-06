@@ -807,24 +807,6 @@ SINE Player 60 / 71-72 / 60-61, Squash 121 / 124-126 / 119-122, Kontakt 8
 child targets), which is what Cubase uses; there is no Cubase on the test
 machine.
 
-## dcomp-zzzz-surface-scroll-<version>.patch
-
-`IDCompositionSurface::Scroll` (and the virtual surface's) was a stub that
-returned `E_NOTIMPL`. Cubase 14 scrolls the project window's event display and
-track list with it, then redraws only the strip that came into view: the rest
-kept the old scroll position's events, grid lines and ruler, stacking copies
-(issue #45; an `xwd` of the window showed the same, so not the compositor).
-Scrolling further than the view's width looked right because then everything
-is new. Scroll now moves the pixels inside the scroll rectangle by the offset,
-changing only the pixels inside the clip rectangle, in both the drawing copy
-and the copy the compositor shows (`EndDraw` copies only the redrawn rectangle
-across). The rectangles may overlap, so the pixels pass through a scratch
-texture. Test: a MinGW program draws a 64x64 surface red | blue and scrolls it
-twice by -16 with no draw after the second; stock leaves the window red at
-x = 8, patched shows the shifted picture. Not tested here in Cubase itself
-(Cubase's licence does not run in a throwaway prefix). Layers on
-`dcomp-steinberg`; a candidate for upstreaming with it.
-
 ## dwrite-text-source-single-chunk-<version>.patch
 
 SINE Player 1.4.5 crashed at start with a page fault at `dwrite+0x2b0f7`
