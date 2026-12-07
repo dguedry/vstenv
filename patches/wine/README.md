@@ -1111,3 +1111,30 @@ Tested in Cubase 14.0.41 (wine-staging 11.17, built with
 XT, Mesa 26.2: horizontal (Shift+wheel) and vertical scrolling of the event
 display and the track list now redraw correctly. Layers on the `dcomp-zzz-*`
 patches.
+
+## dcomp-zzzzz-surface-resize-keeps-content-<version>.patch
+
+After a change of window height in Cubase 14 (maximized to fullscreen and back,
+or a desktop bar shown or hidden), the project window's ruler showed stale or
+missing bar numbers as soon as it scrolled, for example `34 35` followed by
+`40 41`, until every part of it had been scrolled into view once. Width changes
+did not do it.
+
+Cubase resizes its window surface on such a change and then repaints only what
+its layout changed, because on Windows a resize keeps the pixels that fit in
+both the old and the new size. `IDCompositionVirtualSurface::Resize` (and the
+undocumented resize in the surface vtable) created an empty backing surface
+instead. The ruler was not repainted, the window kept showing the last frame,
+and each `Scroll()` then moved the empty pixels into view while only the
+exposed strip was drawn.
+
+The patch copies the pixels inside both sizes from the old backing surface to
+the new one, under the device's `ID3D11Multithread` lock. A draw surface that
+is created later, after a resize or on first use, now starts as a copy of the
+physical surface, so it stays consistent with what `Scroll()` moved.
+
+Tested in Cubase 14.0.41 (wine-staging 11.17, dcomp.dll rebuilt from the
+patched tree) on niri with xwayland-satellite, AMD RX 9070 XT, Mesa 26.2:
+maximize-to-edges, fullscreen on and off, then horizontal scrolling showed the
+stale ruler with the previous dcomp.dll and a correct ruler with this one.
+Layers on `dcomp-zzzz-surface-scroll`.

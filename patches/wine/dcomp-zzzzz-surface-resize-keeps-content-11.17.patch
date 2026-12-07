@@ -1,0 +1,137 @@
+dcomp: keep surface content across Resize
+
+Cubase 14 resizes its window surface when the window height changes and then
+repaints only what changed, as Windows keeps the pixels inside both sizes. The
+new backing surface started empty, so later Scroll() calls moved blank pixels
+into the timeline ruler. The draw surface now also starts as a copy of the
+physical surface.
+
+--- a/dlls/dcomp/surface.c
++++ b/dlls/dcomp/surface.c
+@@ -87,6 +87,57 @@
+     return ref;
+ }
+ 
++/* Copies the top-left width x height pixels of one texture to another, under the
++ * device's ID3D11Multithread lock like the compositor. */
++static void copy_texture_content(struct composition_surface_factory *factory, IUnknown *dst_unk,
++        IUnknown *src_unk, UINT width, UINT height)
++{
++    ID3D11Resource *dst = NULL, *src = NULL;
++    ID3D11DeviceContext *context;
++    ID3D11Multithread *multithread;
++    ID3D11Device *d3d11_device;
++    D3D11_BOX box;
++
++    if (!width || !height || !factory->dxgi_device
++            || FAILED(IDXGIDevice_QueryInterface(factory->dxgi_device, &IID_ID3D11Device, (void **)&d3d11_device)))
++        return;
++
++    if (SUCCEEDED(IUnknown_QueryInterface(dst_unk, &IID_ID3D11Resource, (void **)&dst))
++            && SUCCEEDED(IUnknown_QueryInterface(src_unk, &IID_ID3D11Resource, (void **)&src)))
++    {
++        ID3D11Device_GetImmediateContext(d3d11_device, &context);
++        if (FAILED(ID3D11DeviceContext_QueryInterface(context, &IID_ID3D11Multithread, (void **)&multithread)))
++            multithread = NULL;
++        if (multithread)
++            ID3D11Multithread_Enter(multithread);
++
++        box.left = 0;
++        box.top = 0;
++        box.front = 0;
++        box.right = width;
++        box.bottom = height;
++        box.back = 1;
++        ID3D11DeviceContext_CopySubresourceRegion(context, dst, 0, 0, 0, 0, src, 0, &box);
++
++        if (multithread)
++        {
++            ID3D11Multithread_Leave(multithread);
++            ID3D11Multithread_Release(multithread);
++        }
++        ID3D11DeviceContext_Release(context);
++    }
++    else
++    {
++        ERR("Failed to get the ID3D11Resources to copy surface content between.\n");
++    }
++
++    if (src)
++        ID3D11Resource_Release(src);
++    if (dst)
++        ID3D11Resource_Release(dst);
++    ID3D11Device_Release(d3d11_device);
++}
++
+ static HRESULT STDMETHODCALLTYPE surface_BeginDraw(IDCompositionSurfaceUnknown *iface,
+         const RECT *rect, REFIID iid, void **object, POINT *offset)
+ {
+@@ -166,6 +217,10 @@
+             ERR("Failed to create a draw surface.\n");
+             return hr;
+         }
++        /* Starts as what is shown: a resize or Scroll() leaves the program relying on
++         * pixels it does not redraw. */
++        copy_texture_content(factory, (IUnknown *)draw_surface, surface->physical_surface,
++                surface->width, surface->height);
+ 
+         if (InterlockedCompareExchangePointer((void **)&surface->draw_surface, draw_surface, 0))
+             ID3D11Texture2D_Release(draw_surface);
+@@ -481,15 +536,6 @@
+         return S_OK;
+     }
+ 
+-    if (surface->physical_surface)
+-        IUnknown_Release(surface->physical_surface);
+-    surface->physical_surface = NULL;
+-    if (surface->draw_surface)
+-    {
+-        ID3D11Texture2D_Release(surface->draw_surface);
+-        surface->draw_surface = NULL;
+-    }
+-
+     desc.Width = width;
+     desc.Height = height;
+     desc.Format = surface->pixel_format;
+@@ -504,6 +550,20 @@
+         return hr;
+     }
+ 
++    /* The content inside both the old and the new size is kept. */
++    if (surface->physical_surface)
++    {
++        copy_texture_content(factory, (IUnknown *)dxgi_surface, surface->physical_surface,
++                min(width, surface->width), min(height, surface->height));
++        IUnknown_Release(surface->physical_surface);
++    }
++    surface->physical_surface = NULL;
++    if (surface->draw_surface)
++    {
++        ID3D11Texture2D_Release(surface->draw_surface);
++        surface->draw_surface = NULL;
++    }
++
+     surface->width = width;
+     surface->height = height;
+     surface->physical_surface = (IUnknown *)dxgi_surface;
+@@ -1361,7 +1421,7 @@
+         return S_OK;
+     }
+ 
+-    /* A new backing surface of the new size; the content is not carried over. */
++    /* A new backing surface of the new size; the content inside both sizes is kept. */
+     desc.Width = width;
+     desc.Height = height;
+     desc.Format = surface->pixel_format;
+@@ -1374,7 +1434,11 @@
+         return hr;
+     }
+     if (surface->physical_surface)
++    {
++        copy_texture_content(factory, (IUnknown *)dxgi_surface, surface->physical_surface,
++                min(width, surface->width), min(height, surface->height));
+         IUnknown_Release(surface->physical_surface);
++    }
+     surface->physical_surface = (IUnknown *)dxgi_surface;
+     if (surface->draw_surface)
+     {
