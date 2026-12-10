@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.201" date="2026-12-10">
+      <description>
+        <p>Add Windows.Globalization.Calendar (Cubase Pro/Artist crash at start, #48)</p>
+      </description>
+    </release>
     <release version="0.1.200" date="2026-12-07">
       <description>
         <p>Merge PR #47 from carlblomqvist: dcomp: keep surface content across Resize (Cubase 14 ruler after a height change)</p>
