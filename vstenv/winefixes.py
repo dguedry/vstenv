@@ -42,6 +42,7 @@ FIXES = {"dcomp.dll": "DirectComposition (Steinberg's VSTGUI: HALion Sonic 7, Cu
          "sensapi.dll": "\"is the network up?\" answers the way Windows does (KORG Software Pass said \"No Internet Connection\")",
          "ntdll.dll": "a plugin host can hide Wine from JUCE 8.0.13 plugins (Minimal Audio's sign-in panel and interface stayed empty), and DXVK no longer spins the CPU while it waits for the next screen refresh (SINE Player, Hammond B-3X: 40% of a core per open plugin)",
          "user32.dll": "a plugin host can be made DPI-aware on its own (Jamstix 4 will not embed its editor in an unaware host), and an embedded browser stops drawing when its page is hidden (SINE Player's Store page stayed over the Library)",
+         "windows.globalization.dll": "a Windows.Globalization.Calendar (Cubase Pro and Artist stopped at start, in Safe-Start mode: Steinberg's head-tracking component makes one, #48)",
          "advapi32.dll": "credential attributes (Steinberg's License Engine keeps its sign-in)",
          "ole32.dll": "drag-drop teardown survives a stale target (WebView2 apps crashed at startup)",
          "hidparse.sys": "HID controls with hundreds of usages reach Windows programs (Komplete Kontrol S-series MK1 keyboards)",
@@ -57,6 +58,32 @@ FIXES = {"dcomp.dll": "DirectComposition (Steinberg's VSTGUI: HALion Sonic 7, Cu
          "x86_64-unix/winex11.so": "a cursor set from another process shows as an arrow, not nothing (WebView2 windows: Minimal Hub); a dropped file's dialog takes clicks, one taskbar click restores a minimized window, and closing a window ends its open menu first (Cubase 14); clicks in other programs no longer reach a Wine program behind them, and the click that brings one forward is not lost (Cubase 16 jumped in front and opened help tabs); JUCE popup menus stay open (Arturia V Collection ≡ menus closed at once, #44)",
          "x86_64-unix/win32u.so": "menu icons keep their alpha (32-bit menu bitmaps are alpha-blended); built with FreeType and fontconfig",
          "bin/wineserver": "a plugin's new threads start at normal priority, as on Windows, instead of inheriting the bridge's realtime policy (twelve SINE Players' busy workers froze the desktop and caused xruns, #41); time-critical ones get the strongest nice value; WINE_KEEP_INHERITED_RT=1 keeps the old inheritance; in a program whose audio_helpers setting is on, threads at priority 15 and up (the audio workers) run SCHED_FIFO 70-80 where RLIMIT_RTPRIO allows (Cubase on WineASIO at 64 samples dropped periods)"}
+
+# Windows Runtime classes a fix adds. Wine finds a class's DLL through
+# HKLM\Software\Microsoft\WindowsRuntime\ActivatableClassId\<class>, which
+# wineboot writes only when the prefix is made, so a prefix older than the fix
+# gets the key from register_classes.
+CLASSES = {"Windows.Globalization.Calendar": "windows.globalization.dll"}
+CLASS_KEY = "HKLM\\Software\\Microsoft\\WindowsRuntime\\ActivatableClassId"
+
+def missing_classes(p) -> list[str]:
+    """Classes whose fix is installed but which the prefix does not register yet."""
+    try: text = (p.path / "system.reg").read_text(errors="replace")
+    except OSError: return []
+    want = [c for c, dll in CLASSES.items() if has(p.build, dll)]
+    return [c for c in want if f"\\\\ActivatableClassId\\\\{c}]".lower() not in text.lower()]   # system.reg doubles each backslash
+
+def register_classes(p, reporter=None) -> list[str]:
+    """Register the classes the installed fixes add. Returns what was registered."""
+    r = null_reporter(reporter)
+    r.step("Windows Runtime classes")
+    todo = missing_classes(p)
+    if not todo: r.skip("registered"); return []
+    p.reg_import_values({f"{CLASS_KEY}\\{c}": {"DllPath": ("REG_SZ", f"C:\\windows\\system32\\{CLASSES[c]}")} for c in todo},
+                        name="vstenv-winrt-classes.reg")
+    left = [c for c in todo if not p.reg_query(f"{CLASS_KEY}\\{c}").get("DllPath")]   # system.reg is written later, by wineserver
+    (r.fail if left else r.ok)(("not registered: " + ", ".join(left)) if left else ", ".join(todo))
+    return [c for c in todo if c not in left]
 
 def dest(build: wine.WineBuild, name: str) -> Path:
     """Where a packaged file goes in the Wine build: a bare name is a 64-bit PE

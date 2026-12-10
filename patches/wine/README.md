@@ -1138,3 +1138,27 @@ patched tree) on niri with xwayland-satellite, AMD RX 9070 XT, Mesa 26.2:
 maximize-to-edges, fullscreen on and off, then horizontal scrolling showed the
 stale ruler with the previous dcomp.dll and a correct ruler with this one.
 Layers on `dcomp-zzzz-surface-scroll`.
+
+## windows.globalization-calendar-<version>.patch
+
+Cubase Pro and Artist stopped at start in their Safe-Start dialog, with
+`kernelbase.dll` as the place of the crash (#48). Steinberg's
+`Components/headtracking.dll` (Dolby Atmos head tracking; Cubase Elements does
+not load it) has a Windows Mixed Reality provider that makes a
+`Windows.Globalization.Calendar` when it is constructed. Wine has no such class
+(not upstream either, as of 11.23), so `RoGetActivationFactory` failed with
+`REGDB_E_CLASSNOTREG`, C++/WinRT threw, and nothing caught it.
+
+The patch adds a calendar that holds one point in time. It is made at "now",
+and `SetToNow`, `GetDateTime`, `SetDateTime` and `Clone` work, which is all
+the provider calls. Fields, eras, formatting and time zones are stubs. The
+class is registered by wineboot in a new prefix; `winefixes.register_classes`
+adds the `ActivatableClassId` key to an older one.
+
+Tested by calling the provider's constructor from headtracking.dll (Cubase
+16.0) in a scratch prefix: stock 11.17 ends on the same unhandled exception
+0xe06d7363 as the report, the patched DLL constructs it. Starting head
+tracking goes on to `Windows.Perception.Spatial.SpatialLocator` and
+`Windows.Perception.PerceptionTimestampHelper`, which Wine also lacks; whether
+Cubase does that at start or only when head tracking is turned on is not
+known yet.
