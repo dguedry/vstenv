@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.204" date="2026-12-11">
+      <description>
+        <p>Plugin report switch: say what it helps with, not buying</p>
+      </description>
+    </release>
     <release version="0.1.203" date="2026-12-11">
       <description>
         <p>Share which plugins load (opt-in): Health switch, 'See what is shared', 'vstenv compat'</p>
