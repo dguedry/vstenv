@@ -3,6 +3,7 @@ import unittest
 from unittest import mock
 
 from vstenv import webview2
+from isolate_data import setUpModule, tearDownModule   # launches are recorded (compat.py): not into the real data folder
 
 
 class SoftwareGLTest(unittest.TestCase):

@@ -43,6 +43,10 @@ SETTLE = 600             # a plugin still loading this many seconds after its la
 FORMATS = ("VST2", "VST3", "CLAP", "App")
 LAUNCHES = paths.DATA / "launches.json"          # {exe name: {"window": n, "exited": n, "timeout": n}}
 ASKED = paths.CONFIG / "compat-asked"            # present: the one-time question was shown
+VOTES = paths.CONFIG / "compat-votes.json"       # what this person said: {"VST3:name": {"verdict", "problem"}}
+ASK_AFTER = 3            # "Works?" is offered once a plugin loaded (an app opened) this many times
+PROBLEMS = {"no-sound": "No sound", "display": "Its window draws wrong", "licence": "Licence or sign-in fails",
+            "crash": "Crashes while in use", "other": "Something else"}
 
 _HEADER = re.compile(r"^== (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) pid ")
 _PREPARING = re.compile(r"Preparing to load (VST2|VST3|CLAP) plugin at '(.+)'\s*$")
@@ -80,11 +84,11 @@ def _seen(log_dir: Path) -> dict[str, dict]:
                 if "Preparing to load" in line:
                     m = _PREPARING.search(line)
                     if m:
-                        e = out.setdefault(m.group(2), {"format": m.group(1), "loaded": False, "last": 0.0})
+                        e = out.setdefault(m.group(2), {"format": m.group(1), "loaded": False, "loads": 0, "last": 0.0})
                         e["last"] = max(e["last"], when)
                 elif "Finished initializing" in line:
                     m = _FINISHED.search(line)
-                    if m and m.group(1) in out: out[m.group(1)]["loaded"] = True
+                    if m and m.group(1) in out: out[m.group(1)]["loaded"] = True; out[m.group(1)]["loads"] += 1
     return out
 
 
@@ -248,3 +252,77 @@ def report(p, timeout: float = 20, log_dir: Path | None = None) -> bool:
         SENT.write_text(json.dumps({"hash": digest, "day": today}))
     except OSError: pass
     return True
+
+
+# --- what the person says: works, or what is wrong (no sign-in; the library ties it to the computer's number) ---
+def item_of(bridged_name: str) -> tuple[str, str] | None:
+    """(format, name) for a row of the Plugins page's bridged list ("Dexed.clap" -> ("CLAP", "Dexed"))."""
+    p = Path(bridged_name)
+    fmt = {".vst3": "VST3", ".clap": "CLAP", ".dll": "VST2"}.get(p.suffix.lower())
+    name = _clean(p.stem, 80)
+    return (fmt, name) if fmt and name else None
+
+
+def use_counts(log_dir: Path | None = None) -> dict[tuple[str, str], int]:
+    """How often each plugin finished loading and each app showed its window: {(format, lower name): n}."""
+    out: dict[tuple[str, str], int] = {}
+    for path, e in _seen(log_dir or paths.LOGS).items():
+        k = (e["format"], _name(path, e["format"]).lower())
+        out[k] = out.get(k, 0) + e["loads"]
+    try: d = json.loads(LAUNCHES.read_text())
+    except (OSError, ValueError): d = {}
+    if isinstance(d, dict):
+        from . import vendors
+        for v in vendors.all():
+            if not v.manager_name: continue
+            n = sum(int(d.get(x.lower(), {}).get("window", 0)) for x in v.manager_exe_names() if isinstance(d.get(x.lower()), dict))
+            if n: out[("App", v.manager_name.lower())] = n
+    return out
+
+
+def _votes() -> dict:
+    try: d = json.loads(VOTES.read_text())
+    except (OSError, ValueError): d = {}
+    return d if isinstance(d, dict) else {}
+
+
+def my_vote(fmt: str, name: str) -> dict | None:
+    v = _votes().get(f"{fmt}:{name.lower()}")
+    return v if isinstance(v, dict) else None
+
+
+def can_vote() -> bool:
+    """Votes need the computer to be counted (the library checks its number)."""
+    return checkin.enabled()
+
+
+def vote(p, fmt: str, name: str, verdict: str, problem: str = "", note: str = "", vendor: str = "", version: str = "",
+         timeout: float = 20, log_dir: Path | None = None):
+    """Send what the person says ('works', 'broken' with a problem, or 'none' to take it back).
+    Raises RuntimeError with a sentence for the person when it cannot be sent."""
+    if verdict not in ("works", "broken", "none"): raise ValueError(verdict)
+    if verdict == "broken" and problem not in PROBLEMS: raise ValueError(problem)
+    if not can_vote(): raise RuntimeError("Turn on Health → Count this computer first: answers are tied to it")
+    checkin.check_in()
+    install = checkin._state().get("id", "")
+    if not install: raise RuntimeError("Could not reach the library to count this computer. Try again in a minute")
+    if not (vendor or version) and p is not None:
+        try:
+            for x in plugins(p, log_dir) + apps(p):
+                if x["format"] == fmt and x["name"].lower() == name.lower(): vendor, version = x["vendor"], x["version"]; break
+        except Exception: pass
+    body = {"id": install, "v": __version__, "distro": checkin.distro(), "format": fmt, "name": name, "verdict": verdict,
+            "vendor": _clean(vendor, 60), "version": _clean(version, 30)}
+    if verdict == "broken":
+        body["problem"] = problem
+        if problem == "other": body["note"] = " ".join(note.replace("/", " ").replace("\\", " ").split())[:200]
+    from . import library
+    try: library.request("POST", "/compat/vote", body, auth=False, timeout=timeout)
+    except Exception as e: raise RuntimeError(str(e)) from None
+    d = _votes(); k = f"{fmt}:{name.lower()}"
+    if verdict == "none": d.pop(k, None)
+    else: d[k] = {"verdict": verdict, "problem": body.get("problem", "")}
+    try:
+        VOTES.parent.mkdir(parents=True, exist_ok=True)
+        VOTES.write_text(json.dumps(d))
+    except OSError: pass

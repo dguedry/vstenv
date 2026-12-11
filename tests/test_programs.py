@@ -2,6 +2,7 @@ import struct, tempfile, unittest
 from pathlib import Path
 from vstenv import programs
 from vstenv.wine import Prefix, WineBuild
+from isolate_data import setUpModule, tearDownModule   # launches are recorded (compat.py): not into the real data folder
 
 SYSTEM_REG = r'''WINE REGISTRY Version 2
 ;; All keys relative to \\Machine

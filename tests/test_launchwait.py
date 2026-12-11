@@ -2,17 +2,7 @@ import unittest
 
 from vstenv import launchwait
 
-
-# The watcher records each launch for the report of which apps work (compat.py):
-# keep this test's made-up launches out of the real data folder.
-_launches = None
-def setUpModule():
-    global _launches
-    import tempfile as _t
-    from unittest import mock as _m
-    from vstenv import compat as _c
-    _launches = _m.patch.object(_c, "LAUNCHES", __import__("pathlib").Path(_t.mkdtemp()) / "launches.json"); _launches.start()
-def tearDownModule(): _launches.stop()
+from isolate_data import setUpModule, tearDownModule   # launches are recorded (compat.py): not into the real data folder
 
 
 class WaitForWindowTest(unittest.TestCase):

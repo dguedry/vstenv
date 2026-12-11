@@ -748,7 +748,11 @@ class Window(Adw.ApplicationWindow):
             r = Adw.ActionRow(title=GLib.markup_escape_text(b["name"]), subtitle=GLib.markup_escape_text(b["info"]))
             t = Gtk.Button(icon_name="preferences-system-symbolic", valign=Gtk.Align.CENTER, css_classes=["flat"],
                            tooltip_text=f"Troubleshoot… — {recipes.UNNECESSARY}")
-            t.connect("clicked", lambda *_, name=b["name"]: self.troubleshoot_plugin(name)); r.add_suffix(t)
+            t.connect("clicked", lambda *_, name=b["name"]: self.troubleshoot_plugin(name))
+            item = compat.item_of(b["name"])
+            w = self._works_button(*item) if item else None
+            if w: r.add_suffix(w)
+            r.add_suffix(t)
             return r
         brows = [brow(b) for b in shown]
         if not brows:
@@ -780,7 +784,9 @@ class Window(Adw.ApplicationWindow):
             except Exception: sysyab = ()
             try: dl = downloadslib.status(self.prefix)
             except Exception: dl = None
-            ui(lambda: self._draw_plugins(prods, notes, progs, bridged, dc, state, sysyab, dl))
+            try: self._use_counts = compat.use_counts()          # for the "Works?" buttons (compat.ASK_AFTER)
+            except Exception: pass
+            ui(lambda: (self._draw_plugins(prods, notes, progs, bridged, dc, state, sysyab, dl), self._draw_store_votes()))
         threading.Thread(target=work, daemon=True).start()
 
     # ---- programs page ------------------------------------------------------------------
@@ -1493,6 +1499,52 @@ class Window(Adw.ApplicationWindow):
         if compat.enabled() and self.prefix is not None:
             prefix = self.prefix
             threading.Thread(target=lambda: (checkin.check_in(), compat.report(prefix)), daemon=True).start()
+    # ---- "Works?": what the person says about a plugin or store app (compat.vote; no sign-in) ----
+    def _works_button(self, fmt, name, uses=None):
+        """A small button beside a plugin or store app that loaded (opened) a few times:
+        "Works?" until answered, then the answer, to change or take back. None when not offered."""
+        if not compat.can_vote(): return None
+        mine = compat.my_vote(fmt, name)
+        uses = (getattr(self, "_use_counts", {}) or {}).get((fmt, name.lower()), 0) if uses is None else uses
+        if mine is None and uses < compat.ASK_AFTER: return None
+        label = ("Works?" if mine is None else "Works for you" if mine["verdict"] == "works"
+                 else compat.PROBLEMS.get(mine.get("problem"), "Doesn't work"))
+        b = Gtk.MenuButton(label=label, valign=Gtk.Align.CENTER, css_classes=["flat"] + ([] if mine is None else ["dim-label"]),
+                           tooltip_text=f"Does {name} work for you? Your answer helps others; it is shared without your name.")
+        pop = Gtk.Popover(); b.set_popover(pop)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, margin_start=10, margin_end=10, margin_top=10, margin_bottom=10)
+        box.append(Gtk.Label(label=f"Does {name} work for you?", xalign=0, css_classes=["heading"]))
+        def send(verdict, problem="", note=""):
+            pop.popdown()
+            def work():
+                try: compat.vote(self.prefix, fmt, name, verdict, problem, note); err = None
+                except Exception as e: err = str(e)
+                def done():
+                    self.toast(err if err else "Thanks: your answer is shared, without your name." if verdict != "none" else "Your answer is taken back.")
+                    if not err: self.refresh_plugins(cached=True); self._draw_store_votes()
+                ui(done)
+            threading.Thread(target=work, daemon=True).start()
+        yes = Gtk.Button(label="Yes, it works", css_classes=["suggested-action"]); yes.connect("clicked", lambda *_: send("works")); box.append(yes)
+        box.append(Gtk.Label(label="No:", xalign=0, css_classes=["dim-label"], margin_top=6))
+        for key, text in compat.PROBLEMS.items():
+            if key == "other": continue
+            bt = Gtk.Button(label=text, css_classes=["flat"]); bt.connect("clicked", lambda *_, k=key: send("broken", k)); box.append(bt)
+        entry = Gtk.Entry(placeholder_text="Something else? Type, then Enter", max_length=200)
+        entry.connect("activate", lambda e: send("broken", "other", e.get_text()) if e.get_text().strip() else None); box.append(entry)
+        if mine is not None:
+            back = Gtk.Button(label="Take back my answer", css_classes=["flat"], margin_top=6); back.connect("clicked", lambda *_: send("none")); box.append(back)
+        pop.set_child(box)
+        return b
+    def _draw_store_votes(self):
+        """A "Works?" button on each store app's Open row, once it opened a few times."""
+        if not hasattr(self, "_store_vote_btn"): self._store_vote_btn = {}
+        for v in vendors.with_manager():
+            row = self.open_rows.get(v.id)
+            if row is None or not v.manager_name: continue
+            old = self._store_vote_btn.pop(v.id, None)
+            if old is not None: row.remove(old)
+            w = self._works_button("App", v.manager_name)
+            if w is not None: row.add_suffix(w); self._store_vote_btn[v.id] = w
     def ask_to_share(self):
         """The one-time question: shown once, and marked as shown the moment it is."""
         if compat.enabled(): return
@@ -1621,6 +1673,7 @@ class Window(Adw.ApplicationWindow):
             self.get_rows[v.id].set_visible(not installed)
             ver = (v.manager_version(self.prefix) or "") if installed else ""
             self.open_rows[v.id].set_subtitle(f"{ver} · sign in, install or update products." if ver else "Sign in, install or update products.")
+        self._draw_store_votes()
     # Reading a page costs real time in the prefix (the plugin list ~6s, the
     # program list ~3s), so refreshing all five after every task spent ten
     # seconds re-reading pages nobody was looking at. Refresh what is on screen

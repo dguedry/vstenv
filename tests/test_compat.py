@@ -52,6 +52,7 @@ class CompatTest(unittest.TestCase):
         self.patches = [mock.patch.object(compat, "ON", self.tmp / "config/compat-on"),
                         mock.patch.object(compat, "LAUNCHES", self.tmp / "data/launches.json"),
                         mock.patch.object(compat, "ASKED", self.tmp / "config/compat-asked"),
+                        mock.patch.object(compat, "VOTES", self.tmp / "config/compat-votes.json"),
                         mock.patch.object(compat, "apps", lambda p, vendor_list=None, _real=compat.apps: _real(p, vendor_list or [])),
                         mock.patch.object(compat, "SENT", self.tmp / "data/compat-sent.json"),
                         mock.patch.object(compat, "CACHE", self.tmp / "data/compat-cache.json"),
@@ -63,7 +64,7 @@ class CompatTest(unittest.TestCase):
         for x in self.patches: x.start()
         self.sent = []
         def fake(method, path, body=None, *, auth=True, timeout=30):
-            self.sent.append((method, path, body, auth)); return {"ok": True, "kept": len(body["plugins"])}
+            self.sent.append((method, path, body, auth)); return {"ok": True, "kept": len(body.get("plugins", []))}
         self.req = mock.patch.object(library, "request", side_effect=fake); self.req.start()
 
     def tearDown(self):
@@ -175,6 +176,42 @@ class CompatTest(unittest.TestCase):
         checkin.set_enabled(True)
         self.good.unlink()
         self.assertFalse(compat.should_ask(self.p, self.logs))             # nothing here works: nothing to ask about
+
+
+    def test_item_of_a_bridged_row(self):
+        self.assertEqual(compat.item_of("Dexed.clap"), ("CLAP", "Dexed"))
+        self.assertEqual(compat.item_of("Kontakt 8.vst3"), ("VST3", "Kontakt 8"))
+        self.assertEqual(compat.item_of("Old Delay.dll"), ("VST2", "Old Delay"))
+        self.assertIsNone(compat.item_of("readme.txt"))
+
+    def test_use_counts(self):
+        compat.record_launch(("Opens.exe",), "window")
+        c = compat.use_counts(self.logs)
+        self.assertEqual(c[("VST3", "good synth")], 1)
+        self.assertEqual(c[("VST3", "bad verb")], 0)
+
+    def test_a_vote_is_sent_kept_changed_and_taken_back(self):
+        checkin.STATE.parent.mkdir(parents=True, exist_ok=True)
+        checkin.STATE.write_text(json.dumps({"id": "c" * 32, "day": checkin._today()}))
+        compat.vote(self.p, "VST3", "Good Synth", "broken", "other", "Crackles at C:\\Users\\me/x 64 samples", log_dir=self.logs)
+        method, path, body, auth = self.sent[-1]
+        self.assertEqual((method, path, auth), ("POST", "/compat/vote", False))
+        self.assertEqual((body["id"], body["format"], body["name"], body["verdict"], body["problem"]), ("c" * 32, "VST3", "Good Synth", "broken", "other"))
+        self.assertNotIn("\\", body["note"]); self.assertNotIn("/", body["note"])
+        self.assertEqual(body["vendor"], "Maker Inc.")                   # from the plugin's file
+        self.assertEqual(compat.my_vote("VST3", "good synth"), {"verdict": "broken", "problem": "other"})
+        compat.vote(self.p, "VST3", "Good Synth", "works")
+        self.assertNotIn("problem", self.sent[-1][2])
+        self.assertEqual(compat.my_vote("VST3", "Good Synth")["verdict"], "works")
+        compat.vote(self.p, "VST3", "Good Synth", "none")
+        self.assertIsNone(compat.my_vote("VST3", "Good Synth"))
+
+    def test_no_vote_without_the_count(self):
+        checkin.set_enabled(False)
+        self.assertFalse(compat.can_vote())
+        with self.assertRaises(RuntimeError): compat.vote(self.p, "VST3", "Good Synth", "works")
+        with self.assertRaises(ValueError): compat.vote(self.p, "VST3", "Good Synth", "broken", "bored")
+        self.assertEqual(self.sent, [])
 
 
 if __name__ == "__main__":

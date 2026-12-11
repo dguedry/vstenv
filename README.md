@@ -439,6 +439,12 @@ shows the exact list first. A plugin's or app's totals are only published once
 several computers report it. This is off until you turn it on, and it stops if
 you turn the count off.
 
+Once a plugin has loaded a few times, a small **Works?** button appears beside
+it on the Plugins page, and beside a store app on the Install page. Tell it
+whether the plugin works for you, or what goes wrong. No sign-in is needed, and
+your name isn't attached. Everyone's answers are on the
+[which plugins work](https://stagerig.org/works.html) page.
+
 ## For the technically curious
 
 - [How it works](docs/how-it-works.md): what each vendor's software needs under

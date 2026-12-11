@@ -6,6 +6,7 @@ from unittest import mock
 
 from vstenv import fmx
 from vstenv.wine import Prefix, WineBuild
+from isolate_data import setUpModule, tearDownModule   # launches are recorded (compat.py): not into the real data folder
 
 
 def _prefix(tmp):
