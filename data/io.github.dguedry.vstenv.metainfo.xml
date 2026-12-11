@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.208" date="2026-12-11">
+      <description>
+        <p>Plugin knobs that lock the pointer can be dragged again (Scintillate, #50)</p>
+      </description>
+    </release>
     <release version="0.1.207" date="2026-12-11">
       <description>
         <p>Release again: the hung v0.1.205 run published after v0.1.206 and put the older build in the Flatpak repo</p>
