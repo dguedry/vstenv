@@ -422,6 +422,13 @@ project's own signed repository instead.
 
 **Does it change my system?** It only writes inside your home folder.
 
+**Does it send anything about me?** Once a day it tells the project that it ran
+on a computer, so we know how many people use it. It sends the app's version,
+your distribution's name (such as `ubuntu`) and a random number made on your
+computer. Nothing about your plugins, programs, files or you is sent. Only
+totals are kept. To turn it off, use **Health → Count this computer**, or run
+`flatpak run --command=vstenv io.github.dguedry.vstenv count off`.
+
 ## For the technically curious
 
 - [How it works](docs/how-it-works.md): what each vendor's software needs under

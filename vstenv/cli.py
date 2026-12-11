@@ -604,6 +604,13 @@ def cmd_finish_installs(a):
     if not a.no_sync: setup.after_change(p, r)
     _fail_if(r)
 
+def cmd_count(a):
+    from . import checkin
+    if a.state: checkin.set_enabled(a.state == "on")
+    if checkin.enabled(): print("on: once a day the app tells the community library this computer ran it (its version, "
+                                f"your distribution's name '{checkin.distro()}', and a random number made once here)")
+    else: print("off: this computer is not counted" + (f" ({checkin.ENV_OFF} is set)" if not checkin.OFF.exists() else ""))
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog=APP_NAME, description="A managed environment for Windows audio plugins on Linux: vendor managers, their products, and VST bridging — without touching Wine yourself.")
     ap.add_argument("--version", action="version", version=__version__)
@@ -634,6 +641,8 @@ def main(argv=None):
     s.add_argument("--as-name", help="for signin --email, the first time: the name shown on what you share (as a first name and an initial)")
     s.add_argument("--failed", action="store_true", help="for share: nothing helped; opens a report on GitHub instead of sharing a recipe")
     s.set_defaults(f=cmd_recipe)
+    s = sp.add_parser("count", help="whether this computer is counted in how many people run the app (on unless turned off)")
+    s.add_argument("state", nargs="?", choices=["on", "off"], help="omit to show the current setting"); s.set_defaults(f=cmd_count)
     s = sp.add_parser("unmanaged", help=f"{unmanaged.LABEL.lower()} for one program (menus that flash and close)",
                       description=unmanaged.EXPLAIN)
     s.add_argument("name", help="program name, or part of it")
