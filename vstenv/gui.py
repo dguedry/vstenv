@@ -5,7 +5,7 @@ from pathlib import Path
 import gi
 gi.require_version("Gtk", "4.0"); gi.require_version("Adw", "1")
 from gi.repository import Adw, GLib, Gtk, Gio, Gdk
-from . import __version__, APP_ID, APP_NAME, paths, wine, yabridge, doctor, programs, setup, vendors, menu, runtime, dcomp, unmanaged, recipes, webview2, plugfiles, library, downloadslib, checkin
+from . import __version__, APP_ID, APP_NAME, paths, wine, yabridge, doctor, programs, setup, vendors, menu, runtime, dcomp, unmanaged, recipes, webview2, plugfiles, library, downloadslib, checkin, compat
 from .progress import Reporter, OK, FAIL, SKIP, RUN
 from .filtering import Filter
 
@@ -496,8 +496,10 @@ class Window(Adw.ApplicationWindow):
         else: self.refresh_all()
         # The recipe table, once a day: a recipe shared anywhere reaches this app by tomorrow
         if self.prefix is not None: threading.Thread(target=recipes.update_if_stale, daemon=True).start()
-        # How many computers run the app: once a day, unless turned off under Health (checkin.py says what is sent)
-        threading.Thread(target=checkin.check_in, daemon=True).start()
+        # How many computers run the app: once a day, unless turned off under Health (checkin.py says what is sent);
+        # then, when the person turned it on, which plugins load (compat.py)
+        prefix = self.prefix
+        threading.Thread(target=lambda: (checkin.check_in(), compat.report(prefix)), daemon=True).start()
         if os.environ.get("VSTENV_PAGE"): self.stack.set_visible_child_name(os.environ["VSTENV_PAGE"])
         act = os.environ.get("VSTENV_ACTION")   # test hook: run an action at startup
         if act: GLib.timeout_add(500, lambda: ({"sync": self.sync, "setup": self.run_setup}[act](), False)[1])
@@ -1459,11 +1461,40 @@ class Window(Adw.ApplicationWindow):
                                                    "the app's version, your distribution's name and a random number made on this computer. "
                                                    "Nothing about your plugins, programs, files or you.")
         self.count_switch.set_active(checkin.enabled())
-        self.count_switch.connect("notify::active", lambda sw, *_: checkin.set_enabled(sw.get_active())); g.add(self.count_switch)
+        self.count_switch.connect("notify::active", lambda sw, *_: self.on_count_switch()); g.add(self.count_switch)
+        self.compat_switch = Adw.SwitchRow(title="Share which plugins load",
+                                           subtitle="Helps others see which Windows plugins work here before they buy. Sends each plugin's name, "
+                                                    "maker, version and whether it loads, never its folder. Off until you turn it on.")
+        self.compat_switch.set_active(compat.enabled()); self.compat_switch.set_sensitive(checkin.enabled())
+        self.compat_switch.connect("notify::active", lambda sw, *_: self.on_compat_switch()); g.add(self.compat_switch)
+        g.add(_row("See what is shared", "The exact list the switch above sends.", "document-properties-symbolic", self.show_compat_preview))
         page.add(g)
         g = Adw.PreferencesGroup(title="Reporting a problem", description="If a check above cannot be fixed, send this with your report.")
         g.add(_row("Save a diagnostic report", "Writes a file to your home folder: this app's state and logs, with serials, licence tokens and your home path removed.", "document-save-symbolic", self.save_report))
         page.add(g); return page
+    def on_count_switch(self):
+        checkin.set_enabled(self.count_switch.get_active())
+        self.compat_switch.set_sensitive(checkin.enabled())          # the plugin report rides on the count
+    def on_compat_switch(self):
+        compat.set_enabled(self.compat_switch.get_active())
+        if compat.enabled() and self.prefix is not None:
+            prefix = self.prefix
+            threading.Thread(target=lambda: (checkin.check_in(), compat.report(prefix)), daemon=True).start()
+    def show_compat_preview(self):
+        if self.prefix is None: self.toast("Run setup first"); return
+        prefix = self.prefix
+        def fetch():
+            try: text = compat.preview(prefix)
+            except Exception as e: text = f"Could not read the plugin hosts' log: {e}"
+            GLib.idle_add(lambda: (self._show_text("What is shared" if compat.enabled() else "What would be shared", text), False)[1])
+        threading.Thread(target=fetch, daemon=True).start()
+    def _show_text(self, title, text):
+        win = Adw.Window(transient_for=self, modal=True, title=title, default_width=640, default_height=520)
+        tv = Gtk.TextView(editable=False, monospace=True, wrap_mode=Gtk.WrapMode.NONE, left_margin=12, top_margin=12)
+        tv.get_buffer().set_text(text)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        box.append(Adw.HeaderBar()); box.append(Gtk.ScrolledWindow(child=tv, vexpand=True))
+        win.set_content(box); win.present()
     def sync_asio(self):
         """Show the driver's real state on the switch, without the switch acting on it."""
         from . import wineasio

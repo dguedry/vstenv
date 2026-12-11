@@ -429,6 +429,14 @@ computer. Nothing about your plugins, programs, files or you is sent. Only
 totals are kept. To turn it off, use **Health → Count this computer**, or run
 `flatpak run --command=vstenv io.github.dguedry.vstenv count off`.
 
+**Can I help others see which plugins work?** Yes, if you want to. Turn on
+**Health → Share which plugins load**. Once a day the app then sends each
+Windows plugin's name, maker and version, and whether it loads in your DAW.
+It never sends the plugin's folder or anything about you. **See what is
+shared** shows the exact list first. A plugin's totals are only published once
+several computers report it. This is off until you turn it on, and it stops if
+you turn the count off.
+
 ## For the technically curious
 
 - [How it works](docs/how-it-works.md): what each vendor's software needs under

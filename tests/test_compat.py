@@ -1,0 +1,145 @@
+import json
+import os
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from vstenv import checkin, compat, library, transfer
+
+
+class FakePrefix:
+    def __init__(self, root: Path): self.drive_c = root / "drive_c"
+
+
+def stamp(t: float) -> str: return time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(t))
+
+
+class CompatTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.p = FakePrefix(self.tmp / "prefix")
+        self.vst3 = self.p.drive_c / "Program Files/Common Files/VST3"
+        self.good = self.vst3 / "Good Synth.vst3/Contents/x86_64-win/Good Synth.vst3"
+        self.bad = self.vst3 / "Maker/Bad Verb.vst3"
+        self.vst2 = self.p.drive_c / "Program Files/VstPlugins/Old Delay.dll"
+        self.gone = self.vst3 / "Removed.vst3"
+        self.other = self.tmp / "other-prefix/drive_c/Program Files/Common Files/VST3/Elsewhere.vst3"
+        for f in (self.good, self.bad, self.vst2, self.other):
+            f.parent.mkdir(parents=True, exist_ok=True); f.write_bytes(b"MZ")
+        self.logs = self.tmp / "logs"; self.logs.mkdir()
+        old = time.time() - 3600
+        self.write_log("plugin-host.log.1", [
+            f"== {stamp(old)} pid 10: VST3 {self.good}",
+            "Initializing yabridge host version 7529c2d",
+            f"Preparing to load VST3 plugin at '{self.good}'",
+            f"Finished initializing '{self.good}'",
+            f"== {stamp(old)} pid 11: VST3 {self.bad}",
+            f"Preparing to load VST3 plugin at '{self.bad}'",
+            "wine: Unhandled page fault on read access to 0000000000000000",
+        ])
+        self.write_log("plugin-host.log", [
+            f"== {stamp(old)} pid 12: VST2 {self.vst2}",
+            f"Preparing to load VST2 plugin at '{self.vst2}'",
+            f"== {stamp(old)} pid 13: VST3 {self.gone}",
+            f"Preparing to load VST3 plugin at '{self.gone}'",
+            f"Finished initializing '{self.gone}'",
+            f"== {stamp(old)} pid 14: VST3 {self.other}",
+            f"Preparing to load VST3 plugin at '{self.other}'",
+            f"Finished initializing '{self.other}'",
+        ])
+        self.patches = [mock.patch.object(compat, "ON", self.tmp / "config/compat-on"),
+                        mock.patch.object(compat, "SENT", self.tmp / "data/compat-sent.json"),
+                        mock.patch.object(compat, "CACHE", self.tmp / "data/compat-cache.json"),
+                        mock.patch.object(checkin, "STATE", self.tmp / "data/install-count.json"),
+                        mock.patch.object(checkin, "OFF", self.tmp / "config/count-off"),
+                        mock.patch.dict(os.environ, {checkin.ENV_OFF: ""}),
+                        mock.patch.object(compat.pe, "strings", lambda f: {"CompanyName": "Maker Inc."} if "Good" in str(f) else {}),
+                        mock.patch.object(compat.pe, "version", lambda f: "1.2.3" if "Good" in str(f) else None)]
+        for x in self.patches: x.start()
+        self.sent = []
+        def fake(method, path, body=None, *, auth=True, timeout=30):
+            self.sent.append((method, path, body, auth)); return {"ok": True, "kept": len(body["plugins"])}
+        self.req = mock.patch.object(library, "request", side_effect=fake); self.req.start()
+
+    def tearDown(self):
+        self.req.stop()
+        for x in self.patches: x.stop()
+
+    def write_log(self, name, lines): (self.logs / name).write_text("\n".join(lines) + "\n")
+
+    def test_loads_fails_and_what_is_left_out(self):
+        got = compat.plugins(self.p, self.logs)
+        self.assertEqual(got, [
+            {"name": "Bad Verb", "format": "VST3", "vendor": "", "version": "", "status": "fails"},
+            {"name": "Good Synth", "format": "VST3", "vendor": "Maker Inc.", "version": "1.2.3", "status": "loads"},
+            {"name": "Old Delay", "format": "VST2", "vendor": "", "version": "", "status": "fails"},
+        ])   # a removed plugin and another prefix's are not reported
+
+    def test_a_plugin_still_loading_has_not_failed(self):
+        self.write_log("plugin-host.log", [f"== {stamp(time.time())} pid 20: VST2 {self.vst2}",
+                                           f"Preparing to load VST2 plugin at '{self.vst2}'"])
+        names = [x["name"] for x in compat.plugins(self.p, self.logs)]
+        self.assertNotIn("Old Delay", names)
+
+    def test_one_load_anywhere_means_it_loads(self):
+        self.write_log("plugin-host.log", [f"== {stamp(time.time() - 3600)} pid 30: VST3 {self.bad}",
+                                           f"Preparing to load VST3 plugin at '{self.bad}'", f"Finished initializing '{self.bad}'"])
+        bad = [x for x in compat.plugins(self.p, self.logs) if x["name"] == "Bad Verb"][0]
+        self.assertEqual(bad["status"], "loads")
+
+    def test_nothing_that_says_whose_computer(self):
+        d = compat.payload(self.p, self.logs)
+        text = json.dumps(d)
+        for leak in (str(self.tmp), "drive_c", "Program Files", "x86_64-win"):
+            self.assertNotIn(leak, text)
+        for x in d["plugins"]:
+            self.assertEqual(set(x), {"name", "format", "vendor", "version", "status"})
+            self.assertFalse(any(c in x["name"] + x["vendor"] + x["version"] for c in "/\\"))
+        self.assertEqual(set(d), {"v", "distro", "plugins"})
+
+    def test_off_until_turned_on_and_off_with_the_count(self):
+        checkin.STATE.parent.mkdir(parents=True, exist_ok=True)
+        checkin.STATE.write_text(json.dumps({"id": "a" * 32, "day": "2000-01-01"}))
+        self.assertFalse(compat.enabled())
+        self.assertFalse(compat.report(self.p, log_dir=self.logs))
+        compat.set_enabled(True)
+        checkin.set_enabled(False)
+        self.assertFalse(compat.enabled())
+        self.assertFalse(compat.report(self.p, log_dir=self.logs))
+        self.assertEqual(self.sent, [])
+
+    def test_sent_once_a_day_and_again_only_when_changed_or_a_week_on(self):
+        checkin.STATE.parent.mkdir(parents=True, exist_ok=True)
+        checkin.STATE.write_text(json.dumps({"id": "b" * 32, "day": "2000-01-01"}))
+        compat.set_enabled(True)
+        self.assertTrue(compat.report(self.p, log_dir=self.logs))
+        method, path, body, auth = self.sent[0]
+        self.assertEqual((method, path, auth), ("POST", "/compat", False))
+        self.assertEqual(body["id"], "b" * 32)
+        self.assertEqual(len(body["plugins"]), 3)
+        self.assertFalse(compat.report(self.p, log_dir=self.logs))                 # the same day
+        s = json.loads(compat.SENT.read_text()); s["day"] = time.strftime("%Y-%m-%d", time.gmtime(time.time() - 2 * 86400))
+        compat.SENT.write_text(json.dumps(s))
+        self.assertFalse(compat.report(self.p, log_dir=self.logs))                 # unchanged, within the week
+        self.good.unlink()                                                         # a plugin removed: the report changed
+        self.assertTrue(compat.report(self.p, log_dir=self.logs))
+        self.assertEqual(len(self.sent[1][2]["plugins"]), 2)
+
+    def test_not_counted_yet_sends_nothing(self):
+        compat.set_enabled(True)
+        self.assertFalse(compat.report(self.p, log_dir=self.logs))
+        self.assertEqual(self.sent, [])
+
+    def test_preview_lists_the_plugins(self):
+        text = compat.preview(self.p, self.logs)
+        self.assertIn("3 plugin(s)", text)
+        self.assertIn("loads  VST3  Good Synth  (Maker Inc., 1.2.3)", text)
+
+    def test_a_copy_to_another_computer_does_not_carry_the_report(self):
+        self.assertTrue({compat.SENT.name, compat.CACHE.name} <= transfer.SKIP_DATA)
+
+
+if __name__ == "__main__":
+    unittest.main()

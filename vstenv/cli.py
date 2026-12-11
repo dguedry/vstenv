@@ -611,6 +611,19 @@ def cmd_count(a):
                                 f"your distribution's name '{checkin.distro()}', and a random number made once here)")
     else: print("off: this computer is not counted" + (f" ({checkin.ENV_OFF} is set)" if not checkin.OFF.exists() else ""))
 
+def cmd_compat(a):
+    from . import checkin, compat
+    if a.action in ("on", "off"):
+        if a.action == "on" and not checkin.enabled(): sys.exit(f"the install count is off, and the report rides on it: {APP_NAME} count on")
+        compat.set_enabled(a.action == "on")
+    if a.action == "show": print(compat.preview(_prefix())); return
+    if a.action == "send":
+        if not compat.enabled(): sys.exit(f"the report is off: {APP_NAME} compat on")
+        p = _prefix(); checkin.check_in()
+        print("sent" if compat.report(p) else "nothing sent: already sent today, unchanged this week, or the library did not answer"); return
+    print("on: once a day, which of your plugins load is shared (see it: " + f"{APP_NAME} compat show)" if compat.enabled()
+          else f"off: nothing about your plugins is shared (see what would be: {APP_NAME} compat show)")
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog=APP_NAME, description="A managed environment for Windows audio plugins on Linux: vendor managers, their products, and VST bridging — without touching Wine yourself.")
     ap.add_argument("--version", action="version", version=__version__)
@@ -643,6 +656,8 @@ def main(argv=None):
     s.set_defaults(f=cmd_recipe)
     s = sp.add_parser("count", help="whether this computer is counted in how many people run the app (on unless turned off)")
     s.add_argument("state", nargs="?", choices=["on", "off"], help="omit to show the current setting"); s.set_defaults(f=cmd_count)
+    s = sp.add_parser("compat", help="share which of your Windows plugins load, so others can see what works (off unless turned on)")
+    s.add_argument("action", nargs="?", choices=["on", "off", "show", "send"], help="omit to show the current setting; show: exactly what is sent"); s.set_defaults(f=cmd_compat)
     s = sp.add_parser("unmanaged", help=f"{unmanaged.LABEL.lower()} for one program (menus that flash and close)",
                       description=unmanaged.EXPLAIN)
     s.add_argument("name", help="program name, or part of it")
