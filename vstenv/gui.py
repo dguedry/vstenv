@@ -499,7 +499,10 @@ class Window(Adw.ApplicationWindow):
         # How many computers run the app: once a day, unless turned off under Health (checkin.py says what is sent);
         # then, when the person turned it on, which plugins load (compat.py)
         prefix = self.prefix
-        threading.Thread(target=lambda: (checkin.check_in(), compat.report(prefix)), daemon=True).start()
+        def counted(prefix=prefix):
+            checkin.check_in(); compat.report(prefix)
+            if compat.should_ask(prefix): GLib.idle_add(lambda: (self.ask_to_share(), False)[1])
+        threading.Thread(target=counted, daemon=True).start()
         if os.environ.get("VSTENV_PAGE"): self.stack.set_visible_child_name(os.environ["VSTENV_PAGE"])
         act = os.environ.get("VSTENV_ACTION")   # test hook: run an action at startup
         if act: GLib.timeout_add(500, lambda: ({"sync": self.sync, "setup": self.run_setup}[act](), False)[1])
@@ -659,6 +662,16 @@ class Window(Adw.ApplicationWindow):
         # Sample libraries in ~/Downloads (SINE's default folder): one clean-up and they are gone.
         self.dl_banner = Adw.Banner(revealed=False, button_label="Details"); box.append(self.dl_banner)
         self.dl_banner.connect("button-clicked", lambda *_: self.stack.set_visible_child_name("health"))
+        # Asked once (compat.should_ask): one line, two buttons, never again whatever the answer
+        self.share_strip = Gtk.Revealer(reveal_child=False)
+        strip = Gtk.Box(spacing=12, margin_start=12, margin_end=12, margin_top=8, margin_bottom=8)
+        strip.append(Gtk.Label(label="Your plugins and apps work here. Want to help others see which ones work with VST Environment?",
+                               wrap=True, xalign=0, hexpand=True))
+        b = Gtk.Button(label="Share…", css_classes=["suggested-action"], valign=Gtk.Align.CENTER)
+        b.connect("clicked", lambda *_: (self.share_strip.set_reveal_child(False), self.show_compat_preview(ask=True))); strip.append(b)
+        b = Gtk.Button(label="No thanks", css_classes=["flat"], valign=Gtk.Align.CENTER)
+        b.connect("clicked", lambda *_: self.share_strip.set_reveal_child(False)); strip.append(b)
+        self.share_strip.set_child(strip); box.append(self.share_strip)
         bar, self.plugins_search = _search_bar(lambda: self.refresh_plugins(cached=True))
         box.append(bar)
         page = Adw.PreferencesPage(vexpand=True); box.append(page)
@@ -1462,9 +1475,9 @@ class Window(Adw.ApplicationWindow):
                                                    "Nothing about your plugins, programs, files or you.")
         self.count_switch.set_active(checkin.enabled())
         self.count_switch.connect("notify::active", lambda sw, *_: self.on_count_switch()); g.add(self.count_switch)
-        self.compat_switch = Adw.SwitchRow(title="Share which plugins load",
-                                           subtitle="Helps others see which Windows plugins work with VST Environment. Sends each plugin's name, "
-                                                    "maker, version and whether it loads, never its folder. Off until you turn it on.")
+        self.compat_switch = Adw.SwitchRow(title="Share which plugins and apps work",
+                                           subtitle="Helps others see which Windows plugins and vendor apps work with VST Environment. Sends each one's "
+                                                    "name, maker, version and whether it works, never its folder. Off until you turn it on.")
         self.compat_switch.set_active(compat.enabled()); self.compat_switch.set_sensitive(checkin.enabled())
         self.compat_switch.connect("notify::active", lambda sw, *_: self.on_compat_switch()); g.add(self.compat_switch)
         g.add(_row("See what is shared", "The exact list the switch above sends.", "document-properties-symbolic", self.show_compat_preview))
@@ -1480,20 +1493,39 @@ class Window(Adw.ApplicationWindow):
         if compat.enabled() and self.prefix is not None:
             prefix = self.prefix
             threading.Thread(target=lambda: (checkin.check_in(), compat.report(prefix)), daemon=True).start()
-    def show_compat_preview(self):
+    def ask_to_share(self):
+        """The one-time question: shown once, and marked as shown the moment it is."""
+        if compat.enabled(): return
+        compat.mark_asked(); self.share_strip.set_reveal_child(True)
+    def show_compat_preview(self, ask=False):
         if self.prefix is None: self.toast("Run setup first"); return
         prefix = self.prefix
         def fetch():
             try: text = compat.preview(prefix)
-            except Exception as e: text = f"Could not read the plugin hosts' log: {e}"
-            GLib.idle_add(lambda: (self._show_text("What is shared" if compat.enabled() else "What would be shared", text), False)[1])
+            except Exception as e: text = f"Could not read what works here: {e}"
+            title = "What is shared" if compat.enabled() else "What would be shared"
+            GLib.idle_add(lambda: (self._show_text(title, text, confirm=self.start_sharing if ask else None), False)[1])
         threading.Thread(target=fetch, daemon=True).start()
-    def _show_text(self, title, text):
+    def start_sharing(self):
+        compat.set_enabled(True)
+        if hasattr(self, "compat_switch"): self.compat_switch.set_active(True)    # its handler sends the first report
+        else:
+            prefix = self.prefix
+            threading.Thread(target=lambda: (checkin.check_in(), compat.report(prefix)), daemon=True).start()
+        self.toast("Thank you: this is shared once a day. Health turns it off.")
+    def _show_text(self, title, text, confirm=None):
+        """A read-only text window; with `confirm`, Share and Cancel buttons, and nothing happens unless Share is pressed."""
         win = Adw.Window(transient_for=self, modal=True, title=title, default_width=640, default_height=520)
         tv = Gtk.TextView(editable=False, monospace=True, wrap_mode=Gtk.WrapMode.NONE, left_margin=12, top_margin=12)
         tv.get_buffer().set_text(text)
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        box.append(Adw.HeaderBar()); box.append(Gtk.ScrolledWindow(child=tv, vexpand=True))
+        box.append(Adw.HeaderBar(show_end_title_buttons=confirm is None)); box.append(Gtk.ScrolledWindow(child=tv, vexpand=True))
+        if confirm is not None:
+            row = Gtk.Box(spacing=12, halign=Gtk.Align.END, margin_start=12, margin_end=12, margin_top=12, margin_bottom=12)
+            cancel = Gtk.Button(label="Cancel"); cancel.connect("clicked", lambda *_: win.close()); row.append(cancel)
+            share = Gtk.Button(label="Share", css_classes=["suggested-action"])
+            share.connect("clicked", lambda *_: (win.close(), confirm())); row.append(share)
+            box.append(row)
         win.set_content(box); win.present()
     def sync_asio(self):
         """Show the driver's real state on the switch, without the switch acting on it."""

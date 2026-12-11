@@ -1,6 +1,13 @@
-"""Which Windows plugins load, shared so others can see what works (off until
-the person turns it on: Health → "Share which plugins load", or
-`vstenv compat on`).
+"""Which Windows plugins load and which vendors' store apps open, shared so
+others can see what works (off until the person turns it on: Health →
+"Share which plugins and apps work", the one-time question on the Plugins
+page, or `vstenv compat on`).
+
+Store apps (Native Access, Arturia Software Center, ...): every launch goes
+through launchwait.watch_and_resync, which waits for the first window and
+calls record_launch with what happened. One that ever showed a window opens;
+one that exited without one, or twice showed none in time, fails. They are
+sent as format "App" with the vendor module's name, maker and version.
 
 Where it comes from: yabridge's plugin host writes "Preparing to load VST3
 plugin at '<path>'" and, once the plugin is up, "Finished initializing
@@ -33,7 +40,9 @@ CACHE = paths.DATA / "compat-cache.json"         # maker and version per plugin 
 LOGS = ("plugin-host.log.1", "plugin-host.log")  # oldest first
 RESEND_DAYS = 7          # unchanged reports are sent again this often, so the library keeps counting this computer
 SETTLE = 600             # a plugin still loading this many seconds after its last try has not failed yet
-FORMATS = ("VST2", "VST3", "CLAP")
+FORMATS = ("VST2", "VST3", "CLAP", "App")
+LAUNCHES = paths.DATA / "launches.json"          # {exe name: {"window": n, "exited": n, "timeout": n}}
+ASKED = paths.CONFIG / "compat-asked"            # present: the one-time question was shown
 
 _HEADER = re.compile(r"^== (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) pid ")
 _PREPARING = re.compile(r"Preparing to load (VST2|VST3|CLAP) plugin at '(.+)'\s*$")
@@ -136,19 +145,77 @@ def plugins(p, log_dir: Path | None = None, now: float | None = None) -> list[di
     return sorted(by_name.values(), key=lambda x: (x["name"].lower(), x["format"]))
 
 
-def payload(p, log_dir: Path | None = None) -> dict:
-    return {"v": __version__, "distro": checkin.distro(), "plugins": plugins(p, log_dir)}
+def record_launch(exe_names, outcome: str):
+    """What launchwait saw after a launch: 'window', 'exited' or 'timeout' ('unknown' is not kept)."""
+    if outcome not in ("window", "exited", "timeout"): return
+    try: d = json.loads(LAUNCHES.read_text())
+    except (OSError, ValueError): d = {}
+    if not isinstance(d, dict): d = {}
+    for x in exe_names:
+        if not x: continue
+        e = d.setdefault(x.lower(), {})
+        if isinstance(e, dict): e[outcome] = int(e.get(outcome, 0)) + 1
+    try:
+        LAUNCHES.parent.mkdir(parents=True, exist_ok=True)
+        LAUNCHES.write_text(json.dumps(d))
+    except OSError: pass
 
 
-def preview(p, log_dir: Path | None = None) -> str:
+def apps(p, vendor_list=None) -> list[dict]:
+    """The vendors' store apps that are installed and were started through this app: opens or fails."""
+    try: d = json.loads(LAUNCHES.read_text())
+    except (OSError, ValueError): return []
+    if not isinstance(d, dict): return []
+    if vendor_list is None:
+        from . import vendors
+        vendor_list = vendors.all()
+    out = []
+    for v in vendor_list:
+        try:
+            if not v.manager_name or not v.manager_installed(p): continue
+            seen = [d.get(x.lower()) for x in v.manager_exe_names()]
+            seen = [e for e in seen if isinstance(e, dict)]
+            if not seen: continue
+            window = sum(int(e.get("window", 0)) for e in seen)
+            bad = sum(int(e.get("exited", 0)) for e in seen) >= 1 or sum(int(e.get("timeout", 0)) for e in seen) >= 2
+            if not window and not bad: continue
+            name = _clean(v.manager_name, 80)
+            if name: out.append({"name": name, "format": "App", "vendor": _clean(v.name or "", 60),
+                                 "version": _clean(v.manager_version(p) or "", 30), "status": "opens" if window else "fails"})
+        except Exception: continue
+    return sorted(out, key=lambda x: x["name"].lower())
+
+
+def payload(p, log_dir: Path | None = None, vendor_list=None) -> dict:
+    return {"v": __version__, "distro": checkin.distro(), "plugins": plugins(p, log_dir) + apps(p, vendor_list)}
+
+
+def should_ask(p, log_dir: Path | None = None, vendor_list=None) -> bool:
+    """The one-time question on the Plugins page: not asked before, the count on, the report
+    off, and something here that works (a plugin that loads or an app that opens)."""
+    if ASKED.exists() or enabled() or not checkin.enabled() or p is None: return False
+    try: return any(x["status"] in ("loads", "opens") for x in payload(p, log_dir, vendor_list)["plugins"])
+    except Exception: return False
+
+
+def mark_asked():
+    try:
+        ASKED.parent.mkdir(parents=True, exist_ok=True)
+        ASKED.write_text("The question about sharing which plugins and apps work was shown once.\n")
+    except OSError: pass
+
+
+def preview(p, log_dir: Path | None = None, vendor_list=None) -> str:
     """The report in words, exactly what would be sent (the computer's random number aside)."""
-    d = payload(p, log_dir)
-    head = (f"VST Environment {d['v']} on {d['distro']},\nand a random number made on this computer.\n\n"
-            f"{len(d['plugins'])} plugin(s):")
-    rows = [f"  {x['status']:5}  {x['format']:4}  {x['name']}" + (f"  ({', '.join(y for y in (x['vendor'], x['version']) if y)})"
-                                                                     if x['vendor'] or x['version'] else "")
-            for x in d["plugins"]]
-    return "\n".join([head] + (rows or ["  none yet: a plugin is listed once a DAW has tried to load it"]))
+    d = payload(p, log_dir, vendor_list)
+    def row(x): return (f"  {x['status']:5}  {x['format']:4}  {x['name']}"
+                        + (f"  ({', '.join(y for y in (x['vendor'], x['version']) if y)})" if x['vendor'] or x['version'] else ""))
+    plugs = [x for x in d["plugins"] if x["format"] != "App"]
+    apps_ = [x for x in d["plugins"] if x["format"] == "App"]
+    out = [f"VST Environment {d['v']} on {d['distro']},", "and a random number made on this computer.", "",
+           f"{len(plugs)} plugin(s):"] + ([row(x) for x in plugs] or ["  none yet: a plugin is listed once a DAW has tried to load it"])
+    out += ["", f"{len(apps_)} store app(s):"] + ([row(x) for x in apps_] or ["  none yet: an app is listed once it was started here"])
+    return "\n".join(out)
 
 
 def _sent() -> dict:

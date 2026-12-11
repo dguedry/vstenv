@@ -98,7 +98,15 @@ def watch_and_resync(p, exe_names, windowed=None, windows_of=None, before: set[i
     def work():
         try:
             if before and raise_if_already_running(p, exe_names, before, windowed, windows_of): return
-            if exe_names and wait_for_window(pids, windowed) == "window":
+            if not exe_names: return
+            outcome = wait_for_window(pids, windowed)
+            # whether it opened, for the report of which apps work (compat.py; sent only when the person turned it on)
+            if not before:
+                try:
+                    from . import compat
+                    compat.record_launch(exe_names, outcome)
+                except Exception: pass
+            if outcome == "window":
                 for win in windows_of(pids()): resync_if_maximized(win)
         except Exception: pass
     t = threading.Thread(target=work, daemon=True, name="window-watch")

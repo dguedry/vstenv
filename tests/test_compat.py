@@ -50,6 +50,9 @@ class CompatTest(unittest.TestCase):
             f"Finished initializing '{self.other}'",
         ])
         self.patches = [mock.patch.object(compat, "ON", self.tmp / "config/compat-on"),
+                        mock.patch.object(compat, "LAUNCHES", self.tmp / "data/launches.json"),
+                        mock.patch.object(compat, "ASKED", self.tmp / "config/compat-asked"),
+                        mock.patch.object(compat, "apps", lambda p, vendor_list=None, _real=compat.apps: _real(p, vendor_list or [])),
                         mock.patch.object(compat, "SENT", self.tmp / "data/compat-sent.json"),
                         mock.patch.object(compat, "CACHE", self.tmp / "data/compat-cache.json"),
                         mock.patch.object(checkin, "STATE", self.tmp / "data/install-count.json"),
@@ -135,10 +138,43 @@ class CompatTest(unittest.TestCase):
     def test_preview_lists_the_plugins(self):
         text = compat.preview(self.p, self.logs)
         self.assertIn("3 plugin(s)", text)
+        self.assertIn("0 store app(s)", text)
         self.assertIn("loads  VST3  Good Synth  (Maker Inc., 1.2.3)", text)
 
     def test_a_copy_to_another_computer_does_not_carry_the_report(self):
-        self.assertTrue({compat.SENT.name, compat.CACHE.name} <= transfer.SKIP_DATA)
+        self.assertTrue({compat.SENT.name, compat.CACHE.name, compat.LAUNCHES.name} <= transfer.SKIP_DATA)
+
+    def test_store_apps_open_or_fail(self):
+        class V:
+            def __init__(s, name, exes, installed=True): s.name, s.manager_name, s.exes, s.installed = "Maker " + name, name, exes, installed
+            def manager_installed(s, p): return s.installed
+            def manager_exe_names(s): return s.exes
+            def manager_version(s, p): return "3.1"
+        vs = [V("Opens", ("Opens.exe",)), V("Dies", ("Dies.exe",)), V("Slow", ("Slow.exe",)), V("Twice Slow", ("TS.exe",)),
+              V("Never Started", ("NS.exe",)), V("Removed", ("Gone.exe",), installed=False)]
+        compat.record_launch(("Opens.exe",), "timeout"); compat.record_launch(("Opens.exe",), "window")
+        compat.record_launch(("Dies.exe",), "exited")
+        compat.record_launch(("Slow.exe",), "timeout")                     # once: may just be slow
+        compat.record_launch(("TS.exe",), "timeout"); compat.record_launch(("TS.exe",), "timeout")
+        compat.record_launch(("Gone.exe",), "window")
+        compat.record_launch(("NS.exe",), "unknown")                       # no window list: nothing kept
+        got = {x["name"]: x for x in compat.apps(self.p, vs)}
+        self.assertEqual({k: v["status"] for k, v in got.items()}, {"Opens": "opens", "Dies": "fails", "Twice Slow": "fails"})
+        self.assertEqual(got["Opens"], {"name": "Opens", "format": "App", "vendor": "Maker Opens", "version": "3.1", "status": "opens"})
+        self.assertIn("opens  App   Opens  (Maker Opens, 3.1)", compat.preview(self.p, self.logs, vs))
+
+    def test_asked_once_only_when_something_works_and_the_report_is_off(self):
+        self.assertTrue(compat.should_ask(self.p, self.logs))              # Good Synth loads
+        compat.mark_asked()
+        self.assertFalse(compat.should_ask(self.p, self.logs))             # never again
+        compat.ASKED.unlink()
+        compat.set_enabled(True)
+        self.assertFalse(compat.should_ask(self.p, self.logs))             # already sharing
+        compat.set_enabled(False); checkin.set_enabled(False)
+        self.assertFalse(compat.should_ask(self.p, self.logs))             # count off: the report cannot be on
+        checkin.set_enabled(True)
+        self.good.unlink()
+        self.assertFalse(compat.should_ask(self.p, self.logs))             # nothing here works: nothing to ask about
 
 
 if __name__ == "__main__":

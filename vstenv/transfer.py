@@ -58,7 +58,7 @@ INCOMING = paths.CACHE / "incoming"
 
 # Under paths.DATA: rebuilt by setup on the new computer, or meaningless there.
 SKIP_DATA = {"wine", "logs", "tools", "copied-away.json", "last-run-version", "after-change.sig",
-             "install-count.json", "compat-sent.json", "compat-cache.json"}   # checkin.py: a copy is another computer, with a number of its own
+             "install-count.json", "compat-sent.json", "compat-cache.json", "launches.json"}   # checkin.py: a copy is another computer, with a number of its own
 # Under the prefix: scratch space nobody misses.
 SKIP_PREFIX = (re.compile(r"^drive_c/windows/temp/"), re.compile(r"^drive_c/users/[^/]+/AppData/Local/Temp/", re.I),
                re.compile(r"^drive_c/users/[^/]+/Temp/", re.I))

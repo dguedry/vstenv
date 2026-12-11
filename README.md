@@ -430,10 +430,12 @@ totals are kept. To turn it off, use **Health → Count this computer**, or run
 `flatpak run --command=vstenv io.github.dguedry.vstenv count off`.
 
 **Can I help others see which plugins work?** Yes, if you want to. Turn on
-**Health → Share which plugins load**. Once a day the app then sends each
-Windows plugin's name, maker and version, and whether it loads in your DAW.
-It never sends the plugin's folder or anything about you. **See what is
-shared** shows the exact list first. A plugin's totals are only published once
+**Health → Share which plugins and apps work**, or answer the one-time
+question on the Plugins page. Once a day the app then sends each Windows
+plugin's name, maker and version, and whether it loads in your DAW. It sends
+the same for the vendors' store apps (such as Native Access), and whether they
+open. It never sends a folder or anything about you. **See what is shared**
+shows the exact list first. A plugin's or app's totals are only published once
 several computers report it. This is off until you turn it on, and it stops if
 you turn the count off.
 

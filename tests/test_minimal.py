@@ -6,6 +6,18 @@ from unittest import mock
 
 from vstenv import vendors, webview2
 from vstenv.vendors.minimal import HUB_DIR, HUB_EXE, PRODUCTS_DIR, is_hub_app
+
+
+# The watcher records each launch for the report of which apps work (compat.py):
+# keep this test's made-up launches out of the real data folder.
+_launches = None
+def setUpModule():
+    global _launches
+    import tempfile as _t
+    from unittest import mock as _m
+    from vstenv import compat as _c
+    _launches = _m.patch.object(_c, "LAUNCHES", __import__("pathlib").Path(_t.mkdtemp()) / "launches.json"); _launches.start()
+def tearDownModule(): _launches.stop()
 from vstenv.wine import Prefix, WineBuild
 
 

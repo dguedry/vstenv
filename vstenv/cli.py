@@ -621,8 +621,8 @@ def cmd_compat(a):
         if not compat.enabled(): sys.exit(f"the report is off: {APP_NAME} compat on")
         p = _prefix(); checkin.check_in()
         print("sent" if compat.report(p) else "nothing sent: already sent today, unchanged this week, or the library did not answer"); return
-    print("on: once a day, which of your plugins load is shared (see it: " + f"{APP_NAME} compat show)" if compat.enabled()
-          else f"off: nothing about your plugins is shared (see what would be: {APP_NAME} compat show)")
+    print("on: once a day, which of your plugins and vendor apps work is shared (see it: " + f"{APP_NAME} compat show)" if compat.enabled()
+          else f"off: nothing about your plugins or apps is shared (see what would be: {APP_NAME} compat show)")
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog=APP_NAME, description="A managed environment for Windows audio plugins on Linux: vendor managers, their products, and VST bridging — without touching Wine yourself.")
@@ -656,7 +656,7 @@ def main(argv=None):
     s.set_defaults(f=cmd_recipe)
     s = sp.add_parser("count", help="whether this computer is counted in how many people run the app (on unless turned off)")
     s.add_argument("state", nargs="?", choices=["on", "off"], help="omit to show the current setting"); s.set_defaults(f=cmd_count)
-    s = sp.add_parser("compat", help="share which of your Windows plugins load, so others can see what works (off unless turned on)")
+    s = sp.add_parser("compat", help="share which of your Windows plugins and vendor apps work, so others can see (off unless turned on)")
     s.add_argument("action", nargs="?", choices=["on", "off", "show", "send"], help="omit to show the current setting; show: exactly what is sent"); s.set_defaults(f=cmd_compat)
     s = sp.add_parser("unmanaged", help=f"{unmanaged.LABEL.lower()} for one program (menus that flash and close)",
                       description=unmanaged.EXPLAIN)
