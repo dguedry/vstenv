@@ -1463,7 +1463,7 @@ class Window(Adw.ApplicationWindow):
         self.count_switch.set_active(checkin.enabled())
         self.count_switch.connect("notify::active", lambda sw, *_: self.on_count_switch()); g.add(self.count_switch)
         self.compat_switch = Adw.SwitchRow(title="Share which plugins load",
-                                           subtitle="Helps others see which Windows plugins work here before they buy. Sends each plugin's name, "
+                                           subtitle="Helps others see which Windows plugins work with VST Environment. Sends each plugin's name, "
                                                     "maker, version and whether it loads, never its folder. Off until you turn it on.")
         self.compat_switch.set_active(compat.enabled()); self.compat_switch.set_sensitive(checkin.enabled())
         self.compat_switch.connect("notify::active", lambda sw, *_: self.on_compat_switch()); g.add(self.compat_switch)
