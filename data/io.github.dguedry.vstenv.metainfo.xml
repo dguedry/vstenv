@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.203" date="2026-12-11">
+      <description>
+        <p>Share which plugins load (opt-in): Health switch, 'See what is shared', 'vstenv compat'</p>
+      </description>
+    </release>
     <release version="0.1.202" date="2026-12-11">
       <description>
         <p>Count installs once a day (version, distribution, a random number); Health switch and 'vstenv count off'</p>
