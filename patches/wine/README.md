@@ -1162,3 +1162,32 @@ tracking goes on to `Windows.Perception.Spatial.SpatialLocator` and
 `Windows.Perception.PerceptionTimestampHelper`, which Wine also lacks; whether
 Cubase does that at start or only when head tracking is turned on is not
 known yet.
+
+## winex11-zzzzzz-raw-motion-while-pressed-<version>.patch
+
+Sweet Audio's Scintillate (issue #50, CLAP/VST3, a web UI in WebView2): its
+knobs could be turned with the mouse wheel but not dragged. On the press the
+plugin registers raw mouse input (`RIDEV_INPUTSINK`, target its own window),
+clips the cursor to one point, hides it, and turns the knob by the `WM_INPUT`
+deltas; on release it restores the cursor with `SetCursorPos`.
+
+winex11 selects `XI_RawMotion` on the root window only while the X focus is on
+one of the thread's windows (`x11drv_xinput2_enable` from `X11DRV_FocusIn`). A
+plugin editor that yabridge embeds in a DAW's X window never has the focus (the
+DAW keeps it), so no raw motion reached the process at all: one `WM_INPUT` per
+drag (the release), and the knob did not move. `ClipCursor` is refused there too
+(`grab_clipping_window`: "the X input focus is on another process window"), which
+the plugin does not need.
+
+The patch selects raw motion only, not the raw buttons that once made Wine
+windows pop up on clicks elsewhere (see the focus-raw-events backport above), from
+a core press of buttons 1-3 on such a window until the last of them is released.
+With the focus nothing changes: the full root selection is already on, and a
+FocusIn replaces this one.
+
+Tested in REAPER (scratch prefix, private display with metacity, scripted drag):
+Length 1.00 s → 4.09 s and 33 `WM_INPUT` for a 40-pixel drag; without the patch
+1.00 s and one `WM_INPUT`. How to see it: `WINEDEBUG=+rawinput,+relay` with
+`RelayInclude` = `user32.RegisterRawInputDevices;user32.ClipCursor;user32.SetCursorPos`
+in the prefix, then count `msg=WM_INPUT` in the host log during a drag.
+Upstream: not filed; same check as every patch at a Wine bump.
