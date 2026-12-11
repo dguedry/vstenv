@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.209" date="2026-12-11">
+      <description>
+        <p>Sign-in links reach apps that register them on first run (UJAM App, #50)</p>
+      </description>
+    </release>
     <release version="0.1.208" date="2026-12-11">
       <description>
         <p>Plugin knobs that lock the pointer can be dragged again (Scintillate, #50)</p>
