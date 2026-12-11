@@ -75,5 +75,25 @@ class DiscoveredSchemesTest(unittest.TestCase):
     def test_split_command(self):
         self.assertEqual(urlschemes._split_command(r'"C:\A B\x.exe" --r "%1"'), [r"C:\A B\x.exe", "--r", "%1"])
 
+    def test_register_new_registers_only_what_is_missing(self):
+        """#50: the UJAM App registers ujam:// when it first runs; a pass while it
+        is open must hand the new scheme over and leave current ones alone."""
+        from unittest import mock
+        d = Path(self.tmp.name)
+        with mock.patch.object(urlschemes, "BIN", d / "bin"), mock.patch.object(urlschemes, "APPS", d / "apps"), \
+             mock.patch.object(urlschemes, "all_schemes",
+                               lambda p: [(None, s) for s in urlschemes.program_schemes(p)]), \
+             mock.patch.object(urlschemes.host, "desktop_tool", return_value=mock.Mock(stdout="", returncode=0)):
+            self.assertEqual(sorted(urlschemes.register_new(self.p)), ["kchub", "sam"])
+            self.assertEqual(urlschemes.register_new(self.p), [])          # both current now
+            (d / "drive_c/Program Files/UJAM/UJAM").mkdir(parents=True)
+            (d / "drive_c/Program Files/UJAM/UJAM/UJAM.exe").write_bytes(b"MZ")
+            with open(d / "system.reg", "a") as reg:
+                reg.write('\n[Software\\\\Classes\\\\ujam] 2\n"URL Protocol"=""\n\n'
+                          '[Software\\\\Classes\\\\ujam\\\\shell\\\\open\\\\command] 2\n'
+                          '@="\\"C:\\\\Program Files\\\\UJAM\\\\UJAM\\\\UJAM.exe\\" \\"%1\\""\n')
+            self.assertEqual(urlschemes.register_new(self.p), ["ujam"])
+            self.assertIn("UJAM.exe", (d / "bin/vstenv-url-ujam").read_text())
+
 
 if __name__ == "__main__": unittest.main()

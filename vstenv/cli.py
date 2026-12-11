@@ -397,9 +397,11 @@ def cmd_run(a):
     w = getattr(proc, "vstenv_inuse_watch", None)
     if w is not None: w.join(3600)   # a manager that closed to update itself: its installer may still be blocked
 
-def _join_window_watch(proc, seconds=40.0):
+def _join_window_watch(proc, seconds=300.0):
     """Wait for the window watcher programs.run attached (it fixes a window the WM
-    maximized on sight); the thread is a daemon, so exiting would kill it."""
+    maximized on sight, then hands a link scheme the program registers on its
+    first run to the desktop, launchwait.SCHEME_CHECKS); the thread is a daemon,
+    so exiting would kill it. It ends early when the program closes."""
     w = getattr(proc, "vstenv_window_watch", None)
     if w is not None: w.join(seconds)
 

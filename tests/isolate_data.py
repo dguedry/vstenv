@@ -10,7 +10,7 @@ import tempfile
 from pathlib import Path
 from unittest import mock
 
-from vstenv import compat
+from vstenv import compat, launchwait
 
 _done = False
 
@@ -23,6 +23,8 @@ def setUpModule():
     tmp = Path(tempfile.mkdtemp())
     for name in ("LAUNCHES", "VOTES", "ASKED", "SENT", "CACHE"):
         mock.patch.object(compat, name, tmp / getattr(compat, name).name).start()
+    # nor hand a made-up program's link schemes to the real desktop
+    mock.patch.object(launchwait, "SCHEME_CHECKS", ()).start()
     _done = True
 
 

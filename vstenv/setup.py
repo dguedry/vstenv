@@ -140,6 +140,9 @@ def after_change(p: Prefix, reporter=None, force=False) -> dict:
             if CHANGE_SIG.read_text() == sig:
                 r.step("After-install bookkeeping")
                 r.skip("nothing changed since the last pass")
+                # A scheme a program registered when it ran is a registry change,
+                # which the fingerprint does not see (#50: ujam://).
+                _guarded(r, "URL handlers", lambda: urlschemes.register_new(p, r))
                 return {"skipped": True}
         except OSError: pass
     for v in vendors.all():

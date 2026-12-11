@@ -99,3 +99,20 @@ class WindowsOfTest(unittest.TestCase):
         with mock.patch.object(wedge.host, "sh", return_value=out):
             self.assertEqual(wedge.windows_of({1824038}), ["0x0b200010"])
             self.assertEqual(wedge.windows_of({1}), [])
+
+
+class SchemeHandOverTest(unittest.TestCase):
+    def test_checks_while_the_program_runs_and_stops_when_it_closes(self):
+        from unittest import mock
+        alive = iter([{1}, {1}, set()])
+        with mock.patch("vstenv.urlschemes.register_new", side_effect=[[], ["ujam"]]) as rn:
+            got = launchwait.hand_over_new_schemes(object(), lambda: next(alive), checks=(5, 40, 90, 180), sleep=lambda s: None)
+        self.assertEqual(got, ["ujam"]); self.assertEqual(rn.call_count, 2)
+
+    def test_the_cli_waits_long_enough_for_the_registry_to_reach_disk(self):
+        import ast, inspect, re
+        from pathlib import Path
+        from vstenv import cli
+        checks = ast.literal_eval(re.search(r"^SCHEME_CHECKS = (\(.*\))", Path("vstenv/launchwait.py").read_text(), re.M).group(1))
+        self.assertGreater(inspect.signature(cli._join_window_watch).parameters["seconds"].default,
+                           max(checks) + launchwait.TIMEOUT)   # the module value is emptied for tests (isolate_data)

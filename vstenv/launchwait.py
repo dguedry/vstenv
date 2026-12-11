@@ -85,6 +85,24 @@ def raise_if_already_running(p, exe_names, before: set[int], windowed=None, wind
     except Exception: return False
 
 
+# Wine writes the registry to disk some time after a change (30-45 s for the
+# UJAM App's ujam:// key), so look a few times while the program is open.
+SCHEME_CHECKS = (5, 40, 90, 180)
+
+def hand_over_new_schemes(p, pids, checks=None, sleep=time.sleep) -> list[str]:
+    """A program that registers its link scheme when it first runs (the UJAM App,
+    #50) signs in through the browser, which hands the result back on that scheme:
+    give the desktop a handler for it while the program is still open, not only
+    after it closes."""
+    from . import urlschemes
+    done, waited = [], 0
+    for at in (SCHEME_CHECKS if checks is None else checks):
+        sleep(max(0, at - waited)); waited = at
+        if not pids(): break
+        try: done += urlschemes.register_new(p)
+        except Exception: pass
+    return done
+
 def watch_and_resync(p, exe_names, windowed=None, windows_of=None, before: set[int] | None = None) -> threading.Thread:
     """Start a daemon thread that waits for the program's first window and, if
     the window manager maximized it on sight, toggles the maximized state so
@@ -108,6 +126,7 @@ def watch_and_resync(p, exe_names, windowed=None, windows_of=None, before: set[i
                 except Exception: pass
             if outcome == "window":
                 for win in windows_of(pids()): resync_if_maximized(win)
+                hand_over_new_schemes(p, pids)
         except Exception: pass
     t = threading.Thread(target=work, daemon=True, name="window-watch")
     t.start(); return t

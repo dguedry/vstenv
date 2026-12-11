@@ -182,6 +182,29 @@ def all_schemes(p: Prefix) -> list[tuple]:
     except Exception: discovered = []
     return declared + discovered
 
+def current(p: Prefix, s: UrlScheme) -> bool:
+    """Our handler files for the scheme are there and up to date (no desktop query)."""
+    try:
+        return (desktop_path(s).read_text(errors="replace") == desktop_content(s)
+                and script_path(s).read_text(errors="replace") == script_content(p, s))
+    except OSError:
+        return False
+
+def register_new(p: Prefix, reporter=None) -> list[str]:
+    """Register only the schemes whose handler is missing or out of date: cheap
+    enough (one registry read, file comparisons) to run while a program is open.
+    A program can register its scheme the first time it runs, not at install
+    (the UJAM App, an Electron app: setAsDefaultProtocolClient at startup, #50);
+    its first browser sign-in then needs the handler before it is closed."""
+    done = []
+    for _, s in all_schemes(p):
+        if current(p, s): continue
+        try:
+            if register(p, s, reporter): done.append(s.scheme)
+        except Exception:
+            pass
+    return done
+
 def register_all(p: Prefix, reporter=None) -> bool:
     ok = True
     for _, s in all_schemes(p):
