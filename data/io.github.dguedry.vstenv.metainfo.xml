@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.206" date="2026-12-11">
+      <description>
+        <p>Works?: say whether a plugin or store app works for you, with no sign-in</p>
+      </description>
+    </release>
     <release version="0.1.205" date="2026-12-11">
       <description>
         <p>Report store apps too (opens or fails), and ask once on the Plugins page</p>
