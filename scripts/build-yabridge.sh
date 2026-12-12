@@ -1,12 +1,19 @@
 #!/bin/bash
 # Build yabridge from git against a vstenv Wine build and package it.
 #
-#   scripts/build-yabridge.sh <wine-build-dir> [out-dir] [git-ref]
+#   scripts/build-yabridge.sh <wine-build-dir> [out-dir] [commit]
 #
 # Why: yabridge's last release (5.1.1, Nov 2024) predates Wine 9.22's window
 # changes; with newer Wine, mouse clicks in bridged plugin GUIs land at the
-# wrong place in every DAW. The fix is in yabridge's master branch. This
-# builds master with the pinned Wine's own winegcc/headers so plugin host and
+# wrong place in every DAW. The fix is in yabridge's master branch.
+#
+# The source is the vstenv branch of our fork (github.com/dguedry/yabridge):
+# upstream master plus ARA bridging (yabridge#500, samuel-asleep's ara2-support
+# branch) and fixes for it from Babinci and Cabinet -- the fork's history names
+# each. It is pinned to one commit, so a rebased or deleted branch elsewhere
+# cannot change what we build. When master moves, merge it into the fork's
+# vstenv branch and pin the new commit; when #500 is merged, go back to upstream.
+# This builds it with the pinned Wine's own winegcc/headers so plugin host and
 # Wine always match, and produces yabridge-<ref>-wine-<version>.tar.gz whose
 # layout equals an upstream release tarball (a yabridge/ directory).
 #
@@ -15,7 +22,8 @@
 set -euo pipefail
 WINE="${1:?wine build dir, e.g. ~/.local/share/vstenv/wine/wine-11.17-staging-amd64-wow64}"
 OUT="${2:-$PWD}"
-REF="${3:-master}"
+YABRIDGE_REPO="${YABRIDGE_REPO:-https://github.com/dguedry/yabridge.git}"
+REF="${3:-6a48d8cff59263a650e2b48d421580695a8efdb5}"   # dguedry/yabridge vstenv: ara2-support 6b59b7a + 3 ARA fixes
 YCTL_RELEASE="${YCTL_RELEASE:-5.1.1}"
 WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT
 
@@ -32,13 +40,15 @@ ln -sf "$(command -v g++)" "$WORK/ccshim/${want/gcc/g++}"
 ln -sf "$(command -v cpp)" "$WORK/ccshim/${want/gcc/cpp}"
 export PATH="$WINE/bin:$WORK/ccshim:$PATH"
 
-echo ">> cloning yabridge ($REF)"
-git clone -q --depth 1 --branch "$REF" https://github.com/robbert-vdh/yabridge.git "$WORK/src"
+echo ">> fetching yabridge $REF from $YABRIDGE_REPO"
+git init -q "$WORK/src"
+git -C "$WORK/src" fetch -q --depth 1 "$YABRIDGE_REPO" "$REF"
+git -C "$WORK/src" checkout -q FETCH_HEAD
 SHA="$(git -C "$WORK/src" rev-parse --short HEAD)"
 
 # vstenv's own changes (patches/yabridge); BUILD_REV in vstenv/yabridge.py says
 # which revision of them an installed build must have, so bump both together.
-BUILD_REV=3
+BUILD_REV=4
 for p in "$(dirname "$0")"/../patches/yabridge/*.patch; do
   [ -e "$p" ] || continue
   echo ">> applying $(basename "$p")"
