@@ -65,13 +65,15 @@ fi
 
 # --- commit, tag, push -------------------------------------------------------
 git add "$INIT" "$PYPROJECT" "$METAINFO" "$MANIFEST"
-git commit -q -m "Release $VERSION
+# [no-release]: the tag pushed below builds this version. Without the marker the push to
+# main made CI cut the next version as well, with "Release X" as its change note.
+git commit -q -m "Release $VERSION [no-release]
 
 $NOTE
 
 Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
 git tag -a "v$VERSION" -m "vstenv $VERSION"
-git push origin main "v$VERSION"
+git push --atomic origin main "v$VERSION"
 
 echo
 echo "release: pushed v$VERSION. CI will build and attach vstenv.flatpak to the release."
