@@ -191,9 +191,19 @@ def staged(p: Prefix) -> list[Staged]:
         out.append(Staged(STATUS_RE.match(js.name).group(1).replace("_", " "), js.parent, pkgs[0], st))
     return out
 
+MAX_TRIES = 2          # per downloaded package, per run of the app
+_tried: dict[tuple, int] = {}
+
 def finish_staged(p: Prefix, reporter=None) -> list[dict]:
     r = null_reporter(reporter); results = []
     for st in staged(p):
+        # A package that keeps failing was unpacked and run again every time the Download
+        # Assistant closed (gigabytes for Cubase). Twice, then it waits for a new download.
+        try: s = st.package.stat(); key = (st.package.name, s.st_size, s.st_mtime_ns)
+        except OSError: continue
+        if _tried.get(key, 0) >= MAX_TRIES:
+            r.log(f"{st.name}: not tried again (it failed {MAX_TRIES} times); download it again to retry"); continue
+        _tried[key] = _tried.get(key, 0) + 1
         errs = "; ".join(f"{e.get('package', '')}: {e.get('message', '')}".strip(": ") for e in st.status.get("errors", []))
         if errs: r.log(f"{st.name}: the Install Assistant reported: {errs}")
         try:

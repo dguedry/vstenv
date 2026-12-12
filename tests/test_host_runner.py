@@ -88,3 +88,25 @@ class WaitIdleSkipsBusyServerTest(unittest.TestCase):
                  mock.patch.object(wine.host, "run") as run:
                 p.wait_idle()
             run.assert_called_once()
+
+
+class SandboxTimeoutTest(unittest.TestCase):
+    """In the sandbox a command that overruns is ended with TERM (which flatpak-spawn passes
+    on to the host); the old SIGKILL ended only flatpak-spawn."""
+    def test_an_overrun_command_gets_term_and_the_caller_gets_the_timeout(self):
+        import signal, subprocess, sys, tempfile, time
+        from unittest import mock
+        from vstenv import host
+        with tempfile.TemporaryDirectory() as tmp:
+            flag = Path(tmp) / "got-term"
+            code = ("import signal, sys, time, pathlib\n"
+                    f"signal.signal(signal.SIGTERM, lambda *a: (pathlib.Path({str(flag)!r}).write_text('x'), sys.exit(0)))\n"
+                    "time.sleep(30)\n")
+            with mock.patch.object(host, "in_flatpak", return_value=True), mock.patch.object(host, "wrap", lambda cmd, env=None, cwd=None: list(cmd)):
+                t = time.time()
+                with self.assertRaises(subprocess.TimeoutExpired):
+                    host.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=1)
+                self.assertLess(time.time() - t, 10)
+                self.assertTrue(flag.exists(), "the command was told to stop, not just abandoned")
+                cp = host.run([sys.executable, "-c", "print('hi')"], capture_output=True, text=True, timeout=20)
+                self.assertEqual((cp.returncode, cp.stdout.strip()), (0, "hi"))

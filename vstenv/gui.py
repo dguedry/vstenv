@@ -508,10 +508,16 @@ class Window(Adw.ApplicationWindow):
         # Is there a newer version: once a day, unless turned off under Health (checkin.py says what is sent);
         # then, when the person turned it on, which plugins load (compat.py)
         prefix = self.prefix
-        if checkin.first_time():
+        first = checkin.first_time()
+        if first:
             GLib.timeout_add_seconds(3, lambda: (self.toast("VST Environment looks for a newer version once a day. "
                                                             "Health → Check for updates turns it off.", timeout=8), False)[1])
         def counted(prefix=prefix):
+            # the very first time, the notice comes before the check and leaves a minute
+            # to turn it off; it used to be sent before the notice was even on screen
+            if first:
+                time.sleep(60)
+                if not checkin.enabled(): return
             checkin.check_in(); self.show_update_banner(); compat.report(prefix)
             if compat.should_ask(prefix): GLib.idle_add(lambda: (self.ask_to_share(), False)[1])
         threading.Thread(target=counted, daemon=True).start()

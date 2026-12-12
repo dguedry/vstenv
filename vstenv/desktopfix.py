@@ -16,8 +16,12 @@ registry option for this; the window manager is the only lever.
 """
 from __future__ import annotations
 
-from . import host
+import os
+
+from . import host, paths
 from .progress import null_reporter
+
+SET_ONCE = paths.CONFIG / "cinnamon-focus-set"       # present: this app changed the setting (once)
 
 SCHEMA = "org.cinnamon.desktop.wm.preferences"
 KEY = "focus-new-windows"
@@ -33,6 +37,10 @@ def _gsettings(args: list[str]) -> tuple[int, str]:
 
 def is_cinnamon() -> bool:
     """True when the host runs Cinnamon (its wm schema is present)."""
+    # the session that is running, not merely installed: a GNOME or KDE session on a
+    # computer that also has Cinnamon is not ours to change
+    desk = os.environ.get("XDG_CURRENT_DESKTOP", "")
+    if desk and "cinnamon" not in desk.lower(): return False
     rc, out = _gsettings(["list-schemas"])
     if rc != 0: return False
     return SCHEMA in out.splitlines()
@@ -64,9 +72,13 @@ def apply(reporter=None) -> bool:
         r.skip(f"{KEY} already {WANT}"); return True
     if val is not None and val != DEFAULT:
         r.skip(f"{KEY} is {val!r} (your setting); left as is"); return True
+    if SET_ONCE.exists():          # we set it before and it is back at the default: the person chose that
+        r.skip(f"{KEY} is {val!r} again (you changed it back); left as is"); return True
     rc, out = _gsettings(["set", SCHEMA, KEY, WANT])
     if rc != 0 or current() != WANT:
         r.fail(f"could not set {KEY}: {out}"); return False
+    try: SET_ONCE.parent.mkdir(parents=True, exist_ok=True); SET_ONCE.write_text(f"{KEY}: {DEFAULT} -> {WANT}\n")
+    except OSError: pass
     r.ok(f"{KEY}: {DEFAULT} -> {WANT}"); return True
 
 def reset(reporter=None):
@@ -76,4 +88,6 @@ def reset(reporter=None):
     r.step("Cinnamon: restoring focus-new-windows")
     if current() == WANT:
         _gsettings(["set", SCHEMA, KEY, DEFAULT])
+    try: SET_ONCE.unlink()
+    except OSError: pass
     r.ok()

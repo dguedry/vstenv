@@ -213,3 +213,26 @@ def _exports(f: Path) -> list[str]:
         if o is None: continue
         out.append(d[o:d.find(b"\0", o)].decode("latin1"))
     return out
+
+
+_finds_cache: dict[tuple, tuple] = {}
+
+def file_finds(path, markers) -> tuple[bool, ...]:
+    """Which of these byte strings occur in the file, without reading it into memory:
+    installers run to gigabytes, and they were read whole (twice) to look for a marker.
+    Remembered per file state, so a program's exe is searched once, not at every launch."""
+    import mmap, os
+    markers = tuple(markers)
+    try: st = os.stat(path)
+    except OSError: return tuple(False for _ in markers)
+    key = (str(path), st.st_size, st.st_mtime_ns, markers)
+    if key in _finds_cache: return _finds_cache[key]
+    out = tuple(False for _ in markers)
+    try:
+        if st.st_size:
+            with open(path, "rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as m:
+                out = tuple(m.find(x) >= 0 for x in markers)
+    except (OSError, ValueError): pass
+    if len(_finds_cache) > 512: _finds_cache.clear()
+    _finds_cache[key] = out
+    return out

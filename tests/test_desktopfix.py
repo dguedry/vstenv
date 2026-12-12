@@ -7,6 +7,27 @@ from vstenv import desktopfix, host
 
 
 class DesktopFixTest(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+        from pathlib import Path
+        self.tmp = tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
+        for p in (mock.patch.object(desktopfix, "SET_ONCE", Path(self.tmp.name) / "cinnamon-focus-set"),
+                  mock.patch.dict("os.environ", {"XDG_CURRENT_DESKTOP": "X-Cinnamon"})):
+            p.start(); self.addCleanup(p.stop)
+
+    def test_a_setting_the_person_changed_back_is_left_alone(self):
+        fake, state = self._host(schemas=desktopfix.SCHEMA, value="smart")
+        with mock.patch.object(host, "run", side_effect=fake):
+            self.assertTrue(desktopfix.apply()); self.assertEqual(state["value"], "strict")
+            state["value"] = "smart"                       # the person prefers the default after all
+            self.assertTrue(desktopfix.apply()); self.assertEqual(state["value"], "smart")
+
+    def test_another_desktop_with_cinnamon_installed_is_not_touched(self):
+        fake, state = self._host(schemas=desktopfix.SCHEMA, value="smart")
+        with mock.patch.object(host, "run", side_effect=fake), mock.patch.dict("os.environ", {"XDG_CURRENT_DESKTOP": "GNOME"}):
+            self.assertFalse(desktopfix.is_cinnamon()); desktopfix.apply()
+        self.assertEqual(state["value"], "smart")
+
     def _host(self, schemas="", value="smart", set_ok=True):
         """Fake host.run for gsettings list-schemas / get / set."""
         state = {"value": value}

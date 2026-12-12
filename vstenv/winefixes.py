@@ -100,7 +100,21 @@ def wine_version(build=None) -> str:
 
 def asset_name(build=None) -> str: return f"wine-fixes-{wine_version(build)}.tar.gz"
 
-def _sha(f: Path) -> str: return hashlib.sha256(f.read_bytes()).hexdigest()
+_sha_cache: dict[tuple, str] = {}
+
+def _sha(f: Path) -> str:
+    """sha256 of a file, remembered per file state: installed() is asked many times in one
+    pass (per DLL, per vendor), and each time hashed every patched file again."""
+    try: st = f.stat(); key = (str(f), st.st_size, st.st_mtime_ns)
+    except OSError: key = None
+    if key in _sha_cache: return _sha_cache[key]
+    h = hashlib.sha256()
+    with open(f, "rb") as fh:
+        for block in iter(lambda: fh.read(1 << 20), b""): h.update(block)
+    if key is not None:
+        if len(_sha_cache) > 256: _sha_cache.clear()
+        _sha_cache[key] = h.hexdigest()
+    return h.hexdigest()
 
 def marker(build: wine.WineBuild) -> dict | None:
     try:

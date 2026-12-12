@@ -10,7 +10,7 @@ scheme and a script that runs the vendor's command with the URL. Both live under
 """
 from __future__ import annotations
 
-import shlex, subprocess
+import json, shlex, subprocess
 from pathlib import Path
 
 from . import APP_ID, paths, host
@@ -72,14 +72,31 @@ def status(s: UrlScheme) -> dict:
             "ok": installed and default == desktop_path(s).name,
             "foreign": bool(default) and default != desktop_path(s).name}
 
-def register(p: Prefix, s: UrlScheme, reporter=None) -> bool:
+PREVIOUS = paths.CONFIG / "url-handlers-before.json"      # {scheme: the handler the desktop had before ours}
+
+def _previous() -> dict:
+    try: d = json.loads(PREVIOUS.read_text())
+    except (OSError, ValueError): d = {}
+    return d if isinstance(d, dict) else {}
+
+def register(p: Prefix, s: UrlScheme, reporter=None, replace: bool = True) -> bool:
+    """`replace`: take the scheme over from another program's handler. Right for a scheme
+    a vendor module declares (NI's, Steinberg's sign-in links: nothing else on Linux can
+    serve them). Not for one a Windows program merely registered in the prefix: zoommtg,
+    spotify or magnet links the person already opens with a Linux program stay with it."""
     r = null_reporter(reporter)
     r.step(f"{s.title} ({s.scheme}:// handler)")
     st = status(s)
-    if st["foreign"]:
+    foreign = st["foreign"] and not st["default"].startswith(APP_ID)
+    if foreign and not replace:
+        r.skip(f"{s.scheme}:// links stay with {st['default']}"); return False
+    if foreign:
         # Someone else claims the scheme -- very likely the user's own workaround.
-        # Replacing it is the point, but say so rather than doing it silently.
+        # Replacing it is the point, but say so, and remember it: unregister puts it back.
         r.log(f"replacing the existing handler for {s.scheme}:// ({st['default']})")
+        try:
+            prev = _previous(); prev.setdefault(s.scheme, st["default"]); paths.write_atomic(PREVIOUS, json.dumps(prev))
+        except OSError: pass
     script, desktop = script_path(s), desktop_path(s)
     try:
         BIN.mkdir(parents=True, exist_ok=True); APPS.mkdir(parents=True, exist_ok=True)
@@ -106,6 +123,11 @@ def unregister(s: UrlScheme, reporter=None) -> bool:
             try: f.unlink(); removed = True
             except OSError as e: r.fail(str(e)[:80]); return False
     host.desktop_tool(["update-desktop-database", str(APPS)])
+    prev = _previous()
+    if (before := prev.pop(s.scheme, None)):           # the handler the desktop had before ours: back in charge
+        if removed: host.desktop_tool(["xdg-mime", "default", before, mime(s)])
+        try: paths.write_atomic(PREVIOUS, json.dumps(prev))
+        except OSError: pass
     r.ok("removed" if removed else "nothing to remove")
     return removed
 
@@ -197,18 +219,20 @@ def register_new(p: Prefix, reporter=None) -> list[str]:
     (the UJAM App, an Electron app: setAsDefaultProtocolClient at startup, #50);
     its first browser sign-in then needs the handler before it is closed."""
     done = []
-    for _, s in all_schemes(p):
+    for v, s in all_schemes(p):
         if current(p, s): continue
         try:
-            if register(p, s, reporter): done.append(s.scheme)
+            if register(p, s, reporter, replace=not isinstance(v, _Program)): done.append(s.scheme)
         except Exception:
             pass
     return done
 
 def register_all(p: Prefix, reporter=None) -> bool:
     ok = True
-    for _, s in all_schemes(p):
-        try: ok = register(p, s, reporter) and ok
+    for v, s in all_schemes(p):
+        try:
+            mine = not isinstance(v, _Program)
+            ok = (register(p, s, reporter, replace=mine) or not mine) and ok
         except Exception as e:
             r = null_reporter(reporter); r.step(f"{s.scheme}:// handler"); r.fail(str(e)[:80]); ok = False
     return ok

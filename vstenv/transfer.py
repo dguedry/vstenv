@@ -42,6 +42,7 @@ finds it on start and offers to finish the import.
 """
 from __future__ import annotations
 
+import shlex
 import errno, getpass, json, os, re, shutil, socket, subprocess, tarfile, tempfile, time
 from dataclasses import dataclass, field, asdict
 from pathlib import Path
@@ -754,10 +755,23 @@ class Remote:
     port: int | None = None
 
     def _askpass(self) -> Path:
+        """ssh asks this script for the password. It reads it from a file only this user
+        can open, removed when the app exits (forget()). The password used to travel in
+        an environment variable, which in the sandbox becomes an argument of flatpak-spawn:
+        readable by every user of the computer in the process list, for hours of sending."""
+        import atexit
         d = paths.CACHE / "ssh"; d.mkdir(parents=True, exist_ok=True); os.chmod(d, 0o700)
+        secret = d / "secret"
+        paths.write_atomic(secret, self.password + "\n", mode=0o600)
         f = d / "askpass.sh"
-        f.write_text('#!/bin/sh\nprintf "%s\\n" "$VSTENV_SSH_PASSWORD"\n'); os.chmod(f, 0o700)
+        f.write_text(f'#!/bin/sh\ncat {shlex.quote(str(secret))}\n'); os.chmod(f, 0o700)
+        if not getattr(Remote, "_cleanup", False): atexit.register(Remote.forget); Remote._cleanup = True
         return f
+
+    @staticmethod
+    def forget():
+        try: (paths.CACHE / "ssh" / "secret").unlink()
+        except OSError: pass
 
     def ssh_opts(self) -> list[str]:
         o = ["-o", "StrictHostKeyChecking=accept-new", "-o", "ConnectTimeout=15", "-o", "ServerAliveInterval=30"]
@@ -769,7 +783,7 @@ class Remote:
     def env(self) -> dict:
         if not self.password: return {}
         return {"SSH_ASKPASS": str(self._askpass()), "SSH_ASKPASS_REQUIRE": "force",
-                "VSTENV_SSH_PASSWORD": self.password, "DISPLAY": os.environ.get("DISPLAY", ":0")}
+                "DISPLAY": os.environ.get("DISPLAY", ":0")}
 
     def run(self, script: str, timeout=60) -> subprocess.CompletedProcess:
         return host.run(["ssh", *self.ssh_opts(), self.target, script], env=self.env(),
@@ -803,7 +817,8 @@ def _rsync(rm: Remote, src: str, dst: str, r, total: int, done_before: int, excl
     cmd = ["rsync", "-aHs", "--partial", "--delete", "--info=progress2", "--no-inc-recursive",
            "-e", " ".join(["ssh", *(f"'{o}'" if " " in o else o for o in rm.ssh_opts())]),
            *(f"--exclude={x}" for x in excludes), src.rstrip("/") + "/", f"{rm.target}:{dst.rstrip('/')}/"]
-    proc = host.popen(cmd, env=rm.env(), stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL)
+    errf = tempfile.TemporaryFile()       # not a pipe: hundreds of "file vanished" lines filled it, and rsync then waited for ever
+    proc = host.popen(cmd, env=rm.env(), stdout=subprocess.PIPE, stderr=errf, stdin=subprocess.DEVNULL)
     buf = b""; sent = 0; last = 0.0
     while True:
         ch = proc.stdout.read(4096)
@@ -817,8 +832,9 @@ def _rsync(rm: Remote, src: str, dst: str, r, total: int, done_before: int, excl
                 now = time.monotonic()
                 if now - last > 0.5:
                     last = now; n = done_before + sent; r.progress(n, total, f"{human(n)} of {human(total)}")
-    err = proc.stderr.read().decode(errors="replace")
-    if proc.wait() not in (0, 24):     # 24: a file vanished while sending
+    rc = proc.wait()
+    errf.seek(0); err = errf.read().decode(errors="replace"); errf.close()
+    if rc not in (0, 24):     # 24: a file vanished while sending
         raise RuntimeError(f"Sending stopped: {(err.strip().splitlines() or ['rsync failed'])[-1]}. "
                            "Send again: what already arrived is not sent twice.")
     return sent
@@ -826,6 +842,10 @@ def _rsync(rm: Remote, src: str, dst: str, r, total: int, done_before: int, excl
 def send_ssh(p, rm: Remote, libs: list[Library], chosen: set[str], reporter=None, remote_dir: str | None = None) -> str:
     """Send the copy to the other computer's ~/.cache/vstenv/incoming. The app
     there offers to finish on its next start (or `vstenv import`)."""
+    try: return _send_ssh(p, rm, libs, chosen, reporter, remote_dir)
+    finally: Remote.forget()          # the password file does not outlive the send
+
+def _send_ssh(p, rm: Remote, libs: list[Library], chosen: set[str], reporter=None, remote_dir: str | None = None) -> str:
     r = null_reporter(reporter)
     _check_idle(p)
     r.step(f"Connecting to {rm.target}")

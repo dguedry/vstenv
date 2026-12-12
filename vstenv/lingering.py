@@ -147,7 +147,7 @@ def run_watching(cmd, *, env=None, cwd=None, timeout=600, grace=3.0, on_linger=N
         proc.wait(timeout=timeout)
     except subprocess.TimeoutExpired:
         timed_out = True
-        proc.kill()
+        host.stop(proc)                 # TERM before KILL: only TERM reaches the host command from the sandbox
         try: proc.wait(timeout=10)
         except subprocess.TimeoutExpired: pass
 

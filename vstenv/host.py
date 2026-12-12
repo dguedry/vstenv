@@ -42,8 +42,36 @@ def _kw(env: dict | None, cwd, kw: dict) -> dict:
         if cwd: kw["cwd"] = cwd
     return kw
 
+def stop(proc: subprocess.Popen, grace: float = 5.0):
+    """End a command started here that overran. In the sandbox the process we hold is
+    flatpak-spawn: it passes SIGTERM on to the host command but cannot pass SIGKILL, so
+    a plain kill() ended only the messenger and left the Wine program running on the
+    host behind a step that had been reported as failed (checked 2026-12-12: after TERM
+    the host process was gone, after KILL it was still there). TERM first, then KILL."""
+    try: proc.terminate()
+    except OSError: return
+    try: proc.wait(timeout=grace)
+    except subprocess.TimeoutExpired:
+        try: proc.kill()
+        except OSError: pass
+
 def run(cmd: list[str], env: dict | None = None, cwd=None, **kw) -> subprocess.CompletedProcess:
-    return subprocess.run(wrap(cmd, env, cwd), **_kw(env, cwd, kw))
+    timeout = kw.get("timeout")
+    if timeout is None or not in_flatpak(): return subprocess.run(wrap(cmd, env, cwd), **_kw(env, cwd, kw))
+    # subprocess.run's own timeout SIGKILLs: see stop()
+    kw.pop("timeout"); data = kw.pop("input", None); check = kw.pop("check", False)
+    if kw.pop("capture_output", False): kw["stdout"] = kw["stderr"] = subprocess.PIPE
+    if data is not None: kw["stdin"] = subprocess.PIPE
+    with subprocess.Popen(wrap(cmd, env, cwd), **_kw(env, cwd, kw)) as proc:
+        try: out, err = proc.communicate(data, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            stop(proc)
+            try: proc.communicate(timeout=5)
+            except (subprocess.TimeoutExpired, ValueError, OSError): pass
+            raise
+    cp = subprocess.CompletedProcess(proc.args, proc.returncode, out, err)
+    if check: cp.check_returncode()
+    return cp
 
 def popen(cmd: list[str], env: dict | None = None, cwd=None, **kw) -> subprocess.Popen:
     return subprocess.Popen(wrap(cmd, env, cwd), **_kw(env, cwd, kw))

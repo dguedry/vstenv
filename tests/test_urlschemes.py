@@ -17,6 +17,7 @@ class UrlSchemesTest(unittest.TestCase):
         self.scheme = vendors.get("ni").url_schemes(self.p)[0]
         self.patches = [mock.patch.object(urlschemes, "BIN", root / ".local/bin"),
                         mock.patch.object(urlschemes, "APPS", root / ".local/share/applications"),
+                        mock.patch.object(urlschemes, "PREVIOUS", root / "config/url-handlers-before.json"),
                         mock.patch.object(urlschemes.host, "which", return_value=None),
                         mock.patch.object(urlschemes.host, "desktop_tool", return_value=mock.Mock(stdout="", returncode=0))]
         for x in self.patches: x.start()
@@ -36,6 +37,29 @@ class UrlSchemesTest(unittest.TestCase):
         body = self.script.read_text()
         self.assertIn(str(self.p.path), body); self.assertIn("Native Access.exe", body); self.assertIn('"$1"', body)
         self.assertIn("x-scheme-handler/native-access", self.desktop.read_text())
+
+    def test_another_programs_handler_is_remembered_and_put_back(self):
+        calls = []
+        def tool(cmd, timeout=30):
+            calls.append(cmd)
+            return mock.Mock(stdout="other-app.desktop\n" if cmd[:3] == ["xdg-mime", "query", "default"] else "", returncode=0)
+        with mock.patch.object(urlschemes.host, "desktop_tool", tool):
+            urlschemes.register(self.p, self.scheme)                       # a vendor's own scheme: taken over
+            self.assertIn(["xdg-mime", "default", self.desktop.name, "x-scheme-handler/native-access"], calls)
+            self.assertEqual(urlschemes._previous(), {"native-access": "other-app.desktop"})
+            calls.clear(); urlschemes.unregister(self.scheme)
+            self.assertIn(["xdg-mime", "default", "other-app.desktop", "x-scheme-handler/native-access"], calls)
+            self.assertEqual(urlschemes._previous(), {})
+
+    def test_a_scheme_a_program_merely_registered_does_not_take_over(self):
+        calls = []
+        def tool(cmd, timeout=30):
+            calls.append(cmd)
+            return mock.Mock(stdout="zoom.desktop\n" if cmd[:3] == ["xdg-mime", "query", "default"] else "", returncode=0)
+        with mock.patch.object(urlschemes.host, "desktop_tool", tool):
+            self.assertFalse(urlschemes.register(self.p, self.scheme, replace=False))
+        self.assertFalse(any(c[:2] == ["xdg-mime", "default"] for c in calls))
+        self.assertFalse(self.desktop.exists())
 
     def test_register_is_idempotent(self):
         urlschemes.register(self.p, self.scheme); first = self.script.read_text()

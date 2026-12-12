@@ -96,10 +96,10 @@ def run_watched(p: Prefix, exe: Path, trace: Path, r) -> tuple[int, bool]:
                 r.log(f"no disk writes for {watch.quiet_for():.0f}s: treating as stalled")
                 kill_installs(p)
                 try: proc.wait(timeout=30)
-                except subprocess.TimeoutExpired: proc.kill()
+                except subprocess.TimeoutExpired: host.stop(proc)
                 return -1, True
             if time.time() > deadline:
-                kill_installs(p); proc.kill()
+                kill_installs(p); host.stop(proc)
                 return -1, True
 
 def install(p: Prefix, setup: Path, reporter=None, keep_trace=False) -> dict:

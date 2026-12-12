@@ -43,14 +43,15 @@ SILENT_ARGS = {
 def technology(f: Path) -> str:
     f = Path(f)
     if f.suffix.lower() == ".msi": return "msi"
-    try: b = f.read_bytes()
+    from . import pe
+    try:
+        with open(f, "rb") as fh: head = fh.read(4096)
     except OSError: return "unknown"
     # A WiX bundle names itself in its section table; what it carries (other
     # setups, each with its own markers) must not decide.
-    if b".wixburn" in b[:4096]: return "burn"
-    for tech, marker in TECH_MARKERS:
-        if marker in b: return tech
-    return "unknown"
+    if b".wixburn" in head: return "burn"
+    found = pe.file_finds(f, [marker for _tech, marker in TECH_MARKERS])      # searched in place, not read whole
+    return next((tech for (tech, _m), hit in zip(TECH_MARKERS, found) if hit), "unknown")
 
 
 def file_facts(f: Path) -> list[str]:

@@ -28,9 +28,8 @@ WHY = "a FireMonkey program: its Direct3D canvas draws wrongly under Wine, its G
 
 
 def is_fmx(exe: Path) -> bool:
-    try: b = Path(exe).read_bytes()
-    except OSError: return False
-    return all(m in b for m in MARKERS)
+    from . import pe
+    return all(pe.file_finds(exe, MARKERS))
 
 
 def key(exe_name: str) -> str:
