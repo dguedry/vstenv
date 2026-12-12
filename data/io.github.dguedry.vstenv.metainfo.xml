@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.210" date="2026-12-12">
+      <description>
+        <p>The app says when a newer version is out, installs it, and offers to restart</p>
+      </description>
+    </release>
     <release version="0.1.209" date="2026-12-11">
       <description>
         <p>Sign-in links reach apps that register them on first run (UJAM App, #50)</p>
