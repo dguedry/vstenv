@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.211" date="2026-12-12">
+      <description>
+        <p>Store apps that work are shared the same day (Native Access was never sent)</p>
+      </description>
+    </release>
     <release version="0.1.210" date="2026-12-12">
       <description>
         <p>The app says when a newer version is out, installs it, and offers to restart</p>
