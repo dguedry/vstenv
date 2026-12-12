@@ -606,6 +606,11 @@ def cmd_finish_installs(a):
     if not a.no_sync: setup.after_change(p, r)
     _fail_if(r)
 
+def cmd_changelog(a):
+    from . import changelog
+    rels = changelog.releases()
+    print(changelog.as_text(rels[:a.n] if a.n else rels), end="")
+
 def cmd_updates(a):
     from . import checkin, selfupdate, __version__
     state = getattr(a, "state", None)
@@ -673,6 +678,8 @@ def main(argv=None):
     s.add_argument("--as-name", help="for signin --email, the first time: the name shown on what you share (as a first name and an initial)")
     s.add_argument("--failed", action="store_true", help="for share: nothing helped; opens a report on GitHub instead of sharing a recipe")
     s.set_defaults(f=cmd_recipe)
+    s = sp.add_parser("changelog", help="what changed in each version, newest first (the app's ☰ → Change Log)")
+    s.add_argument("-n", type=int, default=0, help="only the newest N versions"); s.set_defaults(f=cmd_changelog)
     s = sp.add_parser("updates", help="the once-a-day check for a newer version (on unless turned off; it also counts this computer): on | off | check | install")
     s.add_argument("state", nargs="?", choices=["on", "off", "check", "install"], help="omit to show the current setting"); s.set_defaults(f=cmd_updates)
     s = sp.add_parser("count", help="the old name of `updates`")

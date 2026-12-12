@@ -25,6 +25,7 @@ vstenv recipe helped | undo program|plugin NAME     the last change helped; or i
 vstenv recipe reset program|plugin NAME | share program|plugin NAME --symptom "..." | vote program|plugin NAME helped|failed | update
 vstenv recipe share ... --failed     nothing helped: opens a report on GitHub instead     | signin | signout     (the community library)
 vstenv wineasio [status|enable|disable] | set NAME VALUE | settings    an ASIO driver over PipeWire/JACK, off by default (Health → Audio)
+vstenv changelog [-n N]                  what changed in each version, newest first (☰ → Change Log)
 vstenv updates [on|off|check|install]   the once-a-day check for a newer version (Health → Check for updates); install: flatpak update for this app
 ```
 

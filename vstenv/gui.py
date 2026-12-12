@@ -4,7 +4,7 @@ import os, sys, threading, time, traceback
 from pathlib import Path
 import gi
 gi.require_version("Gtk", "4.0"); gi.require_version("Adw", "1")
-from gi.repository import Adw, GLib, Gtk, Gio, Gdk
+from gi.repository import Adw, GLib, Gtk, Gio, Gdk, Pango
 from . import __version__, APP_ID, APP_NAME, selfupdate, paths, wine, yabridge, doctor, programs, setup, vendors, menu, runtime, dcomp, unmanaged, recipes, webview2, plugfiles, library, downloadslib, checkin, compat
 from .progress import Reporter, OK, FAIL, SKIP, RUN
 from .filtering import Filter
@@ -452,7 +452,7 @@ class Window(Adw.ApplicationWindow):
         m = Gio.Menu(); m.append("Re-run setup / repair", "app.setup"); m.append("Update the app menu", "app.menu")
         m.append(webview2.SOFTWARE_GL_LABEL, "app.softgl")
         m.append("Copy to another computer…", "app.copyto"); m.append("Copy from another computer…", "app.copyfrom")
-        m.append("Remove the environment…", "app.teardown"); m.append("About", "app.about")
+        m.append("Remove the environment…", "app.teardown"); m.append("Change Log", "app.changelog"); m.append("About", "app.about")
         header.pack_end(Gtk.MenuButton(icon_name="open-menu-symbolic", menu_model=m))
         # Activity indicator: visible on every page while a task runs or a vendor
         # manager is open, so nothing the app does looks like a hang. Click → Progress.
@@ -530,6 +530,27 @@ class Window(Adw.ApplicationWindow):
                 "both copies carry the same licences."))
             self.copied_banner.set_revealed(bool(c))
         ui(go)
+    def show_changelog(self):
+        """Every release's notes, newest first, from the app's metainfo file (changelog.py)."""
+        from . import changelog
+        rels = changelog.releases()
+        page = Adw.PreferencesPage()
+        if not rels:
+            g = Adw.PreferencesGroup(description="The change log could not be found in this copy of the app.")
+            page.add(g)
+        for r in rels:
+            current = r.version == __version__
+            g = Adw.PreferencesGroup(title=GLib.markup_escape_text(r.version + ("  (this version)" if current else "")),
+                                     description=GLib.markup_escape_text(r.date))
+            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+            for n in r.notes or ["—"]:
+                lab = Gtk.Label(label=n, wrap=True, xalign=0)
+                lab.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
+                box.append(lab)
+            g.add(box); page.add(g)
+        tv = Adw.ToolbarView(); tv.add_top_bar(Adw.HeaderBar()); tv.set_content(page)
+        d = Adw.Dialog(title="Change Log", content_width=560, content_height=640, child=tv)
+        d.present(self)
     def show_update_banner(self):
         """From any thread. Out → Install; installed (here, or by the desktop's
         updater while the app ran) → Restart; nothing newer → hidden."""
@@ -1792,7 +1813,7 @@ class App(Adw.Application):
         sg = Gio.SimpleAction.new_stateful("softgl", None, GLib.Variant.new_boolean(
             webview2.software_gl(wine.Prefix(paths.PREFIX, b) if b else None)))
         sg.connect("change-state", lambda act, val: self.win.set_software_gl(act, val.get_boolean())); self.add_action(sg)
-        for name, cb in (("setup", lambda *_: self.win.run_setup()), ("about", self.about), ("teardown", lambda *_: self.win.remove_environment()),
+        for name, cb in (("setup", lambda *_: self.win.run_setup()), ("about", self.about), ("changelog", lambda *_: self.win.show_changelog()), ("teardown", lambda *_: self.win.remove_environment()),
                          ("copyto", lambda *_: self.win.copy_to()), ("copyfrom", lambda *_: self.win.copy_from()),
                          ("menu", lambda *_: self.win.run_bg("Updating the app menu", lambda r: menu.sync(self.win.prefix, r)))):
             act = Gio.SimpleAction(name=name); act.connect("activate", cb); self.add_action(act)
