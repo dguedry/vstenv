@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.218" date="2026-12-12">
+      <description>
+        <p>Release the store-app Works? button fix (0.1.217's build stopped on a stale test)</p>
+      </description>
+    </release>
     <release version="0.1.217" date="2026-12-12">
       <description>
         <p>A store app's Works? button shows as soon as it has opened three times (it waited for the plugin list to be read again)</p>
