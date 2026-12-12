@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.227" date="2026-12-12">
+      <description>
+        <p>Every program started through VST Environment gets a Works? button after its first start (Cubase, HALion, Gig Performer...), not only a list of store apps; one that would not open is asked about too</p>
+      </description>
+    </release>
     <release version="0.1.226" date="2026-12-12">
       <description>
         <p>Release the store-list Works? buttons (a test read too little of the Programs page drawing)</p>
