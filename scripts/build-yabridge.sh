@@ -57,7 +57,7 @@ done
 
 echo ">> building against Wine $WINE_VERSION with $(winegcc --version 2>&1 | head -1 || echo winegcc)"
 ( cd "$WORK/src"
-  meson setup build --buildtype=release --cross-file=cross-wine.conf --unity=on --unity-size=1000 -Dbitbridge=false > "$WORK/meson.log" 2>&1 || { tail -30 "$WORK/meson.log"; exit 1; }
+  meson setup build --buildtype=release --cross-file=cross-wine.conf --unity=on --unity-size=1000 -Dbitbridge=false -Dara=true > "$WORK/meson.log" 2>&1 || { tail -30 "$WORK/meson.log"; exit 1; }
   ninja -C build > "$WORK/ninja.log" 2>&1 || { tail -30 "$WORK/ninja.log"; exit 1; } )
 
 echo ">> fetching yabridgectl from upstream release $YCTL_RELEASE"
