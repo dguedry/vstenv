@@ -1654,21 +1654,28 @@ class Window(Adw.ApplicationWindow):
         """A "Works?" button on each store app's Open row (Install page) and on its row on the
         Programs page, once it has opened (compat.ask_after)."""
         if not hasattr(self, "_store_vote_btn"): self._store_vote_btn = {}
-        for vid, slot in (getattr(self, "_prog_vote_slots", {}) or {}).items():
-            v = next((m for m in vendors.with_manager() if m.id == vid), None)
-            while (c := slot.get_first_child()) is not None: slot.remove(c)
-            w = self._works_button("App", v.manager_name) if v is not None else None
-            if w is not None: slot.append(w)
-        if not hasattr(self, "open_rows"): return
         try: self._use_counts = {**(getattr(self, "_use_counts", {}) or {}), **compat.app_use_counts()}   # opened since the last page read
         except Exception: pass
+        def place(old, name, add, remove):
+            """The button to show now. The old one stays when its drop-down is open or it reads the
+            same: opening the drop-down takes focus from the window and gives it back, and that
+            refocus redraws (notify::is-active) -- replacing the button closed its menu at once."""
+            if old is not None and old.get_active(): return old
+            w = self._works_button("App", name)
+            if old is not None and w is not None and old.get_label() == w.get_label(): return old
+            if old is not None: remove(old)
+            if w is not None: add(w)
+            return w
+        for vid, slot in (getattr(self, "_prog_vote_slots", {}) or {}).items():
+            v = next((m for m in vendors.with_manager() if m.id == vid), None)
+            if v is None: continue
+            place(slot.get_first_child(), v.manager_name, slot.append, slot.remove)
+        if not hasattr(self, "open_rows"): return
         for v in vendors.with_manager():
             row = self.open_rows.get(v.id)
             if row is None or not v.manager_name: continue
-            old = self._store_vote_btn.pop(v.id, None)
-            if old is not None: row.remove(old)
-            w = self._works_button("App", v.manager_name)
-            if w is not None: row.add_suffix(w); self._store_vote_btn[v.id] = w
+            w = place(self._store_vote_btn.pop(v.id, None), v.manager_name, row.add_suffix, row.remove)
+            if w is not None: self._store_vote_btn[v.id] = w
     def ask_to_share(self):
         """The one-time question: shown once, and marked as shown the moment it is."""
         if compat.enabled(): return
