@@ -257,6 +257,9 @@ def install(p: Prefix, reporter=None):
     try: fontalias.install(p, reporter)          # needs the network once; dialogs stay blank without it
     except Exception as e:
         r = null_reporter(reporter); r.step("Segoe UI font family for DirectWrite (dialog text)"); r.fail(str(e)[:100])
+    try: fontalias.install_tahoma(p, reporter)   # needs the network once; labels stay clipped without it
+    except Exception as e:
+        r = null_reporter(reporter); r.step("Tahoma font (plugin labels at Windows widths)"); r.fail(str(e)[:100])
     vc_runtime(p, reporter); registry(p, reporter)
 
 def status(p: Prefix) -> dict:

@@ -143,3 +143,42 @@ def install(p: Prefix, reporter=None, force=False) -> list[str]:
     rc = p.reg_import("\r\n".join(reg), "vstenv-segoe.reg")
     (r.ok if rc == 0 else r.fail)(f"{len(written)} faces from Selawik" + ("" if rc == 0 else f"; registering them failed (regedit exit {rc})"))
     return installed(p)
+
+# --- Microsoft's Tahoma ----------------------------------------------------------------
+# Wine's own Tahoma has the same outline widths, but Wine's GDI draws it wider at
+# label sizes (11 px: +8 %, bold: +14 %, 8 px bold: +22 %) because it lacks the
+# original's hinting. Plugins that size a label for Windows' Tahoma cut the text
+# off ("Heav", "Bipola" in iZotope Trash 2). Microsoft's Tahoma comes from the
+# same corefonts cabinet winetricks uses. A face in the prefix's Fonts folder
+# with a higher version than Wine's (2.60 vs 0.001) takes the family over.
+TAHOMA_URL = "https://downloads.sourceforge.net/corefonts/OldFiles/IELPKTH.CAB"
+TAHOMA_SHA256 = "c1be3fb8f0042570be76ec6daa03a99142c88367c1bc810240b85827c715961a"
+TAHOMA_FACES = {"tahoma.ttf": "Tahoma (TrueType)", "tahomabd.ttf": "Tahoma Bold (TrueType)"}
+
+def _is_ms_tahoma(f: Path) -> bool:
+    try: return f.is_file() and read_names(f.read_bytes()).get(3, "").startswith("Microsoft Tahoma")
+    except (OSError, ValueError, struct.error): return False
+
+def tahoma_installed(p: Prefix) -> bool:
+    return all(_is_ms_tahoma(fonts_dir(p) / f) for f in TAHOMA_FACES)
+
+def install_tahoma(p: Prefix, reporter=None) -> bool:
+    """Put Microsoft's Tahoma (regular and bold) in the prefix. Idempotent."""
+    import subprocess, tempfile
+    from . import tools
+    r = null_reporter(reporter)
+    r.step("Tahoma font (plugin labels at Windows widths)")
+    if tahoma_installed(p): r.skip("in place"); return True
+    cab = fetch(TAHOMA_URL, paths.DOWNLOADS / "IELPKTH.CAB", sha256=TAHOMA_SHA256, reporter=r, label="Tahoma font")
+    fdir = fonts_dir(p); fdir.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory() as t:
+        subprocess.run([tools.seven_zip(r), "e", "-y", f"-o{t}", str(cab), *TAHOMA_FACES], check=True, capture_output=True, timeout=120)
+        for name in TAHOMA_FACES:
+            src = Path(t) / name
+            if not _is_ms_tahoma(src): r.fail(f"{name} missing from the cabinet"); return False
+            (fdir / name).write_bytes(src.read_bytes())
+    reg = ["Windows Registry Editor Version 5.00", "", r"[HKEY_LOCAL_MACHINE\Software\Microsoft\Windows NT\CurrentVersion\Fonts]"]
+    reg += [f'"{entry}"="{name}"' for name, entry in TAHOMA_FACES.items()] + [""]
+    rc = p.reg_import("\r\n".join(reg), "vstenv-tahoma.reg")
+    (r.ok if rc == 0 else r.fail)("regular and bold" + ("" if rc == 0 else f"; registering them failed (regedit exit {rc})"))
+    return rc == 0

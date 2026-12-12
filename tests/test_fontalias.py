@@ -35,4 +35,19 @@ class FontAliasTest(unittest.TestCase):
         names = fontalias.read_names(self.src.read_bytes())
         self.assertIn(1, names); self.assertTrue(names[1])
 
+    def test_tahoma_only_counts_microsofts_face(self):
+        import tempfile
+        from unittest import mock
+        d = Path(tempfile.mkdtemp())
+        p = mock.Mock(drive_c=d); fonts = d / "windows/Fonts"; fonts.mkdir(parents=True)
+        self.assertFalse(fontalias.tahoma_installed(p))
+        wine_like = fontalias.rename(self.src.read_bytes(), "Tahoma", "Regular", "Tahoma", note="Wine Tahoma")
+        ms_like = fontalias.rename(self.src.read_bytes(), "Tahoma", "Regular", "Tahoma", note="Microsoft Tahoma Regular")
+        for f in fontalias.TAHOMA_FACES: (fonts / f).write_bytes(wine_like)
+        self.assertFalse(fontalias.tahoma_installed(p), "Wine's own Tahoma is what we replace")
+        for f in fontalias.TAHOMA_FACES: (fonts / f).write_bytes(ms_like)
+        self.assertTrue(fontalias.tahoma_installed(p))
+        with mock.patch.object(fontalias, "fetch") as fetch:
+            self.assertTrue(fontalias.install_tahoma(p)); fetch.assert_not_called()
+
 if __name__ == "__main__": unittest.main()
