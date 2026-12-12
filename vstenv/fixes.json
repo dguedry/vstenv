@@ -9,7 +9,7 @@
         "App"
       ],
       "status": "fixed",
-      "fixed_in": "0.1.220",
+      "fixed_in": "0.1.219",
       "note": "Opening it was never counted on computers without the wmctrl tool (a fresh Ubuntu or Fedora), so its Works? button never appeared. VST Environment now reads the window list from the display itself."
     },
     {

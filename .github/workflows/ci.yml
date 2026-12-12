@@ -319,15 +319,31 @@ jobs:
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
+    # One publish at a time, and never an older build over a newer one: two
+    # pushes minutes apart (2026-12-12) built side by side and 0.1.219's publish
+    # finished 21 s after 0.1.220's, putting the older build back in the repo.
+    concurrency:
+      group: publish-flatpak-repo
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.auto-tag.outputs.sha || github.sha }}
+      - name: Skip when a newer version is already published
+        id: guard
+        run: |
+          mine=$(python3 -c 'import re, pathlib; print(re.search(r"__version__\s*=\s*\"([^\"]+)\"", pathlib.Path("vstenv/__init__.py").read_text()).group(1))')
+          live=$(curl -fsS -H 'Cache-Control: no-cache' "https://dguedry.github.io/vstenv/latest.json?t=$(date +%s)" | python3 -c 'import json, sys; print(json.load(sys.stdin)["version"])' || echo 0)
+          newer=$(python3 -c 'import sys; v = lambda s: tuple(int(x) for x in s.split(".") if x.isdigit()); print("yes" if v(sys.argv[2]) > v(sys.argv[1]) else "no")' "$mine" "$live")
+          echo "this build $mine, published $live"
+          if [ "$newer" = yes ]; then echo "::notice::$live is already published; not replacing it with $mine"; echo "skip=true" >> "$GITHUB_OUTPUT"; fi
       - uses: actions/download-artifact@v4
+        if: steps.guard.outputs.skip != 'true'
         with:
           name: vstenv-ostree-repo
           path: site/repo
       - name: Assemble the site
+        if: steps.guard.outputs.skip != 'true'
         run: |
           set -euo pipefail
           cp flatpak/repo-meta/vstenv.gpg site/vstenv.gpg
@@ -354,13 +370,16 @@ jobs:
           p.write_text(text)
           PY
       - uses: actions/configure-pages@v6
+        if: steps.guard.outputs.skip != 'true'
       - uses: actions/upload-pages-artifact@v5
+        if: steps.guard.outputs.skip != 'true'
         with:
           path: site
       # Since 2026-11-25 the deploy step, run a second after the upload, lists
       # the run's artifacts without the one just uploaded ("No artifacts named
       # github-pages") and fails. Wait until the list shows it.
       - name: Wait for the uploaded site to be listed
+        if: steps.guard.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -371,4 +390,5 @@ jobs:
           done
           sleep 30
       - id: deploy
+        if: steps.guard.outputs.skip != 'true'
         uses: actions/deploy-pages@v5
