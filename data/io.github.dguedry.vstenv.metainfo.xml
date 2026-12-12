@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.231" date="2026-12-12">
+      <description>
+        <p>A step that overruns is really stopped; link types you already open with another program stay with it; the password for a copy over the network no longer shows in the process list (also: release.sh no longer causes a second release, a pip install ships the tab icons)</p>
+      </description>
+    </release>
     <release version="0.1.230" date="2026-12-12">
       <description>
         <p>The Wine fixes and yabridge a setup downloads are checked against fingerprints published apart from the release; a release only goes public once its files are attached; old downloaded Wine fixes are cleared out</p>
