@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.219" date="2026-12-12">
+      <description>
+        <p>Store apps are counted as opening, and windows raised and resynced, on computers without wmctrl (fresh Ubuntu, Fedora)</p>
+      </description>
+    </release>
     <release version="0.1.218" date="2026-12-12">
       <description>
         <p>Release the store-app Works? button fix (0.1.217's build stopped on a stale test)</p>
