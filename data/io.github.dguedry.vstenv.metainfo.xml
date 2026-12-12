@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.228" date="2026-12-12">
+      <description>
+        <p>Safer installs and removals: the stuck-install rescue and the Audio Modeling watcher no longer stop other vendors' installers; cleanup after an install spares programs that were already open; a failed Native Access update keeps the old one; removing an NI product leaves its siblings; a failed or hostile environment copy cannot lose or overwrite files</p>
+      </description>
+    </release>
     <release version="0.1.227" date="2026-12-12">
       <description>
         <p>Every program started through VST Environment gets a Works? button after its first start (Cubase, HALion, Gig Performer...), not only a list of store apps; one that would not open is asked about too</p>
