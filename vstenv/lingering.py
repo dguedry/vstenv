@@ -41,18 +41,23 @@ def pipe_of(fileobj) -> str | None:
 
 
 # Walks the host's /proc, because a sandboxed vstenv sees only its own in its
-# namespace while every Wine process of ours runs on the host (host.py).
-_SCAN = r"""for p in /proc/[0-9]*; do
-  pid=${p#/proc/}
+# namespace while every Wine process of ours runs on the host (host.py). One
+# find matches every fd link against the pipes at once: a readlink per fd
+# (a fork each, ~44,000 on a desktop with a browser and an editor open) took
+# 35 s idle and passed host.sh's minute when busy, so nothing was found.
+_SCAN = r"""set -f
+n=0
+for t in $VSTENV_PIPES; do
+  e=$(printf '%s' "$t" | sed 's/[][*?\\]/\\&/g')
+  if [ $n = 0 ]; then set -- -lname "$e"; else set -- "$@" -o -lname "$e"; fi
+  n=1
+done
+set +f
+[ $n = 1 ] || exit 0
+find /proc/[0-9]*/fd -mindepth 1 -maxdepth 1 \( "$@" \) 2>/dev/null |
+while IFS=/ read -r _ _ pid _; do
   [ "$pid" = "$$" ] && continue
-  [ -d "$p/fd" ] || continue
-  for fd in "$p"/fd/*; do
-    [ -L "$fd" ] || continue
-    t=$(readlink "$fd" 2>/dev/null)
-    case " $VSTENV_PIPES " in
-      *" $t "*) printf '%s\t%s\n' "$pid" "$(cat "$p/comm" 2>/dev/null)"; break ;;
-    esac
-  done
+  printf '%s\t%s\n' "$pid" "$(cat "/proc/$pid/comm" 2>/dev/null)"
 done"""
 
 
