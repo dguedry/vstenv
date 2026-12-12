@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.221" date="2026-12-12">
+      <description>
+        <p>CI: one Flatpak repo publish at a time, and never an older build over a newer one (0.1.219 overwrote 0.1.220)</p>
+      </description>
+    </release>
     <release version="0.1.220" date="2026-12-12">
       <description>
         <p>Release the wmctrl-free window list (0.1.219's build was stopped to correct the fix's version)</p>
