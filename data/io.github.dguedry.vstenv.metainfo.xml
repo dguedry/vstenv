@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.222" date="2026-12-12">
+      <description>
+        <p>A store app's Works? button shows after its first open (plugins still after three loads)</p>
+      </description>
+    </release>
     <release version="0.1.221" date="2026-12-12">
       <description>
         <p>CI: one Flatpak repo publish at a time, and never an older build over a newer one (0.1.219 overwrote 0.1.220)</p>
