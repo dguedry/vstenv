@@ -512,7 +512,8 @@ class Window(Adw.ApplicationWindow):
             if compat.should_ask(prefix): GLib.idle_add(lambda: (self.ask_to_share(), False)[1])
         threading.Thread(target=counted, daemon=True).start()
         # Left open for days (a rig): ask again when the day turns over
-        GLib.timeout_add_seconds(3600, lambda: (threading.Thread(target=lambda: (checkin.check_in(), self.show_update_banner()),
+        GLib.timeout_add_seconds(3600, lambda: (threading.Thread(target=lambda: (checkin.check_in(), self.show_update_banner(),
+                                                                                 compat.report(self.prefix)),
                                                                  daemon=True).start(), True)[1])
         if os.environ.get("VSTENV_PAGE"): self.stack.set_visible_child_name(os.environ["VSTENV_PAGE"])
         act = os.environ.get("VSTENV_ACTION")   # test hook: run an action at startup

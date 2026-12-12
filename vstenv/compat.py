@@ -35,10 +35,11 @@ from pathlib import Path
 from . import __version__, checkin, paths, pe
 
 ON = paths.CONFIG / "compat-on"                  # present: the person turned the report on
-SENT = paths.DATA / "compat-sent.json"           # {"hash": what was sent, "day": when}
+SENT = paths.DATA / "compat-sent.json"           # {"hash": what was sent, "day": when, "at": epoch seconds}
 CACHE = paths.DATA / "compat-cache.json"         # maker and version per plugin file, by size and time
 LOGS = ("plugin-host.log.1", "plugin-host.log")  # oldest first
 RESEND_DAYS = 7          # unchanged reports are sent again this often, so the library keeps counting this computer
+RESEND_MINUTES = 11      # a changed report replaces the last one at most this often (the library allows every 10)
 SETTLE = 600             # a plugin still loading this many seconds after its last try has not failed yet
 FORMATS = ("VST2", "VST3", "CLAP", "App")
 LAUNCHES = paths.DATA / "launches.json"          # {exe name: {"window": n, "exited": n, "timeout": n}}
@@ -149,20 +150,25 @@ def plugins(p, log_dir: Path | None = None, now: float | None = None) -> list[di
     return sorted(by_name.values(), key=lambda x: (x["name"].lower(), x["format"]))
 
 
-def record_launch(exe_names, outcome: str):
-    """What launchwait saw after a launch: 'window', 'exited' or 'timeout' ('unknown' is not kept)."""
-    if outcome not in ("window", "exited", "timeout"): return
+def record_launch(exe_names, outcome: str) -> bool:
+    """What launchwait saw after a launch: 'window', 'exited' or 'timeout' ('unknown' is not kept).
+    True when this outcome is new for the app, so the report may have changed."""
+    if outcome not in ("window", "exited", "timeout"): return False
     try: d = json.loads(LAUNCHES.read_text())
     except (OSError, ValueError): d = {}
     if not isinstance(d, dict): d = {}
+    new = False
     for x in exe_names:
         if not x: continue
         e = d.setdefault(x.lower(), {})
-        if isinstance(e, dict): e[outcome] = int(e.get(outcome, 0)) + 1
+        if isinstance(e, dict):
+            new = new or not e.get(outcome)
+            e[outcome] = int(e.get(outcome, 0)) + 1
     try:
         LAUNCHES.parent.mkdir(parents=True, exist_ok=True)
         LAUNCHES.write_text(json.dumps(d))
-    except OSError: pass
+    except OSError: return False
+    return new
 
 
 def apps(p, vendor_list=None) -> list[dict]:
@@ -230,7 +236,10 @@ def _sent() -> dict:
 
 def report(p, timeout: float = 20, log_dir: Path | None = None) -> bool:
     """Send the report when it is on, the computer is counted, and the report changed
-    (or a week passed). True when the library kept it. Quiet on any failure."""
+    (or a week passed). Called at start, hourly, and when an app first opens or
+    fails: a changed report goes the same day (a store app opened after the
+    morning's report), at most every RESEND_MINUTES. True when the library kept
+    it. Quiet on any failure."""
     if p is None or not enabled(): return False
     install = checkin._state().get("id", "")
     if not install: return False                         # not counted yet: the library would refuse it
@@ -239,8 +248,12 @@ def report(p, timeout: float = 20, log_dir: Path | None = None) -> bool:
     if not d["plugins"]: return False
     digest = hashlib.sha256(json.dumps(d, sort_keys=True).encode()).hexdigest()
     s, today = _sent(), checkin._today()
-    if s.get("day") == today: return False
-    if s.get("hash") == digest:
+    if s.get("day") == today:
+        if s.get("hash") == digest: return False
+        try: last = float(s.get("at", 0))
+        except (TypeError, ValueError): last = 0
+        if time.time() - last < RESEND_MINUTES * 60: return False
+    elif s.get("hash") == digest:
         try:
             if time.time() - time.mktime(time.strptime(s.get("day", ""), "%Y-%m-%d")) < RESEND_DAYS * 86400: return False
         except ValueError: pass
@@ -249,7 +262,7 @@ def report(p, timeout: float = 20, log_dir: Path | None = None) -> bool:
     except Exception: return False
     try:
         SENT.parent.mkdir(parents=True, exist_ok=True)
-        SENT.write_text(json.dumps({"hash": digest, "day": today}))
+        SENT.write_text(json.dumps({"hash": digest, "day": today, "at": time.time()}))
     except OSError: pass
     return True
 

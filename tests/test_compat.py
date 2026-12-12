@@ -117,6 +117,25 @@ class CompatTest(unittest.TestCase):
         self.assertFalse(compat.report(self.p, log_dir=self.logs))
         self.assertEqual(self.sent, [])
 
+    def test_a_change_the_same_day_is_sent_after_a_few_minutes(self):
+        # the report at start goes before a store app is opened; the app's first window must not wait for tomorrow
+        checkin.STATE.parent.mkdir(parents=True, exist_ok=True)
+        checkin.STATE.write_text(json.dumps({"id": "d" * 32, "day": "2000-01-01"}))
+        compat.set_enabled(True)
+        self.assertTrue(compat.report(self.p, log_dir=self.logs))
+        self.good.unlink()                                                         # changed, a moment later
+        self.assertFalse(compat.report(self.p, log_dir=self.logs))                 # not within minutes
+        s = json.loads(compat.SENT.read_text()); s["at"] -= compat.RESEND_MINUTES * 60 + 1
+        compat.SENT.write_text(json.dumps(s))
+        self.assertTrue(compat.report(self.p, log_dir=self.logs))                 # the same day, minutes on
+        self.assertFalse(compat.report(self.p, log_dir=self.logs))                 # and unchanged: not again
+
+    def test_a_first_outcome_is_news(self):
+        self.assertTrue(compat.record_launch(("New.exe",), "window"))
+        self.assertFalse(compat.record_launch(("New.exe",), "window"))
+        self.assertTrue(compat.record_launch(("New.exe",), "exited"))
+        self.assertFalse(compat.record_launch(("New.exe",), "unknown"))
+
     def test_sent_once_a_day_and_again_only_when_changed_or_a_week_on(self):
         checkin.STATE.parent.mkdir(parents=True, exist_ok=True)
         checkin.STATE.write_text(json.dumps({"id": "b" * 32, "day": "2000-01-01"}))

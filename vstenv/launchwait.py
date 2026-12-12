@@ -122,7 +122,8 @@ def watch_and_resync(p, exe_names, windowed=None, windows_of=None, before: set[i
             if not before:
                 try:
                     from . import compat
-                    compat.record_launch(exe_names, outcome)
+                    # a first verdict for this app: share it now, not at tomorrow's start
+                    if compat.record_launch(exe_names, outcome): compat.report(p)
                 except Exception: pass
             if outcome == "window":
                 for win in windows_of(pids()): resync_if_maximized(win)

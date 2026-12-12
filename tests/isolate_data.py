@@ -21,7 +21,7 @@ def setUpModule():
     global _done
     if _done: return
     tmp = Path(tempfile.mkdtemp())
-    for name in ("LAUNCHES", "VOTES", "ASKED", "SENT", "CACHE"):
+    for name in ("LAUNCHES", "VOTES", "ASKED", "SENT", "CACHE", "ON"):     # ON: no test sends a real report
         mock.patch.object(compat, name, tmp / getattr(compat, name).name).start()
     # nor hand a made-up program's link schemes to the real desktop
     mock.patch.object(launchwait, "SCHEME_CHECKS", ()).start()
