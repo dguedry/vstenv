@@ -924,8 +924,9 @@ class Window(Adw.ApplicationWindow):
             if um_on: sub = " · ".join(s for s in (sub, "window manager kept away") if s)
             sfx = []
             mv = next((m for m in vendors.with_manager() if m.is_manager_program(x)), None) if x.exe else None
-            if mv is not None:        # a store app: its Works? button here too, filled by _draw_store_votes
-                slot = Gtk.Box(valign=Gtk.Align.CENTER); self._prog_vote_slots[mv.id] = slot; sfx.append(slot)
+            app = mv.manager_name if mv is not None else next((n for n, p in stores.items() if p is x), None)
+            if app:                   # a store app: its Works? button here too, filled by _draw_store_votes
+                slot = Gtk.Box(valign=Gtk.Align.CENTER); self._prog_vote_slots[app] = slot; sfx.append(slot)
             if x.exe:
                 b = Gtk.Button(icon_name="media-playback-start-symbolic", valign=Gtk.Align.CENTER, tooltip_text="Run", css_classes=["flat"])
                 b.connect("clicked", lambda *_, prog=x: self.run_program(prog)); sfx.append(b)
@@ -948,6 +949,8 @@ class Window(Adw.ApplicationWindow):
             return row
 
         self._prog_vote_slots = {}
+        # the store apps without a vendor module (vendors.STORES), by the program that is each one
+        stores = {name: next((x for x in progs if name.lower() in x.name.lower() and x.exe), None) for name, _v, _u in vendors.STORES}
         matched = self._program_filter().apply(progs, lambda y: (y.name, y.version, y.publisher))
         # Drivers, runtimes and licence services are not what anyone came to the
         # page for, and they are the rows where a stray uninstall does the most
@@ -965,13 +968,13 @@ class Window(Adw.ApplicationWindow):
             for x in back: exp.add_row(build_row(x))
             rows.append(exp)
         self._fill(self.programs_group, rows)
-        self._draw_store_votes()
         # the Install tab's store rows: Open when the store app is installed
         for name, _vend, _url in vendors.STORES:
-            prog = next((x for x in progs if name.lower() in x.name.lower() and x.exe), None)
+            prog = stores[name]
             self._store_prog[name] = prog
             self.store_open[name].set_visible(prog is not None)
             self.store_get[name].set_visible(prog is None)
+        self._draw_store_votes()
         self.done_loading()
 
     def refresh_programs(self, cached=False):
@@ -1654,7 +1657,9 @@ class Window(Adw.ApplicationWindow):
         """A "Works?" button on each store app's Open row (Install page) and on its row on the
         Programs page, once it has opened (compat.ask_after)."""
         if not hasattr(self, "_store_vote_btn"): self._store_vote_btn = {}
-        try: self._use_counts = {**(getattr(self, "_use_counts", {}) or {}), **compat.app_use_counts()}   # opened since the last page read
+        try:
+            exes = {n: (p.exe or "").rsplit("\\", 1)[-1] for n, p in (getattr(self, "_store_prog", {}) or {}).items() if p is not None}
+            self._use_counts = {**(getattr(self, "_use_counts", {}) or {}), **compat.app_use_counts(), **compat.store_use_counts(exes)}   # opened since the last page read
         except Exception: pass
         def place(old, name, add, remove):
             """The button to show now. The old one stays when its drop-down is open or it reads the
@@ -1666,16 +1671,15 @@ class Window(Adw.ApplicationWindow):
             if old is not None: remove(old)
             if w is not None: add(w)
             return w
-        for vid, slot in (getattr(self, "_prog_vote_slots", {}) or {}).items():
-            v = next((m for m in vendors.with_manager() if m.id == vid), None)
-            if v is None: continue
-            place(slot.get_first_child(), v.manager_name, slot.append, slot.remove)
+        for name, slot in (getattr(self, "_prog_vote_slots", {}) or {}).items():
+            place(slot.get_first_child(), name, slot.append, slot.remove)
         if not hasattr(self, "open_rows"): return
-        for v in vendors.with_manager():
-            row = self.open_rows.get(v.id)
-            if row is None or not v.manager_name: continue
-            w = place(self._store_vote_btn.pop(v.id, None), v.manager_name, row.add_suffix, row.remove)
-            if w is not None: self._store_vote_btn[v.id] = w
+        rows = [(v.manager_name, self.open_rows.get(v.id)) for v in vendors.with_manager() if v.manager_name]
+        rows += [(n, self.store_open.get(n)) for n, _v, _u in vendors.STORES]
+        for name, row in rows:
+            if row is None: continue
+            w = place(self._store_vote_btn.pop(name, None), name, row.add_suffix, row.remove)
+            if w is not None: self._store_vote_btn[name] = w
     def ask_to_share(self):
         """The one-time question: shown once, and marked as shown the moment it is."""
         if compat.enabled(): return

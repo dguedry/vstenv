@@ -305,6 +305,20 @@ def app_use_counts() -> dict[tuple[str, str], int]:
     return out
 
 
+def store_use_counts(store_exes: dict[str, str]) -> dict[tuple[str, str], int]:
+    """Like app_use_counts, for the store apps without a vendor module (vendors.STORES):
+    {store name: its exe file name} in, {("App", lower name): times its window showed} out."""
+    out: dict[tuple[str, str], int] = {}
+    try: d = json.loads(LAUNCHES.read_text())
+    except (OSError, ValueError): d = {}
+    if not isinstance(d, dict): return out
+    for name, exe in store_exes.items():
+        e = d.get((exe or "").lower())
+        n = int(e.get("window", 0)) if isinstance(e, dict) else 0
+        if n: out[("App", name.lower())] = n
+    return out
+
+
 def _votes() -> dict:
     try: d = json.loads(VOTES.read_text())
     except (OSError, ValueError): d = {}
@@ -362,6 +376,9 @@ def vote(p, fmt: str, name: str, verdict: str, problem: str = "", note: str = ""
             for x in plugins(p, log_dir) + apps(p):
                 if x["format"] == fmt and x["name"].lower() == name.lower(): vendor, version = x["vendor"], x["version"]; break
         except Exception: pass
+    if not vendor and fmt == "App":       # a store app without a vendor module: its vendor from that list
+        from . import vendors
+        vendor = next((v for n, v, _u in vendors.STORES if n.lower() == name.lower()), "")
     body = {"id": install, "v": __version__, "distro": checkin.distro(), "format": fmt, "name": name, "verdict": verdict,
             "vendor": _clean(vendor, 60), "version": _clean(version, 30)}
     if verdict == "broken":

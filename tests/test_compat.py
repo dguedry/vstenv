@@ -188,6 +188,14 @@ class CompatTest(unittest.TestCase):
         self.assertEqual(compat.ask_after("App"), 1)
         self.assertEqual(compat.ask_after("VST3"), 3)
 
+    def test_store_apps_without_a_vendor_module_are_counted_by_their_exe(self):
+        compat.record_launch(("mercurial-software-center.exe",), "window")
+        compat.record_launch(("Audio Modeling Software Center.exe",), "timeout")
+        got = compat.store_use_counts({"Mercurial Tones Hub": "Mercurial-Software-Center.exe",
+                                       "Audio Modeling Software Center": "Audio Modeling Software Center.exe",
+                                       "SINE Player": ""})
+        self.assertEqual(got, {("App", "mercurial tones hub"): 1}, "only shown windows count, matched case-blind")
+
     def test_store_apps_open_or_fail(self):
         class V:
             def __init__(s, name, exes, installed=True): s.name, s.manager_name, s.exes, s.installed = "Maker " + name, name, exes, installed
