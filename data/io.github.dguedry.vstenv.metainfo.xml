@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.220" date="2026-12-12">
+      <description>
+        <p>Release the wmctrl-free window list (0.1.219's build was stopped to correct the fix's version)</p>
+      </description>
+    </release>
     <release version="0.1.219" date="2026-12-12">
       <description>
         <p>Store apps are counted as opening, and windows raised and resynced, on computers without wmctrl (fresh Ubuntu, Fedora)</p>
