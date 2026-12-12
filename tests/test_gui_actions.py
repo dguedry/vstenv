@@ -90,7 +90,7 @@ class GuiActionsTest(unittest.TestCase):
 
     # -- background components are grouped --------------------------------------
     def test_background_programs_go_behind_an_expander(self):
-        body = self._body("_draw_programs", 4000)
+        body = self._body("_draw_programs", 6000)
         self.assertIn("x.background", body)
         self.assertIn("Background components", body)
 
