@@ -103,7 +103,8 @@ def hand_over_new_schemes(p, pids, checks=None, sleep=time.sleep) -> list[str]:
         except Exception: pass
     return done
 
-def watch_and_resync(p, exe_names, windowed=None, windows_of=None, before: set[int] | None = None) -> threading.Thread:
+def watch_and_resync(p, exe_names, windowed=None, windows_of=None, before: set[int] | None = None,
+                     on_outcome=None) -> threading.Thread:
     """Start a daemon thread that waits for the program's first window and, if
     the window manager maximized it on sight, toggles the maximized state so
     Wine re-reads the geometry (resync_if_maximized). Attached to every launch
@@ -125,6 +126,9 @@ def watch_and_resync(p, exe_names, windowed=None, windows_of=None, before: set[i
                     # a first verdict for this app: share it now, not at tomorrow's start
                     if compat.record_launch(exe_names, outcome): compat.report(p)
                 except Exception: pass
+                if on_outcome is not None:          # the GUI redraws its Works? buttons (the count just changed)
+                    try: on_outcome(outcome)
+                    except Exception: pass
             if outcome == "window":
                 for win in windows_of(pids()): resync_if_maximized(win)
                 hand_over_new_schemes(p, pids)

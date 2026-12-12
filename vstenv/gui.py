@@ -444,6 +444,9 @@ class Window(Adw.ApplicationWindow):
         css = Gtk.CssProvider(); css.load_from_data(_CSS)
         Gtk.StyleContext.add_provider_for_display(self.get_display(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
         self.toasts = Adw.ToastOverlay(); self.set_content(self.toasts)
+        # A store app opened from the menu or a sign-in link is counted by another
+        # process: coming back to this window shows its Works? button once due.
+        self.connect("notify::is-active", lambda w, _p: w.get_property("is-active") and getattr(w, "open_rows", None) and w._draw_store_votes())
         self.busy = False; self._busy_title = None; self._rows = {}
         tv = Adw.ToolbarView(); self.toasts.set_child(tv)
         self.stack = Adw.ViewStack()
@@ -1452,7 +1455,7 @@ class Window(Adw.ApplicationWindow):
         before = launchwait.running_pids(self.prefix, v.manager_exe_names())
         try: proc = self.with_startup_id(v.manager_name, lambda: v.launch_manager(self.prefix))
         except Exception as e: self.toast(str(e)); return
-        launchwait.watch_and_resync(self.prefix, v.manager_exe_names(), before=before)
+        launchwait.watch_and_resync(self.prefix, v.manager_exe_names(), before=before, on_outcome=lambda _o: ui(self._draw_store_votes))
         self.toast(f"{v.manager_name} is starting…"); self.starting(v.manager_name, seconds=30); t0 = time.time()
         self.wait_cursor_until_window(v.manager_exe_names(), v.manager_name)
         self._guard_launch(v.manager_exe_names(), v.manager_name, lambda: v.launch_manager(self.prefix))
@@ -1645,6 +1648,8 @@ class Window(Adw.ApplicationWindow):
     def _draw_store_votes(self):
         """A "Works?" button on each store app's Open row, once it opened a few times."""
         if not hasattr(self, "_store_vote_btn"): self._store_vote_btn = {}
+        try: self._use_counts = {**(getattr(self, "_use_counts", {}) or {}), **compat.app_use_counts()}   # opened since the last page read
+        except Exception: pass
         for v in vendors.with_manager():
             row = self.open_rows.get(v.id)
             if row is None or not v.manager_name: continue

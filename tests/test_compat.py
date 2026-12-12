@@ -167,6 +167,23 @@ class CompatTest(unittest.TestCase):
     def test_a_copy_to_another_computer_does_not_carry_the_report(self):
         self.assertTrue({compat.SENT.name, compat.CACHE.name, compat.LAUNCHES.name} <= transfer.SKIP_DATA)
 
+    def test_store_app_opens_count_right_after_a_launch(self):
+        from vstenv import launchwait
+        class V:
+            manager_name = "Native Access"
+            def manager_exe_names(s): return ("Native Access.exe",)
+        class P:
+            def processes(s, name): return [(4242, name)]
+        got = []
+        with mock.patch("vstenv.vendors.all", return_value=[V()]), mock.patch.object(compat, "report"), \
+             mock.patch.object(launchwait, "resync_if_maximized"), mock.patch.object(launchwait, "hand_over_new_schemes"):
+            for n in (1, 2, 3):
+                t = launchwait.watch_and_resync(P(), ("Native Access.exe",), windowed=lambda: {4242}, windows_of=lambda pids: [],
+                                                before=set(), on_outcome=got.append)
+                t.join(5)
+                self.assertEqual(compat.app_use_counts(), {("App", "native access"): n})
+        self.assertEqual(got, ["window"] * 3, "the GUI is told each time, so Works? shows on the third open")
+
     def test_store_apps_open_or_fail(self):
         class V:
             def __init__(s, name, exes, installed=True): s.name, s.manager_name, s.exes, s.installed = "Maker " + name, name, exes, installed

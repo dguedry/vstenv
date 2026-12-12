@@ -282,6 +282,14 @@ def use_counts(log_dir: Path | None = None) -> dict[tuple[str, str], int]:
     for path, e in _seen(log_dir or paths.LOGS).items():
         k = (e["format"], _name(path, e["format"]).lower())
         out[k] = out.get(k, 0) + e["loads"]
+    out.update(app_use_counts())
+    return out
+
+
+def app_use_counts() -> dict[tuple[str, str], int]:
+    """How often each store app showed its window: {("App", lower name): n}. Cheap (one small
+    file), so the Works? buttons on store apps can be redrawn right after a launch."""
+    out: dict[tuple[str, str], int] = {}
     try: d = json.loads(LAUNCHES.read_text())
     except (OSError, ValueError): d = {}
     if isinstance(d, dict):
