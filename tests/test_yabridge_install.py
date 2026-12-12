@@ -155,3 +155,14 @@ class BuildRevisionTest(unittest.TestCase):
         with mock.patch.object(yabridge, "_find_build_tarball", return_value=(self._tarball(1), "old")):
             yabridge._install(mock.MagicMock(), False)
         self.assertEqual((self.yab / "yabridgectl").read_text(), "", "nothing reinstalled")
+
+
+# These tests stand in for the GitHub release; the published fingerprint list
+# (vstenv/published.py) is a second network read they must not make for real.
+_no_list = None
+def setUpModule():
+    global _no_list
+    from unittest import mock as _mock
+    _no_list = _mock.patch("vstenv.published.listing", return_value=[]); _no_list.start()
+def tearDownModule():
+    if _no_list is not None: _no_list.stop()

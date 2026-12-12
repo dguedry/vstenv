@@ -154,3 +154,24 @@ class ForeignDllsTest(unittest.TestCase):
             self.assertNotIn("system32/ntdll.dll", p.foreign_dlls())
 
 if __name__ == "__main__": unittest.main()
+
+
+# These tests stand in for the GitHub release; the published fingerprint list
+# (vstenv/published.py) is a second network read they must not make for real.
+_no_list = None
+def setUpModule():
+    global _no_list
+    from unittest import mock as _mock
+    _no_list = _mock.patch("vstenv.published.listing", return_value=[]); _no_list.start()
+def tearDownModule():
+    if _no_list is not None: _no_list.stop()
+
+
+class VerifiedSourceTest(unittest.TestCase):
+    def test_the_listed_release_is_used_with_its_fingerprint(self):
+        from vstenv import published
+        a = {"name": "wine-fixes-11.17.tar.gz", "tag": "v0.1.300", "sha256": "a" * 64, "browser_download_url": "https://example.invalid/x"}
+        with mock.patch.dict("os.environ", {"VSTENV_WINE_FIXES": ""}), mock.patch.object(published, "find", return_value=a), \
+             mock.patch.object(winefixes, "asset_name", return_value=a["name"]), mock.patch.object(winefixes, "text", side_effect=AssertionError("the release list is not asked")):
+            tgz, asset, label, tag = winefixes._locate(mock.Mock(), mock.Mock())
+        self.assertIsNone(tgz); self.assertEqual(asset["sha256"], "a" * 64); self.assertEqual(tag, "v0.1.300"); self.assertIn("verified", label)

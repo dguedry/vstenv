@@ -122,6 +122,11 @@ def _find_build_tarball(wine_version: str, r, fresh=False) -> tuple[Path | None,
         f = Path(override).expanduser()
         if f.is_file(): return f, f"{f.name} (VSTENV_YABRIDGE_TARBALL)"
         r.log(f"VSTENV_YABRIDGE_TARBALL={override} does not exist; ignoring")
+    from . import published
+    a = published.find(pattern=re.compile(rf"^yabridge-[0-9a-f]+-wine-{re.escape(wine_version)}\.tar\.gz$"))
+    if a is not None:          # with its fingerprint: a file swapped on the release is refused by fetch
+        return (fetch(a["browser_download_url"], paths.DOWNLOADS / a["name"], sha256=a["sha256"], reporter=r, label="yabridge", force=fresh),
+                f"{a['name']} ({published.REPO} release {a['tag']}, verified)")
     for repo in RELEASE_REPOS:
         try:
             rel = json.loads(text(f"https://api.github.com/repos/{repo}/releases/latest"))

@@ -148,6 +148,9 @@ def _locate(build, r) -> tuple[Path | None, dict | None, str, str]:
         if f.is_file(): return f, None, f"{f.name} (VSTENV_WINE_FIXES)", "local"
         r.log(f"VSTENV_WINE_FIXES={override} does not exist; ignoring")
     name = asset_name(build)
+    from . import published
+    a = published.find(name=name)            # with its fingerprint, checked after the download
+    if a is not None: return None, a, f"{name} ({RELEASE_REPO} release {a['tag']}, verified)", a["tag"]
     rel, tag = _release(r)
     if rel is None: return None, None, "", ""
     a = next((a for a in rel.get("assets", []) if a.get("name") == name), None)
@@ -174,7 +177,11 @@ def install(build: wine.WineBuild, reporter=None, force=False) -> dict[str, str]
         r.fail(f"no {asset_name(build)} on the latest {RELEASE_REPO} release (or offline); Steinberg's DirectComposition programs stay unavailable")
         return installed(build)
     if tgz is None:   # cached per release: the same asset name carries a different build on every release
-        tgz = fetch(asset["browser_download_url"], paths.DOWNLOADS / f"{tag}-{asset_name(build)}", reporter=r, label="wine fixes")
+        tgz = fetch(asset["browser_download_url"], paths.DOWNLOADS / f"{tag}-{asset_name(build)}", sha256=asset.get("sha256"), reporter=r, label="wine fixes")
+        for old in paths.DOWNLOADS.glob(f"v*-{asset_name(build)}"):      # one per release piled up for ever: only this one is kept
+            if old != tgz:
+                try: old.unlink()
+                except OSError: pass
     with tempfile.TemporaryDirectory(prefix="wine-fixes-") as tmp:
         with tarfile.open(tgz) as t: t.extractall(tmp, filter="tar")
         src = next((d for d in Path(tmp).rglob("manifest.json")), None)
@@ -186,6 +193,7 @@ def install(build: wine.WineBuild, reporter=None, force=False) -> dict[str, str]
         was_rejected = (marker(build) or {}).get("rejected") or {}
         try:
             for name, sha in man.get("files", {}).items():
+                if ".." in Path(name).parts or Path(name).is_absolute(): r.log(f"{name}: not a file of the Wine build; skipped"); continue
                 f = src / name
                 if not f.exists() or _sha(f) != sha: r.log(f"{name}: missing or hash mismatch in {tgz.name}; skipped"); continue
                 if not force and was_rejected.get(name) == sha: rejected[name] = sha; continue   # same build failed before: not checked again

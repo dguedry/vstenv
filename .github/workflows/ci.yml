@@ -6,6 +6,11 @@ on:
     tags: ['v*']
   pull_request:
 
+# Every job gets a read-only token unless it asks for more below (auto-tag, release
+# and pages do): the build jobs run downloaded code and have no business writing.
+permissions:
+  contents: read
+
 jobs:
   # On a push to main, cut the next patch release in this same run: bump the
   # version + add a metainfo entry (from the commit subject), commit and push it
@@ -157,7 +162,8 @@ jobs:
       # who add it get updates through their desktop instead of downloading a
       # bundle by hand. Unsigned would mean trusting whatever the server returns.
       - name: Export a signed ostree repo
-        if: env.GPG_KEY != ''
+        # only what is on main (or a tag) is ever signed: never a pull request's code
+        if: env.GPG_KEY != '' && github.event_name == 'push'
         env:
           GPG_KEY: ${{ secrets.FLATPAK_GPG_KEY }}
         run: |
@@ -172,7 +178,7 @@ jobs:
             --default-branch=master --title=vstenv --gpg-sign="$KEY" repo
           test -f repo/summary.sig    # a remote with no signature is not worth publishing
       - uses: actions/upload-artifact@v4
-        if: env.GPG_KEY != ''
+        if: env.GPG_KEY != '' && github.event_name == 'push'
         env:
           GPG_KEY: ${{ secrets.FLATPAK_GPG_KEY }}
         with:
@@ -292,9 +298,13 @@ jobs:
           # The page says what to download and install, and what the other files
           # are; the change note comes from the metainfo entry for this version.
           scripts/release-notes.sh "$TAG" > release-notes.md
+          # A draft until every file is attached: a release that is public first is
+          # "latest" with nothing on it for as long as the uploads take, and a setup
+          # in that window found no Wine fixes and an old yabridge.
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
-            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "vstenv $TAG" --notes-file release-notes.md
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "vstenv $TAG" --notes-file release-notes.md --draft
           gh release upload "$TAG" vstenv.flatpak yabridge-*.tar.gz wine-*.tar.xz wine-fixes-*.tar.gz --repo "$GITHUB_REPOSITORY" --clobber
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false
           echo "published $TAG"
 
   # The hosted Flatpak remote: the signed ostree repo from the flatpak job,
@@ -342,10 +352,27 @@ jobs:
         with:
           name: vstenv-ostree-repo
           path: site/repo
+      # The fingerprints of the files a setup downloads from the release (the Wine
+      # fixes, yabridge), published here, apart from the release: the app only
+      # installs a file that matches (vstenv/published.py). Someone who could
+      # replace a release file cannot also change this page.
+      - uses: actions/download-artifact@v4
+        if: steps.guard.outputs.skip != 'true'
+        with:
+          name: yabridge-build
+          path: assets
+      - uses: actions/download-artifact@v4
+        if: steps.guard.outputs.skip != 'true'
+        with:
+          name: wine-fixes
+          path: assets
       - name: Assemble the site
         if: steps.guard.outputs.skip != 'true'
         run: |
           set -euo pipefail
+          mkdir -p site
+          curl -fsS "https://dguedry.github.io/vstenv/checksums.json?t=$(date +%s)" -o old-checksums.json || echo '{}' > old-checksums.json
+          python3 scripts/checksums.py old-checksums.json assets site/checksums.json
           cp flatpak/repo-meta/vstenv.gpg site/vstenv.gpg
           cp flatpak/repo-meta/vstenv.flatpakrepo site/vstenv.flatpakrepo
           cp flatpak/repo-meta/index.html site/index.html
