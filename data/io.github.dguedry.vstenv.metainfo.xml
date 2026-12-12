@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.224" date="2026-12-12">
+      <description>
+        <p>Store apps' Works? drop-down stays open (a window refocus rebuilt the button under its open menu); the app-wide window-count fix is no longer listed as a Native Access fix</p>
+      </description>
+    </release>
     <release version="0.1.223" date="2026-12-12">
       <description>
         <p>Native Access (and every vendor store app) has its Works? button on the Programs page too, not only on the Install page</p>
