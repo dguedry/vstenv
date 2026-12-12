@@ -888,7 +888,7 @@ class Window(Adw.ApplicationWindow):
             except Exception: sysyab = ()
             try: dl = downloadslib.status(self.prefix)
             except Exception: dl = None
-            try: self._use_counts = compat.use_counts()          # for the "Works?" buttons (compat.ASK_AFTER)
+            try: self._use_counts = compat.use_counts()          # for the "Works?" buttons (compat.ask_after)
             except Exception: pass
             ui(lambda: (self._draw_plugins(prods, notes, progs, bridged, dc, state, sysyab, dl), self._draw_store_votes()))
         threading.Thread(target=work, daemon=True).start()
@@ -1611,7 +1611,7 @@ class Window(Adw.ApplicationWindow):
         if not compat.can_vote(): return None
         mine = compat.my_vote(fmt, name)
         uses = (getattr(self, "_use_counts", {}) or {}).get((fmt, name.lower()), 0) if uses is None else uses
-        if mine is None and uses < compat.ASK_AFTER: return None
+        if mine is None and uses < compat.ask_after(fmt): return None
         again, fix = compat.ask_again(fmt, name), compat.fix_for(fmt, name)
         label = ("Works?" if mine is None else "Works now?" if again else "Works for you" if mine["verdict"] == "works"
                  else compat.PROBLEMS.get(mine.get("problem"), "Doesn't work"))
@@ -1646,7 +1646,7 @@ class Window(Adw.ApplicationWindow):
         pop.set_child(box)
         return b
     def _draw_store_votes(self):
-        """A "Works?" button on each store app's Open row, once it opened a few times."""
+        """A "Works?" button on each store app's Open row, once it has opened (compat.ask_after)."""
         if not hasattr(self, "_store_vote_btn"): self._store_vote_btn = {}
         try: self._use_counts = {**(getattr(self, "_use_counts", {}) or {}), **compat.app_use_counts()}   # opened since the last page read
         except Exception: pass

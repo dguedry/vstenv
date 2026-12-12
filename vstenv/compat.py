@@ -45,7 +45,11 @@ FORMATS = ("VST2", "VST3", "CLAP", "App")
 LAUNCHES = paths.DATA / "launches.json"          # {exe name: {"window": n, "exited": n, "timeout": n}}
 ASKED = paths.CONFIG / "compat-asked"            # present: the one-time question was shown
 VOTES = paths.CONFIG / "compat-votes.json"       # what this person said: {"VST3:name": {"verdict", "problem"}}
-ASK_AFTER = 3            # "Works?" is offered once a plugin loaded (an app opened) this many times
+ASK_AFTER = 3            # "Works?" is offered once a plugin loaded this many times (a DAW's scan loads it unused)
+APP_ASK_AFTER = 1        # a store app: opening it is already using it
+
+def ask_after(fmt: str) -> int:
+    return APP_ASK_AFTER if fmt == "App" else ASK_AFTER
 PROBLEMS = {"no-sound": "No sound", "display": "Its window draws wrong", "licence": "Licence or sign-in fails",
             "crash": "Crashes while in use", "other": "Something else"}
 

@@ -182,7 +182,11 @@ class CompatTest(unittest.TestCase):
                                                 before=set(), on_outcome=got.append)
                 t.join(5)
                 self.assertEqual(compat.app_use_counts(), {("App", "native access"): n})
-        self.assertEqual(got, ["window"] * 3, "the GUI is told each time, so Works? shows on the third open")
+        self.assertEqual(got, ["window"] * 3, "the GUI is told each time it opens")
+
+    def test_a_store_app_is_asked_about_after_one_open_a_plugin_after_three(self):
+        self.assertEqual(compat.ask_after("App"), 1)
+        self.assertEqual(compat.ask_after("VST3"), 3)
 
     def test_store_apps_open_or_fail(self):
         class V:
