@@ -188,13 +188,21 @@ class CompatTest(unittest.TestCase):
         self.assertEqual(compat.ask_after("App"), 1)
         self.assertEqual(compat.ask_after("VST3"), 3)
 
-    def test_store_apps_without_a_vendor_module_are_counted_by_their_exe(self):
+    def test_any_program_is_counted_by_its_exe(self):
         compat.record_launch(("mercurial-software-center.exe",), "window")
         compat.record_launch(("Audio Modeling Software Center.exe",), "timeout")
-        got = compat.store_use_counts({"Mercurial Tones Hub": "Mercurial-Software-Center.exe",
+        got = compat.exe_use_counts({"Mercurial Tones Hub": "Mercurial-Software-Center.exe",
                                        "Audio Modeling Software Center": "Audio Modeling Software Center.exe",
                                        "SINE Player": ""})
-        self.assertEqual(got, {("App", "mercurial tones hub"): 1}, "only shown windows count, matched case-blind")
+        self.assertEqual(got, {("App", "mercurial tones hub"): 1, ("App", "audio modeling software center"): 1},
+                         "every start counts, a window or not (one that will not open is worth asking about), matched case-blind")
+
+    def test_a_version_at_the_end_of_a_program_name_is_not_part_of_its_answer(self):
+        self.assertEqual(compat.app_name("SINE Player version 1.4.3.1640"), "SINE Player")
+        self.assertEqual(compat.app_name("Kontakt 8.6.1"), "Kontakt")
+        self.assertEqual(compat.app_name("Cubase 14"), "Cubase 14")
+        self.assertEqual(compat.app_name("HALion Sonic 7"), "HALion Sonic 7")
+        self.assertEqual(compat.app_name("Gig Performer 5"), "Gig Performer 5")
 
     def test_store_apps_open_or_fail(self):
         class V:

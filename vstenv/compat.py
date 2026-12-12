@@ -291,7 +291,7 @@ def use_counts(log_dir: Path | None = None) -> dict[tuple[str, str], int]:
 
 
 def app_use_counts() -> dict[tuple[str, str], int]:
-    """How often each store app showed its window: {("App", lower name): n}. Cheap (one small
+    """How often each store app was started (opened, or would not open): {("App", lower name): n}. Cheap (one small
     file), so the Works? buttons on store apps can be redrawn right after a launch."""
     out: dict[tuple[str, str], int] = {}
     try: d = json.loads(LAUNCHES.read_text())
@@ -300,21 +300,32 @@ def app_use_counts() -> dict[tuple[str, str], int]:
         from . import vendors
         for v in vendors.all():
             if not v.manager_name: continue
-            n = sum(int(d.get(x.lower(), {}).get("window", 0)) for x in v.manager_exe_names() if isinstance(d.get(x.lower()), dict))
+            n = sum(int(d[x.lower()].get(k, 0)) for x in v.manager_exe_names() if isinstance(d.get(x.lower()), dict)
+                    for k in ("window", "exited", "timeout"))
             if n: out[("App", v.manager_name.lower())] = n
     return out
 
 
-def store_use_counts(store_exes: dict[str, str]) -> dict[tuple[str, str], int]:
-    """Like app_use_counts, for the store apps without a vendor module (vendors.STORES):
-    {store name: its exe file name} in, {("App", lower name): times its window showed} out."""
+_VERSION_TAIL = re.compile(r"(\s+(version|v)\s*[\d.]+|\s+\d+(\.\d+)+)\s*$", re.I)
+
+def app_name(name: str) -> str:
+    """A program's name for its Works? answer, without a version number at the end
+    ("SINE Player version 1.4.3.1640" -> "SINE Player"), so an update keeps the answer.
+    A number that is part of the name stays ("Cubase 14")."""
+    return _VERSION_TAIL.sub("", name).strip() or name
+
+
+def exe_use_counts(app_exes: dict[str, str]) -> dict[tuple[str, str], int]:
+    """How often each program showed its window, for any program started through this app
+    (launches.json), whether its window showed or not: {Works? name: its exe file name} in,
+    {("App", lower name): n} out."""
     out: dict[tuple[str, str], int] = {}
     try: d = json.loads(LAUNCHES.read_text())
     except (OSError, ValueError): d = {}
     if not isinstance(d, dict): return out
-    for name, exe in store_exes.items():
+    for name, exe in app_exes.items():
         e = d.get((exe or "").lower())
-        n = int(e.get("window", 0)) if isinstance(e, dict) else 0
+        n = sum(int(e.get(k, 0)) for k in ("window", "exited", "timeout")) if isinstance(e, dict) else 0   # one that would not open is the most worth asking about
         if n: out[("App", name.lower())] = n
     return out
 

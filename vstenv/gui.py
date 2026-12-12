@@ -923,10 +923,12 @@ class Window(Adw.ApplicationWindow):
             um_on = x.exe in um
             if um_on: sub = " · ".join(s for s in (sub, "window manager kept away") if s)
             sfx = []
-            mv = next((m for m in vendors.with_manager() if m.is_manager_program(x)), None) if x.exe else None
-            app = mv.manager_name if mv is not None else next((n for n, p in stores.items() if p is x), None)
-            if app:                   # a store app: its Works? button here too, filled by _draw_store_votes
+            if x.exe and not x.background:     # every program it can start: a Works? button once it opened (_draw_store_votes)
+                mv = next((m for m in vendors.with_manager() if m.is_manager_program(x)), None)
+                app = (mv.manager_name if mv is not None else
+                       next((n for n, p in stores.items() if p is x), None) or compat.app_name(x.name))
                 slot = Gtk.Box(valign=Gtk.Align.CENTER); self._prog_vote_slots[app] = slot; sfx.append(slot)
+                self._prog_vote_exes[app] = x.exe.rsplit("\\", 1)[-1]
             if x.exe:
                 b = Gtk.Button(icon_name="media-playback-start-symbolic", valign=Gtk.Align.CENTER, tooltip_text="Run", css_classes=["flat"])
                 b.connect("clicked", lambda *_, prog=x: self.run_program(prog)); sfx.append(b)
@@ -948,7 +950,7 @@ class Window(Adw.ApplicationWindow):
             if x.exe: row.set_tooltip_text(x.exe)
             return row
 
-        self._prog_vote_slots = {}
+        self._prog_vote_slots = {}; self._prog_vote_exes = {}
         # the store apps without a vendor module (vendors.STORES), by the program that is each one
         stores = {name: next((x for x in progs if name.lower() in x.name.lower() and x.exe), None) for name, _v, _u in vendors.STORES}
         matched = self._program_filter().apply(progs, lambda y: (y.name, y.version, y.publisher))
@@ -1654,12 +1656,13 @@ class Window(Adw.ApplicationWindow):
         pop.set_child(box)
         return b
     def _draw_store_votes(self):
-        """A "Works?" button on each store app's Open row (Install page) and on its row on the
-        Programs page, once it has opened (compat.ask_after)."""
+        """A "Works?" button on every program's row on the Programs page and on each store app's
+        Open row on the Install page, once it has opened (compat.ask_after)."""
         if not hasattr(self, "_store_vote_btn"): self._store_vote_btn = {}
         try:
             exes = {n: (p.exe or "").rsplit("\\", 1)[-1] for n, p in (getattr(self, "_store_prog", {}) or {}).items() if p is not None}
-            self._use_counts = {**(getattr(self, "_use_counts", {}) or {}), **compat.app_use_counts(), **compat.store_use_counts(exes)}   # opened since the last page read
+            exes.update(getattr(self, "_prog_vote_exes", {}) or {})
+            self._use_counts = {**(getattr(self, "_use_counts", {}) or {}), **compat.app_use_counts(), **compat.exe_use_counts(exes)}   # opened since the last page read
         except Exception: pass
         def place(old, name, add, remove):
             """The button to show now. The old one stays when its drop-down is open or it reads the
