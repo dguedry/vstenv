@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.213" date="2026-12-12">
+      <description>
+        <p>A change log under ☰ → Change Log lists what each version changed</p>
+      </description>
+    </release>
     <release version="0.1.212" date="2026-12-12">
       <description>
         <p>Naming what holds a command's output open takes a third of a second, not half a minute</p>
