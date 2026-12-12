@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.229" date="2026-12-12">
+      <description>
+        <p>The window no longer freezes when a program starts or the Install page opens; a page that cannot be read says so instead of loading for ever; closing during a task asks first; bridging after a store app closes waits its turn instead of being dropped; shared reports no longer carry the login name; the running-programs check is about 40 times cheaper</p>
+      </description>
+    </release>
     <release version="0.1.228" date="2026-12-12">
       <description>
         <p>Safer installs and removals: the stuck-install rescue and the Audio Modeling watcher no longer stop other vendors' installers; cleanup after an install spares programs that were already open; a failed Native Access update keeps the old one; removing an NI product leaves its siblings; a failed or hostile environment copy cannot lose or overwrite files</p>
