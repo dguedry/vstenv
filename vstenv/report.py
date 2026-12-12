@@ -20,6 +20,7 @@ REDACT = [
     (re.compile(r"\b[A-Z0-9]{5}-[A-Z0-9]{5}-[A-Z0-9]{5}-[A-Z0-9]{5}-[A-Z0-9]{5}\b"), "<serial>"),
     (re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b"), "<uuid>"),
     (re.compile(r"eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]+"), "<token>"),
+    (re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}\b"), "<email>"),
 ]
 
 WINE_PROBE_SECONDS = 30
@@ -27,7 +28,13 @@ WINE_PROBE_SECONDS = 30
 def scrub(text: str) -> str:
     """Remove the identifying things vendors' software writes into its logs."""
     home = str(Path.home())
-    text = text.replace(home, "~")
+    text = text.replace(home, "~").replace(home.replace("/", "\\"), "~")     # Z:\home\name as Wine writes it
+    # The Wine profile folder is the login name (C:\users\name\...), and that is what
+    # vendors' logs are full of: the name must not travel, with either slash, in any case.
+    names = {n for n in (Path.home().name, os.environ.get("USER", ""), os.environ.get("LOGNAME", "")) if len(n) >= 2}
+    for n in sorted(names, key=len, reverse=True):
+        text = re.sub(r"(?i)((?:users|home)[\\/]+)" + re.escape(n) + r"(?=[\\/\s\"']|$)", r"\1<user>", text)
+        if len(n) >= 4: text = re.sub(r"(?<![A-Za-z0-9])" + re.escape(n) + r"(?![A-Za-z0-9])", "<user>", text)
     for rx, sub in REDACT: text = rx.sub(sub, text)
     return text
 

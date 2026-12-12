@@ -50,10 +50,13 @@ class LibraryError(RuntimeError):
     """What went wrong, in a sentence for the person."""
 
 
+MAX_ANSWER = 4 << 20        # no answer of the library's is near this; more is not read
+
 # --- the session -----------------------------------------------------------------------
 def session() -> dict:
-    try: return json.loads(SESSION.read_text(encoding="utf-8"))
+    try: d = json.loads(SESSION.read_text(encoding="utf-8"))
     except (OSError, ValueError): return {}
+    return d if isinstance(d, dict) else {}
 
 def signed_in() -> bool: return bool(session().get("token"))
 def signed_in_name() -> str: return session().get("name", "")
@@ -64,9 +67,7 @@ def sign_out():
 
 def _save(who: dict):
     SESSION.parent.mkdir(parents=True, exist_ok=True)
-    SESSION.write_text(json.dumps({k: who.get(k) for k in ("token", "uid", "name", "admin", "banned")}), encoding="utf-8")
-    try: SESSION.chmod(0o600)
-    except OSError: pass
+    paths.write_atomic(SESSION, json.dumps({k: who.get(k) for k in ("token", "uid", "name", "admin", "banned")}), mode=0o600)   # private from its first byte
 
 
 # --- the wire --------------------------------------------------------------------------
@@ -80,8 +81,8 @@ def request(method: str, path: str, body=None, *, auth=True, timeout=30) -> dict
     if auth and session().get("token"): headers["Authorization"] = "Bearer " + session()["token"]
     req = urllib.request.Request(BASE + path, data=data, headers=headers, method=method)
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r: status, text = r.status, r.read().decode("utf-8", "replace")
-    except urllib.error.HTTPError as e: status, text = e.code, e.read().decode("utf-8", "replace")
+        with urllib.request.urlopen(req, timeout=timeout) as r: status, text = r.status, r.read(MAX_ANSWER).decode("utf-8", "replace")
+    except urllib.error.HTTPError as e: status, text = e.code, e.read(MAX_ANSWER).decode("utf-8", "replace")
     except (urllib.error.URLError, OSError) as e:
         raise LibraryError(f"Could not reach the library: {getattr(e, 'reason', e)}") from None
     try: out = json.loads(text) if text else {}
@@ -193,9 +194,9 @@ def recipes() -> list: return request("GET", "/recipes").get("recipes", [])
 def recipes_text(timeout=10) -> str:
     """Every recipe the library shows, with its counts (recipes.update keeps the clean ones, per program)."""
     req = urllib.request.Request(BASE + "/recipes", headers={"User-Agent": UA, "Accept": "application/json"})
-    with urllib.request.urlopen(req, timeout=timeout) as r: return r.read().decode("utf-8", "replace")
+    with urllib.request.urlopen(req, timeout=timeout) as r: return r.read(MAX_ANSWER).decode("utf-8", "replace")
 
 def table_text(timeout=10) -> str:
     """The table the app applies, as the library serves it (recipes.update cleans it)."""
     req = urllib.request.Request(BASE + "/recipes/table", headers={"User-Agent": UA, "Accept": "application/json"})
-    with urllib.request.urlopen(req, timeout=timeout) as r: return r.read().decode("utf-8", "replace")
+    with urllib.request.urlopen(req, timeout=timeout) as r: return r.read(MAX_ANSWER).decode("utf-8", "replace")

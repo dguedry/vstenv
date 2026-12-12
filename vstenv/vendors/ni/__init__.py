@@ -139,6 +139,7 @@ class NativeInstruments(Vendor):
             c.append(Check("Komplete Kontrol menus stay open", False,
                            "its dropdowns are fullscreen popups; the window manager activates them and Komplete Kontrol closes its own menu",
                            fix="vstenv setup"))
+        if s["installed"]:           # whatever else is installed: a known-bad Native Access is always said
             v = na.version_notice(p)
             if v["installed_known_bad"]:
                 c.append(Check("Native Access version", False, f"{v['installed']} does not work on this stack: {v['installed_known_bad']}",

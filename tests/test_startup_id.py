@@ -30,6 +30,7 @@ class StartupIdTest(unittest.TestCase):
 
     def test_gui_wraps_both_launch_paths(self):
         src = Path("vstenv/gui.py").read_text()
-        self.assertEqual(src.count("self.with_startup_id("), 2)
+        self.assertEqual(src.count("self._launch("), 2)            # programs and store apps both start through it
+        self.assertIn("self.with_startup_id(sid, launch)", src)
         self.assertIn("get_user_time()", src)
         self.assertIn("_TIME{t}", src)

@@ -5,7 +5,7 @@ the prefix, Native Access, NI apps, and yabridge. That removes the
 "prefix updated by a newer Wine" trap that exists when the prefix's wine and the
 host wine drift apart.
 """
-import os, re, shutil, subprocess, tarfile, time
+import os, re, shutil, subprocess, tarfile, threading, time
 from pathlib import Path
 from . import paths, host, lingering
 from .progress import null_reporter
@@ -188,7 +188,7 @@ class Prefix:
         try: cur = self.wineloader_file.read_text(errors="replace")
         except OSError: cur = None
         if cur == want: r.skip("recorded"); return False
-        self.wineloader_file.write_text(want); r.ok(str(self.build.wine)); return True
+        paths.write_atomic(self.wineloader_file, want); r.ok(str(self.build.wine)); return True
 
     def dll_overrides(self, mono: bool | None = None) -> str:
         """No .desktop spam, no Gecko (nothing the supported vendors ship needs IE).
@@ -348,9 +348,12 @@ class Prefix:
 
     # /proc is scanned on the host: the sandbox's /proc shows only the sandbox,
     # and every Wine process of ours now lives on the host.
-    PROC_SCAN = r"""for p in /proc/[0-9]*; do
-  tr '\0' '\n' < "$p/environ" 2>/dev/null | grep -qxF -- "WINEPREFIX=$VSTENV_PREFIX" || continue
-  printf '%s\t' "${p#/proc/}"; tr '\0' ' ' < "$p/cmdline" 2>/dev/null; echo
+    # One grep over every environ, then a cmdline read for the few that match. The loop
+    # this replaces started two programs per process on the computer: 1.08 s against
+    # 0.03 s measured with 1000 processes (2026-12-12), and it is polled every few seconds
+    # while a store app or an installer is open.
+    PROC_SCAN = r"""grep -lzxF -- "WINEPREFIX=$VSTENV_PREFIX" /proc/[0-9]*/environ 2>/dev/null | while IFS= read -r f; do
+  p=${f%/environ}; printf '%s\t' "${p#/proc/}"; tr '\0' ' ' < "$p/cmdline" 2>/dev/null; echo
 done"""
 
     def processes(self, exe_name: str | None = None) -> list[tuple[int, str]]:
@@ -548,7 +551,9 @@ done"""
         `reg query` prints to a pipe in the prefix's OEM code page, so its
         output is unreadable for a value holding a non-ASCII path, and its
         localized "key not found" message cannot be decoded at all."""
-        out = self.drive_c / "vstenv-reg-query.reg"
+        # a name of its own per call: the pages read the registry from several threads at
+        # once, and one shared file let one call delete the other's answer ("no such key")
+        out = self.drive_c / f"vstenv-reg-query-{os.getpid()}-{threading.get_ident()}.reg"
         out.unlink(missing_ok=True)
         self.run([self.REG64, "export", key, self.to_win(out), "/y"], timeout=60)
         if not out.exists(): return {}          # no such key

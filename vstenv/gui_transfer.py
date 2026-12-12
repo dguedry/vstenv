@@ -78,7 +78,7 @@ class CopyDialog(Adw.Dialog):
             env = transfer.estimate([], set())
         except Exception as e:
             libs, env = [], None
-            ui(lambda: self.win.toast(f"Could not look for libraries: {e}"))
+            ui(lambda e=e: self.win.toast(f"Could not look for libraries: {e}"))      # e is unbound once the except block ends
         def show():
             self.libs = libs; self.env_size = env
             self.libgroup.remove(self.scan_row)
@@ -225,6 +225,6 @@ def open_import(win, source: Path | None = None, on_cancel=None):
     def work():
         try: man = transfer.read_manifest(source)
         except Exception as e:
-            ui(lambda: win.toast(str(e), 8)); return
+            ui(lambda e=e: win.toast(str(e), 8)); return
         ui(lambda: ImportDialog(win, transfer._first_part(source) if not Path(source).is_dir() else source, man, on_cancel).present(win))
     threading.Thread(target=work, daemon=True).start()

@@ -256,7 +256,7 @@ def choices(p: Prefix) -> dict:
 
 
 def _write_choices(p: Prefix, data: dict):
-    (p.drive_c / CHOICES).write_text(json.dumps({k: data[k] for k in KINDS}, indent=1))
+    paths.write_atomic(p.drive_c / CHOICES, json.dumps({k: data[k] for k in KINDS}, indent=1))
 
 
 def set_choice(p: Prefix, kind: str, name: str, record: bool = True, **settings) -> dict:
@@ -337,7 +337,10 @@ def settings_text(settings: dict) -> str:
 
 def tally_text(helped: int, failed: int) -> str:
     """'★ 12 people say it worked · 1 says it did not': a star is one person it worked for, as on the library's page."""
-    helped, failed = int(helped or 0), int(failed or 0)
+    def n(x):            # the numbers come from the network: anything that is not one counts as none
+        try: return max(0, int(x or 0))
+        except (TypeError, ValueError): return 0
+    helped, failed = n(helped), n(failed)
     text = f"★ {helped} {'person says' if helped == 1 else 'people say'} it worked"
     return text + (f" · {failed} say{'s' if failed == 1 else ''} it did not" if failed else "")
 

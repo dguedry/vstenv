@@ -215,4 +215,5 @@ def _copy(a: Path, b: Path):
 def _folder_name(src: Path) -> str:
     n = src.name
     s = _suffix(src)
-    return n[: -len(s)] if s and n.lower().endswith(s) else n
+    stem = n[: -len(s)] if s and n.lower().endswith(s) else n
+    return stem.strip(" .") or "plugin"       # never empty: an empty name is the plugin folder itself, which _replace would delete

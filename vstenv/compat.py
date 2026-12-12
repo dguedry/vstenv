@@ -170,7 +170,7 @@ def record_launch(exe_names, outcome: str) -> bool:
             e[outcome] = int(e.get(outcome, 0)) + 1
     try:
         LAUNCHES.parent.mkdir(parents=True, exist_ok=True)
-        LAUNCHES.write_text(json.dumps(d))
+        paths.write_atomic(LAUNCHES, json.dumps(d))
     except OSError: return False
     return new
 
@@ -330,10 +330,23 @@ def exe_use_counts(app_exes: dict[str, str]) -> dict[tuple[str, str], int]:
     return out
 
 
+_json_cache: dict[str, tuple] = {}
+
+def _read_json(path: Path):
+    """A small JSON file, parsed once per change of the file (size and time): the Works?
+    buttons ask for the votes and the fixes once per row, on every redraw."""
+    try: st = path.stat(); stamp = (st.st_mtime_ns, st.st_size)
+    except OSError: _json_cache.pop(str(path), None); return None
+    hit = _json_cache.get(str(path))
+    if hit and hit[0] == stamp: return hit[1]
+    try: d = json.loads(path.read_text())
+    except (OSError, ValueError): d = None
+    _json_cache[str(path)] = (stamp, d)
+    return d
+
 def _votes() -> dict:
-    try: d = json.loads(VOTES.read_text())
-    except (OSError, ValueError): d = {}
-    return d if isinstance(d, dict) else {}
+    d = _read_json(VOTES)
+    return dict(d) if isinstance(d, dict) else {}
 
 
 def my_vote(fmt: str, name: str) -> dict | None:
@@ -348,8 +361,8 @@ def _ver(v: str) -> tuple:
     return tuple(int(x) for x in re.findall(r"\d+", v or "")[:4])
 
 def fixes() -> list[dict]:
-    try: d = json.loads(FIXES.read_text())
-    except (OSError, ValueError): return []
+    d = _read_json(FIXES)
+    if not isinstance(d, dict) or not isinstance(d.get("fixes"), list): return []
     return [f for f in d.get("fixes", []) if isinstance(f, dict) and f.get("names") and f.get("status") in ("fixed", "known")]
 
 def fix_for(fmt: str, name: str) -> dict | None:
@@ -403,5 +416,5 @@ def vote(p, fmt: str, name: str, verdict: str, problem: str = "", note: str = ""
     else: d[k] = {"verdict": verdict, "problem": body.get("problem", ""), "v": __version__}
     try:
         VOTES.parent.mkdir(parents=True, exist_ok=True)
-        VOTES.write_text(json.dumps(d))
+        paths.write_atomic(VOTES, json.dumps(d))
     except OSError: pass

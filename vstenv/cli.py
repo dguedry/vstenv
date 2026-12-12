@@ -204,7 +204,7 @@ def cmd_install(a):
     elif kind == "product":
         print(f"  recognized: a {v.name} product installer")
         res = v.install_product(p, src, r, keep_trace=a.keep_trace)
-        if res.get("failed"): print(f"  {res['name']}: not installed: {', '.join(res['failed'])} failed (see above)")
+        if res.get("failed"): sys.exit(f"  {res['name']}: not installed: {', '.join(res['failed'])} failed (see above)")   # a failure is a non-zero exit
         else: print(f"  {res['name']}: installed via {res['method']}")
     else:
         remedy = None
@@ -419,6 +419,11 @@ def cmd_uninstall(a):
         hit = next((n for n in names if n.lower() == a.name.lower()), None) or (prog.name if prog else None)
         if hit and (plan := v.removal_plan(p, hit)) is not None: plans.append((v, hit, plan))
     if prog is None and not plans: sys.exit(f"nothing installed matches '{a.name}' (vstenv programs and vstenv products list them)")
+    # Part of a name is enough to find a program, so say which one before it is gone.
+    # Asked only at a terminal: a script (no terminal) or --yes goes straight on.
+    what = prog.name if prog is not None else plans[0][1]
+    if not a.yes and sys.stdin.isatty():
+        if input(f"Uninstall {what}? Type 'yes' to go ahead: ").strip().lower() != "yes": sys.exit("nothing was changed")
     if prog is not None and prog.uninstall: programs.uninstall(p, prog, r)
     for v, n, _plan in plans:
         if v.removal_plan(p, n) is not None: v.remove_product(p, n, r)
@@ -618,7 +623,7 @@ def cmd_updates(a):
     if state in ("check", "install"):
         if not checkin.enabled(): sys.exit(f"the update check is off: {APP_NAME} updates on")
         st = checkin._state(); st.pop("day", None)       # ask now, not tomorrow
-        try: checkin.STATE.write_text(__import__("json").dumps(st))
+        try: paths.write_atomic(checkin.STATE, __import__("json").dumps(st))
         except OSError: pass
         checkin.check_in()
         latest, url = checkin.latest()
@@ -692,7 +697,7 @@ def main(argv=None):
     s.add_argument("state", nargs="?", choices=["on", "off"], help="omit to show the current setting")
     s.set_defaults(f=cmd_unmanaged)
     s = sp.add_parser("run", help="start an installed program (name or part of it)"); s.add_argument("name"); s.add_argument("--wait", action="store_true"); s.set_defaults(f=cmd_run)
-    s = sp.add_parser("uninstall", help="uninstall a program (its own uninstaller) or a vendor product without one (an NI application or library)"); s.add_argument("name"); s.add_argument("--no-sync", action="store_true"); s.set_defaults(f=cmd_uninstall)
+    s = sp.add_parser("uninstall", help="uninstall a program (its own uninstaller) or a vendor product without one (an NI application or library)"); s.add_argument("name"); s.add_argument("--no-sync", action="store_true"); s.add_argument("--yes", action="store_true", help="do not ask"); s.set_defaults(f=cmd_uninstall)
     s = sp.add_parser("remove-environment", help="delete the prefix and everything setup made (bridged plugins, menu and file manager entries, URL handlers), so the next start sets up fresh")
     s.add_argument("--downloads", action="store_true", help="also delete the cached downloads (~/.cache/vstenv)"); s.add_argument("--yes", action="store_true", help="do not ask"); s.set_defaults(f=cmd_remove_environment)
     s = sp.add_parser("copy", help="copy the environment to another computer: libraries (list sample libraries outside it) | file <folder> | ssh <user@computer>")

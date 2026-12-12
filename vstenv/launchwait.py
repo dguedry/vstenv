@@ -140,7 +140,9 @@ def watch_and_resync(p, exe_names, windowed=None, windows_of=None, before: set[i
                     try: on_outcome(outcome)
                     except Exception: pass
             if outcome == "window":
-                for win in windows_of(pids()): resync_if_maximized(win)
+                # only the copy just started: one already open is in step, and toggling
+                # its maximized state made a second Cubase window flicker the first
+                for win in windows_of(pids() - set(before or ())): resync_if_maximized(win)
                 hand_over_new_schemes(p, pids)
         except Exception: pass
     t = threading.Thread(target=work, daemon=True, name="window-watch")

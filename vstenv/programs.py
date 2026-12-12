@@ -281,7 +281,11 @@ def installed(p: Prefix, fresh: bool = False) -> list[Program]:
 
 def _installed_uncached(p: Prefix) -> list[Program]:
     from . import vendors
-    regs = registry_programs(p) + [x for v in vendors.all() for x in v.programs(p)]; links = shortcut_programs(p)
+    regs = registry_programs(p)
+    for v in vendors.all():
+        try: regs += v.programs(p)       # one vendor's trouble must not empty the whole program list
+        except Exception: pass
+    links = shortcut_programs(p)
     by_name: dict[str, Program] = {}
     def _same(a, b):                 # "Komplete Kontrol" (vendor) is "Native Instruments Komplete Kontrol" (registry)
         return _norm(a.name) == _norm(b.name) or _bare(a.name) == _bare(b.name)

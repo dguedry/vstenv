@@ -497,7 +497,7 @@ def write_plugin_overrides(entries: list[tuple[str, str]]) -> Path:
     PLUGIN_OVERRIDES_FILE.parent.mkdir(parents=True, exist_ok=True)
     lines = ["# written by vstenv: <plugin path substring>|<WINEDLLOVERRIDES for its yabridge host>"]
     lines += [f"{pat}|{val}" for pat, val in entries if "|" not in pat and pat]
-    PLUGIN_OVERRIDES_FILE.write_text("\n".join(lines) + "\n")
+    paths.write_atomic(PLUGIN_OVERRIDES_FILE, "\n".join(lines) + "\n")
     return PLUGIN_OVERRIDES_FILE
 
 def write_plugin_env(entries: list[tuple[str, str]]) -> Path:
@@ -505,7 +505,7 @@ def write_plugin_env(entries: list[tuple[str, str]]) -> Path:
     PLUGIN_ENV_FILE.parent.mkdir(parents=True, exist_ok=True)
     lines = ["# written by vstenv: <plugin path substring>|NAME=VALUE for its yabridge host"]
     lines += [f"{pat}|{val}" for pat, val in entries if "|" not in pat and pat]
-    PLUGIN_ENV_FILE.write_text("\n".join(lines) + "\n")
+    paths.write_atomic(PLUGIN_ENV_FILE, "\n".join(lines) + "\n")
     return PLUGIN_ENV_FILE
 
 # yabridge's own per-plugin options live in a yabridge.toml beside the bridged

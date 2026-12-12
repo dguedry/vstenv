@@ -150,6 +150,6 @@ def check_in(timeout: float = 10) -> bool:
     if not answered and not v and not s.get("id"): return False   # nothing learned: keep nothing
     try:
         STATE.parent.mkdir(parents=True, exist_ok=True)
-        STATE.write_text(json.dumps(new))
+        paths.write_atomic(STATE, json.dumps(new))       # a cut-off file would mean a new id: counted twice, votes orphaned
     except OSError: pass
     return counted

@@ -105,12 +105,11 @@ def _listeners(ports: tuple[int, ...]) -> dict[int, int]:
         if port in ports: out[port] = int(f[9])
     return out
 
-_HOLDER_SCAN = r"""for p in /proc/[0-9]*; do
-  for fd in "$p"/fd/*; do
-    [ "$(readlink "$fd" 2>/dev/null)" = "socket:[$VSTENV_INODE]" ] || continue
-    printf '%s\t%s\t%s\t' "${p#/proc/}" "$(cat "$p/comm" 2>/dev/null)" "$(tr '\0' '\n' < "$p/environ" 2>/dev/null | grep '^WINEPREFIX=' | head -1 | cut -d= -f2-)"
-    tr '\0' ' ' < "$p/cmdline" 2>/dev/null; echo; break
-  done
+# One find matches every fd link at once (a readlink per fd, host-wide, took 35 s: lingering.py).
+_HOLDER_SCAN = r"""find /proc/[0-9]*/fd -maxdepth 1 -lname "socket:\[$VSTENV_INODE\]" 2>/dev/null | cut -d/ -f3 | sort -un | while IFS= read -r pid; do
+  p=/proc/$pid
+  printf '%s\t%s\t%s\t' "$pid" "$(cat "$p/comm" 2>/dev/null)" "$(tr '\0' '\n' < "$p/environ" 2>/dev/null | grep '^WINEPREFIX=' | head -1 | cut -d= -f2-)"
+  tr '\0' ' ' < "$p/cmdline" 2>/dev/null; echo
 done"""
 
 def _socket_holders(inode: int) -> list[dict]:

@@ -1,6 +1,6 @@
 """GTK4 / libadwaita front end. Thin: every action calls the package."""
 import os
-import os, sys, threading, time, traceback
+import os, subprocess, sys, threading, time, traceback
 from pathlib import Path
 import gi
 gi.require_version("Gtk", "4.0"); gi.require_version("Adw", "1")
@@ -448,6 +448,7 @@ class Window(Adw.ApplicationWindow):
         # process: coming back to this window shows its Works? button once due.
         self.connect("notify::is-active", lambda w, _p: w.get_property("is-active") and getattr(w, "open_rows", None) and w._draw_store_votes())
         self.busy = False; self._busy_title = None; self._rows = {}
+        self.connect("close-request", self._on_close)
         tv = Adw.ToolbarView(); self.toasts.set_child(tv)
         self.stack = Adw.ViewStack()
         header = Adw.HeaderBar(); switcher = Adw.ViewSwitcherTitle(stack=self.stack, title=TITLE); header.set_title_widget(switcher)
@@ -631,6 +632,18 @@ class Window(Adw.ApplicationWindow):
         from . import gui_transfer
         if self.busy: self.toast(f"Busy: {self._busy_title or 'a task is running'}"); return
         gui_transfer.open_import(self, source)
+    def _on_close(self, *_):
+        """Closing ends the app, and with it whatever task is running: setup half done, a
+        copy half brought in. Ask first; nothing is asked when the app is idle."""
+        if not self.busy or getattr(self, "_close_anyway", False): return False
+        d = Adw.AlertDialog(heading="A task is still running",
+                            body=f"{self._busy_title or 'A task'} is not finished. Closing now stops it part-way; it may have to be run again.")
+        d.add_response("stay", "Keep it running"); d.add_response("close", "Close anyway")
+        d.set_response_appearance("close", Adw.ResponseAppearance.DESTRUCTIVE); d.set_default_response("stay"); d.set_close_response("stay")
+        def on(_d, r):
+            if r == "close": self._close_anyway = True; self.close()
+        d.connect("response", on); d.present(self)
+        return True
     def toast(self, text, timeout=4): ui(lambda: self.toasts.add_toast(Adw.Toast(title=text, timeout=timeout)))
     def activity(self, kind, text):
         """Set (or clear with None) what the header indicator says for 'task' or 'manager'."""
@@ -654,6 +667,19 @@ class Window(Adw.ApplicationWindow):
             self._fill(g, [self._loading_row()])
         self._refreshing = getattr(self, "_refreshing", 0) + 1
         self._refresh_activity()
+
+    def _read_page(self, work, what, *groups):
+        """Run a page's read in a thread. A read that fails says so in the page and ends
+        the loading state: it used to die silently and leave the spinner for ever."""
+        def run():
+            try: work()
+            except Exception as e:
+                def show(e=e):
+                    for i, g in enumerate(groups):
+                        self._fill(g, [Adw.ActionRow(title=f"Could not read {what}", subtitle=GLib.markup_escape_text(f"{type(e).__name__}: {e}"[:300]))] if i == 0 else [])
+                    self.done_loading()
+                ui(show)
+        threading.Thread(target=run, daemon=True).start()
 
     def done_loading(self):
         self._refreshing = max(0, getattr(self, "_refreshing", 0) - 1)
@@ -699,8 +725,13 @@ class Window(Adw.ApplicationWindow):
     def _refresh_activity(self):
         ui(self._refresh_activity_now)
 
-    def run_bg(self, title, fn, done=None):
-        """Run fn(reporter) in a thread on the Progress page."""
+    def run_bg(self, title, fn, done=None, later=None):
+        """Run fn(reporter) in a thread on the Progress page. `later`: a key for work the app
+        itself starts (bridging after a store app closed, finishing its installs): when
+        another task is running it waits its turn, once per key. It used to be dropped,
+        and the new plugins stayed unbridged until some later task."""
+        if self.busy and later:
+            self.__dict__.setdefault("_later", {})[later] = (title, fn, done); return
         if self.busy:
             # Name what is running and offer the page, so the refusal is not a dead end.
             t = Adw.Toast(title=f"Busy: {self._busy_title or 'a task is running'}", timeout=5,
@@ -726,6 +757,9 @@ class Window(Adw.ApplicationWindow):
                 if done: done(result, err)
                 self.refresh_all()
                 if err is None: GLib.timeout_add_seconds(3, self._hide_task_page)
+                waiting = getattr(self, "_later", None)
+                if waiting and not self.busy:              # `done` may have started a task of its own
+                    k = next(iter(waiting)); t, f2, d2 = waiting.pop(k); self.run_bg(t, f2, d2, later=k)
             ui(finish)
         threading.Thread(target=worker, daemon=True).start()
     def _hide_task_page(self):
@@ -752,8 +786,8 @@ class Window(Adw.ApplicationWindow):
             setup.mark_version_ran()
             self.toast("Environment ready"); self.stack.set_visible_child_name("install")
         self.run_bg("Preparing the environment" if first else "Repairing setup", fn, done)
-    def after_change(self, title="Finishing up"):
-        self.run_bg(title, lambda r: setup.after_change(self.prefix, r))
+    def after_change(self, title="Finishing up", later=None):
+        self.run_bg(title, lambda r: setup.after_change(self.prefix, r), later=later)
 
     # ---- plugins page ------------------------------------------------------------------
     def build_plugins(self):
@@ -864,7 +898,6 @@ class Window(Adw.ApplicationWindow):
                          if self._plugin_filter().active else
                          Adw.ActionRow(title="No bridged plugins yet", subtitle="Install a product, then Bridge plugins now"))
         self._fill(self.bridged_group, brows)
-        self.done_loading()
 
     def refresh_plugins(self, cached=False):
         """Re-read the prefix and draw. cached=True re-draws from the last fetch,
@@ -874,7 +907,10 @@ class Window(Adw.ApplicationWindow):
             self._draw_plugins(**self._plugins_data); return
         self.loading(self.bridged_group, *self.product_groups.values())
         def work():
-            prods = {v.id: v.products(self.prefix) for v in vendors.all()}
+            prods = {}
+            for v in vendors.all():
+                try: prods[v.id] = v.products(self.prefix)
+                except Exception: prods[v.id] = []       # one vendor's broken catalogue: its list is empty, the page still draws
             notes = {}
             for v in vendors.all():
                 try: notes[v.id] = v.product_notes(self.prefix)
@@ -890,8 +926,8 @@ class Window(Adw.ApplicationWindow):
             except Exception: dl = None
             try: self._use_counts = compat.use_counts()          # for the "Works?" buttons (compat.ask_after)
             except Exception: pass
-            ui(lambda: (self._draw_plugins(prods, notes, progs, bridged, dc, state, sysyab, dl), self._draw_store_votes()))
-        threading.Thread(target=work, daemon=True).start()
+            ui(lambda: (self._draw_plugins(prods, notes, progs, bridged, dc, state, sysyab, dl), self._draw_store_votes(), self.done_loading()))
+        self._read_page(work, "the plugins", self.bridged_group, *self.product_groups.values())
 
     # ---- programs page ------------------------------------------------------------------
     def _program_filter(self) -> Filter:
@@ -977,7 +1013,6 @@ class Window(Adw.ApplicationWindow):
             self.store_open[name].set_visible(prog is not None)
             self.store_get[name].set_visible(prog is None)
         self._draw_store_votes()
-        self.done_loading()
 
     def refresh_programs(self, cached=False):
         if not self.is_ready(): return
@@ -998,13 +1033,13 @@ class Window(Adw.ApplicationWindow):
             um = {x.exe for x in progs if unmanaged.supported(x) and unmanaged.exe_name(x) in on}
             try: hosts = set(webview2.host_exes(self.prefix))      # cached scan: a stat per exe
             except Exception: hosts = set()
-            ui(lambda: self._draw_programs(progs, notes, dc, um, hosts))
-        threading.Thread(target=work, daemon=True).start()
+            ui(lambda: (self._draw_programs(progs, notes, dc, um, hosts), self.done_loading()))
+        self._read_page(work, "the programs", self.programs_group)
     def run_program(self, prog):
         v = vendors.for_program(prog)
         if v is not None and v.is_manager_program(prog): return self.open_manager(v)
-        try: proc = self.with_startup_id(prog.name, lambda: programs.run(self.prefix, prog)); self.toast(f"{prog.name} is starting…"); self.starting(prog.name, seconds=30)
-        except Exception as e: self.toast(str(e)); return
+        self._launch(prog.name, lambda: programs.run(self.prefix, prog), lambda proc: self._program_started(prog, proc))
+    def _program_started(self, prog, proc):
         exe = (prog.exe or "").rsplit("\\", 1)[-1]
         self.wait_cursor_until_window((exe,), prog.name)
         self._guard_launch((exe,), prog.name, lambda: programs.run(self.prefix, prog))
@@ -1015,8 +1050,8 @@ class Window(Adw.ApplicationWindow):
         # has no reason to go and open Health.
         self._webview2_hint(prog)
         def watch():           # a program may install plugins while it runs: bridge them as they appear, and at exit
-            programs.watch_plugins(self.prefix, proc, lambda: ui(lambda: self.after_change(f"Bridging new plugins from {prog.name}")))
-            ui(lambda: self.after_change(f"Bridging plugins after {prog.name}"))
+            programs.watch_plugins(self.prefix, proc, lambda: ui(lambda: self.after_change(f"Bridging new plugins from {prog.name}", later="bridge")))
+            ui(lambda: self.after_change(f"Bridging plugins after {prog.name}", later="bridge"))
         threading.Thread(target=watch, daemon=True).start()
     def set_software_gl(self, action, on):
         """The menu checkbox: switch software GL for WebView2 apps and rewrite
@@ -1045,15 +1080,32 @@ class Window(Adw.ApplicationWindow):
         slug = "".join(c if c.isalnum() else "-" for c in name)[:32]
         return f"vstenv-{os.getpid()}-{slug}_TIME{t}"
 
-    def with_startup_id(self, name, launch):
-        """Run `launch()` with DESKTOP_STARTUP_ID set for it, then restore."""
-        sid = self.startup_id(name); prev = os.environ.get("DESKTOP_STARTUP_ID")
-        if sid: os.environ["DESKTOP_STARTUP_ID"] = sid
-        try: return launch()
-        finally:
-            if sid:
-                if prev is None: os.environ.pop("DESKTOP_STARTUP_ID", None)
-                else: os.environ["DESKTOP_STARTUP_ID"] = prev
+    _sid_lock = threading.Lock()
+    def with_startup_id(self, sid, launch):
+        """Run `launch()` with DESKTOP_STARTUP_ID set to `sid` (from startup_id, taken on
+        the window's thread) for it, then restore. One launch at a time holds the variable."""
+        with self._sid_lock:
+            prev = os.environ.get("DESKTOP_STARTUP_ID")
+            if sid: os.environ["DESKTOP_STARTUP_ID"] = sid
+            try: return launch()
+            finally:
+                if sid:
+                    if prev is None: os.environ.pop("DESKTOP_STARTUP_ID", None)
+                    else: os.environ["DESKTOP_STARTUP_ID"] = prev
+
+    def _launch(self, name, launch, then):
+        """Start a program without freezing the window: the id comes from the click (window's
+        thread), the slow part -- checks in the prefix, Wine starts, a process scan -- runs
+        in a thread, and `then(proc)` is back on the window's thread. The window used to
+        stand still for seconds before even saying "is starting"."""
+        sid = self.startup_id(name)
+        self.toast(f"{name} is starting…"); self.starting(name, seconds=30)
+        def go():
+            try: proc = self.with_startup_id(sid, launch)
+            except Exception as e:
+                self.toast(str(e)); ui(lambda: self.started(name)); return
+            ui(lambda: then(proc))
+        threading.Thread(target=go, daemon=True, name="launch").start()
 
     def _guard_launch(self, exe_names, name, relaunch):
         """A launch that wedges the Wine session (nothing new gets a window) is
@@ -1460,13 +1512,17 @@ class Window(Adw.ApplicationWindow):
         d.select_folder(self, None, on)
     def open_manager(self, v):
         if not self.is_ready(): self.toast("Run setup first"); return
-        if not v.manager_installed(self.prefix): self.toast(f"{v.manager_name} is not installed yet — get it from {v.name} and pick the installer here"); return
         from . import launchwait
-        before = launchwait.running_pids(self.prefix, v.manager_exe_names())
-        try: proc = self.with_startup_id(v.manager_name, lambda: v.launch_manager(self.prefix))
-        except Exception as e: self.toast(str(e)); return
+        seen = {}
+        def launch():
+            if not v.manager_installed(self.prefix): raise RuntimeError(f"{v.manager_name} is not installed yet — get it from {v.name} and pick the installer here")
+            seen["before"] = launchwait.running_pids(self.prefix, v.manager_exe_names())
+            return v.launch_manager(self.prefix)
+        self._launch(v.manager_name, launch, lambda proc: self._manager_started(v, proc, seen["before"]))
+    def _manager_started(self, v, proc, before):
+        from . import launchwait
         launchwait.watch_and_resync(self.prefix, v.manager_exe_names(), before=before, on_outcome=lambda _o: ui(self._draw_store_votes))
-        self.toast(f"{v.manager_name} is starting…"); self.starting(v.manager_name, seconds=30); t0 = time.time()
+        t0 = time.time()
         self.wait_cursor_until_window(v.manager_exe_names(), v.manager_name)
         self._guard_launch(v.manager_exe_names(), v.manager_name, lambda: v.launch_manager(self.prefix))
         def in_use():
@@ -1494,19 +1550,22 @@ class Window(Adw.ApplicationWindow):
                             self.toast("Finished " + ", ".join(x.get("name", "?") for x in res) + " from its staged files; the manager may still say it failed", 10)
                         ui(lambda: self.run_bg("An installer stopped responding — finishing it",
                                                lambda r: (lambda res: (setup.after_change(self.prefix, r), res)[1])(v.rescue_installs(self.prefix, r)),
-                                               rescued))
+                                               rescued, later=f"rescue:{v.id}"))
                 except Exception: pass
                 try:
                     if seen is not None:
                         now = yabridge.plugin_signature(self.prefix)
                         if now != seen and now:
                             added = len(now - seen); seen = now
-                            if added: ui(lambda n=added: self.after_change(f"Bridging {n} newly installed plugin{'s' if n != 1 else ''}"))
+                            if added: ui(lambda n=added: self.after_change(f"Bridging {n} newly installed plugin{'s' if n != 1 else ''}", later="bridge"))
                 except Exception: pass
-                time.sleep(15)
-            proc.wait(); self.activity("manager", None)
-            if time.time() - t0 < 15: self.toast(f"{v.manager_name} is already open"); return
-            ui(lambda: self.run_bg(f"Finishing up after {v.manager_name}", lambda r: (v.finish_installs(self.prefix, r, since=t0), setup.after_change(self.prefix, r))))
+                try: proc.wait(timeout=15)             # not a sleep: its end is seen when it happens
+                except subprocess.TimeoutExpired: pass
+            proc.wait(); ended = time.time(); self.activity("manager", None)
+            # a second copy hands over to the one already open and exits within seconds
+            if ended - t0 < 15: self.toast(f"{v.manager_name} is already open"); return
+            ui(lambda: self.run_bg(f"Finishing up after {v.manager_name}", lambda r: (v.finish_installs(self.prefix, r, since=t0), setup.after_change(self.prefix, r)),
+                                   later=f"finish:{v.id}"))
         threading.Thread(target=watch, daemon=True).start()
     def pick_file(self, title, cb, downloads=False):
         d = Gtk.FileDialog(title=title)
@@ -1615,16 +1674,20 @@ class Window(Adw.ApplicationWindow):
             prefix = self.prefix
             threading.Thread(target=lambda: (checkin.check_in(), compat.report(prefix)), daemon=True).start()
     # ---- "Works?": what the person says about a plugin or store app (compat.vote; no sign-in) ----
-    def _works_button(self, fmt, name, uses=None):
-        """A small button beside a plugin or store app that loaded (opened) a few times:
-        "Works?" until answered, then the answer, to change or take back. None when not offered."""
+    def _works_label(self, fmt, name, uses=None):
+        """What the Works? button for this plugin or program reads now; None when none is offered."""
         if not compat.can_vote(): return None
         mine = compat.my_vote(fmt, name)
         uses = (getattr(self, "_use_counts", {}) or {}).get((fmt, name.lower()), 0) if uses is None else uses
         if mine is None and uses < compat.ask_after(fmt): return None
-        again, fix = compat.ask_again(fmt, name), compat.fix_for(fmt, name)
-        label = ("Works?" if mine is None else "Works now?" if again else "Works for you" if mine["verdict"] == "works"
-                 else compat.PROBLEMS.get(mine.get("problem"), "Doesn't work"))
+        return ("Works?" if mine is None else "Works now?" if compat.ask_again(fmt, name) else "Works for you" if mine["verdict"] == "works"
+                else compat.PROBLEMS.get(mine.get("problem"), "Doesn't work"))
+    def _works_button(self, fmt, name, uses=None):
+        """A small button beside a plugin or store app that loaded (opened) a few times:
+        "Works?" until answered, then the answer, to change or take back. None when not offered."""
+        label = self._works_label(fmt, name, uses)
+        if label is None: return None
+        mine, again, fix = compat.my_vote(fmt, name), compat.ask_again(fmt, name), compat.fix_for(fmt, name)
         b = Gtk.MenuButton(label=label, valign=Gtk.Align.CENTER, css_classes=["flat"] + ([] if mine is None or again else ["dim-label"]),
                            tooltip_text=f"Does {name} work for you? Your answer helps others; it is shared without your name.")
         pop = Gtk.Popover(); b.set_popover(pop)
@@ -1669,8 +1732,9 @@ class Window(Adw.ApplicationWindow):
             same: opening the drop-down takes focus from the window and gives it back, and that
             refocus redraws (notify::is-active) -- replacing the button closed its menu at once."""
             if old is not None and old.get_active(): return old
-            w = self._works_button("App", name)
-            if old is not None and w is not None and old.get_label() == w.get_label(): return old
+            label = self._works_label("App", name)             # decided before any widget is built
+            if old is not None and label is not None and old.get_label() == label: return old
+            w = self._works_button("App", name) if label is not None else None
             if old is not None: remove(old)
             if w is not None: add(w)
             return w
@@ -1789,13 +1853,18 @@ class Window(Adw.ApplicationWindow):
         spinner = Adw.ActionRow(title="Checking…", subtitle="Starting Wine and probing the prefix; results appear as they finish.")
         spinner.add_suffix(Gtk.Spinner(spinning=True)); self._fill(self.health_group, [spinner])
         def work():
-            doctor.run(self.prefix, on_check=lambda c: ui(lambda c=c: add_row(c)))
+            try: doctor.run(self.prefix, on_check=lambda c: ui(lambda c=c: add_row(c)))
+            except Exception as e:
+                ui(lambda e=e: add_row(doctor.Check("Health check stopped early", False, f"{type(e).__name__}: {e}"[:300])))
             ui(lambda: (token == self._health_token and not self._health_started) and self._fill(self.health_group, []))
         threading.Thread(target=work, daemon=True).start()
     def refresh_notices(self):
         if not self.is_ready(): return
         def work():
-            notes = {v.id: v.manager_notice(self.prefix) for v in vendors.with_manager()}
+            notes = {}
+            for v in vendors.with_manager():
+                try: notes[v.id] = v.manager_notice(self.prefix)
+                except Exception: pass
             def show():
                 for vid, n in notes.items():
                     row = self.get_rows.get(vid)
@@ -1804,14 +1873,24 @@ class Window(Adw.ApplicationWindow):
         threading.Thread(target=work, daemon=True).start()
     def refresh_install(self):
         """A vendor's row is Open when its manager is installed, Get when not."""
-        ready = self.is_ready()
-        for v in vendors.with_manager():
-            installed = ready and v.manager_installed(self.prefix)
-            self.open_rows[v.id].set_visible(installed)
-            self.get_rows[v.id].set_visible(not installed)
-            ver = (v.manager_version(self.prefix) or "") if installed else ""
-            self.open_rows[v.id].set_subtitle(f"{ver} · sign in, install or update products." if ver else "Sign in, install or update products.")
-        self._draw_store_votes()
+        ready = self.is_ready(); prefix = self.prefix
+        def show(state):
+            for v in vendors.with_manager():
+                installed, ver = state.get(v.id, (False, ""))
+                self.open_rows[v.id].set_visible(installed)
+                self.get_rows[v.id].set_visible(not installed)
+                self.open_rows[v.id].set_subtitle(f"{ver} · sign in, install or update products." if ver else "Sign in, install or update products.")
+            self._draw_store_votes()
+        if not ready: show({}); return
+        def work():          # reading what is installed can take seconds in the prefix: not on the window's thread
+            state = {}
+            for v in vendors.with_manager():
+                try:
+                    installed = bool(v.manager_installed(prefix))
+                    state[v.id] = (installed, (v.manager_version(prefix) or "") if installed else "")
+                except Exception: state[v.id] = (False, "")
+            ui(lambda: show(state))
+        threading.Thread(target=work, daemon=True, name="install-page").start()
     # Reading a page costs real time in the prefix (the plugin list ~6s, the
     # program list ~3s), so refreshing all five after every task spent ten
     # seconds re-reading pages nobody was looking at. Refresh what is on screen
