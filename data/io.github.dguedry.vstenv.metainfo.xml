@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.215" date="2026-12-12">
+      <description>
+        <p>Plugin labels in Tahoma are no longer cut off (iZotope Trash): Microsoft's Tahoma replaces Wine's wider one</p>
+      </description>
+    </release>
     <release version="0.1.214" date="2026-12-12">
       <description>
         <p>Melodyne and other ARA plugins work inside your DAW (yabridge with ARA bridging)</p>
