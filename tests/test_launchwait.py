@@ -64,7 +64,7 @@ class ResyncTest(unittest.TestCase):
         desktop-menu entries; manager launches in the GUI and CLI attach it too."""
         from pathlib import Path
         self.assertEqual(Path("vstenv/programs.py").read_text().count("launchwait.watch_and_resync("), 2)
-        self.assertIn("launchwait.watch_and_resync(self.prefix, v.manager_exe_names(), before=before)", Path("vstenv/gui.py").read_text())
+        self.assertIn("launchwait.watch_and_resync(self.prefix, v.manager_exe_names(), before=before, on_outcome=", Path("vstenv/gui.py").read_text())
         cli = Path("vstenv/cli.py").read_text()
         self.assertIn("launchwait.watch_and_resync(p, v.manager_exe_names(), before=before)", cli)
         self.assertEqual(cli.count("_join_window_watch(proc)"), 2, "run and manager launch both stay for the window")
