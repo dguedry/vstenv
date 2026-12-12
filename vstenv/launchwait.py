@@ -3,7 +3,8 @@
 A Wine program takes a few seconds to draw its first window, and the GUI has
 nothing to show for the click until then. This watches for the moment: the
 launched program's pids (a host /proc scan) against the pids that own a
-mapped X window (wmctrl on the host, the same list the wedge detector reads).
+mapped X window (read from the X server by xwin.py; wmctrl on the host when the
+display cannot be opened here), the same list the wedge detector reads.
 """
 from __future__ import annotations
 
@@ -41,6 +42,13 @@ def resync_if_maximized(win: str, sh=host.sh) -> bool:
     geometry; verified to put Wine's client origin at 0,32, matching X.
 
     Returns True when the window was maximized and the toggle was done."""
+    if sh is host.sh:                     # straight from the X server (xwin): no host wmctrl/xprop needed
+        from . import xwin
+        w = int(win, 16); m = xwin.maximized(w)
+        if m is not None:
+            if not m: return False
+            xwin.set_maximized(w, False); time.sleep(0.4); xwin.set_maximized(w, True)
+            return True
     state = sh(f"xprop -id {win} _NET_WM_STATE 2>/dev/null")
     if "_NET_WM_STATE_MAXIMIZED" not in state: return False
     sh(f"wmctrl -i -r {win} -b remove,maximized_vert,maximized_horz; sleep 0.4; "
@@ -80,7 +88,9 @@ def raise_if_already_running(p, exe_names, before: set[int], windowed=None, wind
             if new & w: return False                    # a second copy has its own window
             sleep(0.5)
         wins = windows_of(running_pids(p, exe_names) & before)
-        for win in wins: sh(f"wmctrl -i -a {win}")
+        from . import xwin
+        for win in wins:
+            if not (sh is host.sh and xwin.activate(int(win, 16))): sh(f"wmctrl -i -a {win}")
         return bool(wins)
     except Exception: return False
 

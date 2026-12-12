@@ -96,9 +96,18 @@ class WindowsOfTest(unittest.TestCase):
         from unittest import mock
         from vstenv import wedge
         out = "0x0b200010  0 1824038 host Gig Performer\n0x03c00039  0 20531 host Code\n"
-        with mock.patch.object(wedge.host, "sh", return_value=out):
-            self.assertEqual(wedge.windows_of({1824038}), ["0x0b200010"])
+        with mock.patch("vstenv.xwin.windows", return_value=None), mock.patch.object(wedge.host, "sh", return_value=out):
+            self.assertEqual(wedge.windows_of({1824038}), ["0x0b200010"], "wmctrl when the display cannot be read here")
             self.assertEqual(wedge.windows_of({1}), [])
+
+    def test_from_the_x_server_without_wmctrl(self):
+        """A host with no wmctrl (#Native Access never counted on a fresh Ubuntu, 2026-12-12)."""
+        from unittest import mock
+        from vstenv import wedge
+        with mock.patch("vstenv.xwin.windows", return_value=[(0xb200010, 1824038), (0x3c00039, 20531), (0x500001, 0)]), \
+             mock.patch.object(wedge.host, "sh", side_effect=AssertionError("no host command")):
+            self.assertEqual(wedge.windows_of({1824038}), ["0x0b200010"])
+            self.assertEqual(wedge.windowed_pids(), {1824038, 20531}, "a window with no pid is left out")
 
 
 class SchemeHandOverTest(unittest.TestCase):
@@ -116,3 +125,16 @@ class SchemeHandOverTest(unittest.TestCase):
         checks = ast.literal_eval(re.search(r"^SCHEME_CHECKS = (\(.*\))", Path("vstenv/launchwait.py").read_text(), re.M).group(1))
         self.assertGreater(inspect.signature(cli._join_window_watch).parameters["seconds"].default,
                            max(checks) + launchwait.TIMEOUT)   # the module value is emptied for tests (isolate_data)
+
+
+class XwinLiveTest(unittest.TestCase):
+    """Against a real X server when one is reachable: the list matches wmctrl's exactly."""
+    def test_matches_wmctrl(self):
+        import os, shutil, subprocess
+        from vstenv import xwin
+        if not os.environ.get("DISPLAY") or not shutil.which("wmctrl"): self.skipTest("no display or no wmctrl to compare with")
+        ws = xwin.windows()
+        if ws is None: self.skipTest("display not readable")
+        out = subprocess.run(["wmctrl", "-l", "-p"], capture_output=True, text=True).stdout
+        wm = sorted((int(f[0], 16), int(f[2]) if f[2].isdigit() else 0) for f in (l.split() for l in out.splitlines()) if len(f) >= 3)
+        self.assertEqual(sorted(ws), wm)

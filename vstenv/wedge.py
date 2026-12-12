@@ -55,8 +55,11 @@ def windowed_pids() -> set[int] | None:
 
 def windows_of(pids) -> list[str]:
     """X window ids (hex, as wmctrl prints them) owned by any of these pids."""
-    out = host.sh("wmctrl -l -p 2>/dev/null")
     want = {int(p) for p in pids}
+    from . import xwin
+    ws = xwin.windows()
+    if ws is not None: return [f"0x{w:08x}" for w, pid in ws if pid in want]
+    out = host.sh("wmctrl -l -p 2>/dev/null")
     ids = []
     for line in out.splitlines():
         f = line.split()
@@ -69,6 +72,9 @@ def _windowed_pids() -> set[int] | None:
     read at all (no display, no wmctrl). None means "cannot judge" -- distinct
     from an empty set, which is what the wedge itself looks like once every
     program has failed to draw."""
+    from . import xwin
+    ws = xwin.windows()                  # from the X server itself: wmctrl is not on every host
+    if ws is not None: return {pid for _, pid in ws if pid}
     out = host.sh("wmctrl -l -p 2>/dev/null; echo __rc=$?")
     if "__rc=0" not in out: return None
     pids = set()
