@@ -923,6 +923,9 @@ class Window(Adw.ApplicationWindow):
             um_on = x.exe in um
             if um_on: sub = " · ".join(s for s in (sub, "window manager kept away") if s)
             sfx = []
+            mv = next((m for m in vendors.with_manager() if m.is_manager_program(x)), None) if x.exe else None
+            if mv is not None:        # a store app: its Works? button here too, filled by _draw_store_votes
+                slot = Gtk.Box(valign=Gtk.Align.CENTER); self._prog_vote_slots[mv.id] = slot; sfx.append(slot)
             if x.exe:
                 b = Gtk.Button(icon_name="media-playback-start-symbolic", valign=Gtk.Align.CENTER, tooltip_text="Run", css_classes=["flat"])
                 b.connect("clicked", lambda *_, prog=x: self.run_program(prog)); sfx.append(b)
@@ -944,6 +947,7 @@ class Window(Adw.ApplicationWindow):
             if x.exe: row.set_tooltip_text(x.exe)
             return row
 
+        self._prog_vote_slots = {}
         matched = self._program_filter().apply(progs, lambda y: (y.name, y.version, y.publisher))
         # Drivers, runtimes and licence services are not what anyone came to the
         # page for, and they are the rows where a stray uninstall does the most
@@ -961,6 +965,7 @@ class Window(Adw.ApplicationWindow):
             for x in back: exp.add_row(build_row(x))
             rows.append(exp)
         self._fill(self.programs_group, rows)
+        self._draw_store_votes()
         # the Install tab's store rows: Open when the store app is installed
         for name, _vend, _url in vendors.STORES:
             prog = next((x for x in progs if name.lower() in x.name.lower() and x.exe), None)
@@ -1646,8 +1651,15 @@ class Window(Adw.ApplicationWindow):
         pop.set_child(box)
         return b
     def _draw_store_votes(self):
-        """A "Works?" button on each store app's Open row, once it has opened (compat.ask_after)."""
+        """A "Works?" button on each store app's Open row (Install page) and on its row on the
+        Programs page, once it has opened (compat.ask_after)."""
         if not hasattr(self, "_store_vote_btn"): self._store_vote_btn = {}
+        for vid, slot in (getattr(self, "_prog_vote_slots", {}) or {}).items():
+            v = next((m for m in vendors.with_manager() if m.id == vid), None)
+            while (c := slot.get_first_child()) is not None: slot.remove(c)
+            w = self._works_button("App", v.manager_name) if v is not None else None
+            if w is not None: slot.append(w)
+        if not hasattr(self, "open_rows"): return
         try: self._use_counts = {**(getattr(self, "_use_counts", {}) or {}), **compat.app_use_counts()}   # opened since the last page read
         except Exception: pass
         for v in vendors.with_manager():
