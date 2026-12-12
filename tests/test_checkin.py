@@ -5,19 +5,24 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from vstenv import checkin, library, transfer
+from vstenv import checkin, library, selfupdate, transfer
 
 
 class CheckInTest(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
         self.p = [mock.patch.object(checkin, "STATE", self.tmp / "data/install-count.json"),
-                  mock.patch.object(checkin, "OFF", self.tmp / "config/count-off"),
-                  mock.patch.dict(os.environ, {checkin.ENV_OFF: ""})]
+                  mock.patch.object(checkin, "OFF", self.tmp / "config/update-check-off"),
+                  mock.patch.object(checkin, "OLD_OFF", self.tmp / "config/count-off"),
+                  mock.patch.object(checkin, "SAID", self.tmp / "config/update-check-said"),
+                  mock.patch.object(checkin, "_fallback_latest", lambda timeout: self.fallback),
+                  mock.patch.dict(os.environ, {checkin.ENV_OFF: "", checkin.OLD_ENV_OFF: ""})]
+        self.fallback = ""
+        self.reply = {"ok": True, "counted": True}
         for x in self.p: x.start()
         self.calls = []
         def fake(method, path, body=None, *, auth=True, timeout=30):
-            self.calls.append((method, path, auth)); return {"ok": True, "counted": True}
+            self.calls.append((method, path, auth)); return dict(self.reply)
         self.req = mock.patch.object(library, "request", side_effect=fake); self.req.start()
 
     def tearDown(self):
@@ -72,6 +77,75 @@ class CheckInTest(unittest.TestCase):
 
     def test_a_copy_to_another_computer_gets_its_own_number(self):
         self.assertIn(checkin.STATE.name, transfer.SKIP_DATA)
+
+
+    def test_the_newest_version_is_kept_and_offered(self):
+        self.reply.update(version="99.0.1", url="https://github.com/dguedry/vstenv/releases/tag/v99.0.1")
+        checkin.check_in()
+        self.assertEqual(checkin.latest(), ("99.0.1", "https://github.com/dguedry/vstenv/releases/tag/v99.0.1"))
+        self.assertTrue(checkin.update_available())
+        checkin.set_enabled(False)
+        self.assertFalse(checkin.update_available())               # off: no bar either
+
+    def test_this_version_or_older_offers_nothing(self):
+        self.reply.update(version="0.0.1", url="https://example.invalid/x")
+        checkin.check_in()
+        self.assertEqual(checkin.latest()[1], checkin.RELEASES)     # only GitHub links are followed
+        self.assertFalse(checkin.update_available())
+
+    def test_the_repository_answers_when_the_library_does_not(self):
+        self.req.stop()
+        self.fallback = "99.0.2"
+        with mock.patch.object(library, "request", side_effect=library.LibraryError("offline")):
+            self.assertFalse(checkin.check_in())                    # nothing counted
+        self.req.start()
+        self.assertEqual(checkin.latest(), ("99.0.2", checkin.RELEASES))
+        self.assertTrue(checkin.due())                              # and the count is tried again
+
+    def test_a_count_off_from_before_the_rename_still_turns_it_off(self):
+        checkin.OLD_OFF.parent.mkdir(parents=True, exist_ok=True); checkin.OLD_OFF.write_text("off")
+        self.assertFalse(checkin.enabled())
+        with mock.patch.dict(os.environ, {checkin.OLD_ENV_OFF: "1"}):
+            checkin.OLD_OFF.unlink(); self.assertFalse(checkin.enabled())
+        checkin.OLD_OFF.write_text("off"); checkin.set_enabled(True)
+        self.assertTrue(checkin.enabled()); self.assertFalse(checkin.OLD_OFF.exists())
+
+    def test_said_once(self):
+        self.assertTrue(checkin.first_time())
+        self.assertFalse(checkin.first_time())
+
+    def test_versions_compare_by_number(self):
+        self.assertTrue(checkin.is_newer("0.1.210", "0.1.209"))
+        self.assertTrue(checkin.is_newer("0.2", "0.1.999"))
+        self.assertFalse(checkin.is_newer("0.1.99", "0.1.100"))
+        self.assertFalse(checkin.is_newer("0.1.209", "0.1.209"))
+        self.assertFalse(checkin.is_newer("", "0.1.1"))
+        self.assertFalse(checkin.is_newer("garbage", "0.1.1"))
+
+
+class SelfUpdateTest(unittest.TestCase):
+    def test_installation_from_the_app_path(self):
+        self.assertEqual(selfupdate.installation("[Instance]\napp-path=/home/u/.local/share/flatpak/app/x/files\n"), "user")
+        self.assertEqual(selfupdate.installation("[Instance]\napp-path=/var/lib/flatpak/app/x/files\n"), "system")
+        self.assertIsNone(selfupdate.installation("[Application]\nname=x\n"))
+
+    def test_installed_version_and_update_command(self):
+        calls = []
+        def run(cmd, **kw):
+            calls.append(cmd)
+            out = "          ID: io.github.dguedry.vstenv\n     Version: 0.1.210\n" if cmd[1] == "info" else "done"
+            return mock.Mock(returncode=0, stdout=out, stderr="")
+        with mock.patch.object(selfupdate, "installation", return_value="user"), mock.patch.object(selfupdate.host, "run", run):
+            self.assertEqual(selfupdate.installed_version(), "0.1.210")
+            self.assertEqual(selfupdate.install(), (True, "done"))
+        self.assertEqual(calls[1], ["flatpak", "update", "--user", "-y", "--noninteractive", "io.github.dguedry.vstenv"])
+
+    def test_outside_flatpak_nothing_is_installed_or_restarted(self):
+        with mock.patch.object(selfupdate, "installation", return_value=None):
+            self.assertFalse(selfupdate.install()[0])
+            self.assertIsNone(selfupdate.restart_command())
+            quit = mock.Mock()
+            self.assertFalse(selfupdate.restart(quit)); quit.assert_not_called()
 
 
 if __name__ == "__main__":

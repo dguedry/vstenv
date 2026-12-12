@@ -5,7 +5,7 @@ from pathlib import Path
 import gi
 gi.require_version("Gtk", "4.0"); gi.require_version("Adw", "1")
 from gi.repository import Adw, GLib, Gtk, Gio, Gdk
-from . import __version__, APP_ID, APP_NAME, paths, wine, yabridge, doctor, programs, setup, vendors, menu, runtime, dcomp, unmanaged, recipes, webview2, plugfiles, library, downloadslib, checkin, compat
+from . import __version__, APP_ID, APP_NAME, selfupdate, paths, wine, yabridge, doctor, programs, setup, vendors, menu, runtime, dcomp, unmanaged, recipes, webview2, plugfiles, library, downloadslib, checkin, compat
 from .progress import Reporter, OK, FAIL, SKIP, RUN
 from .filtering import Filter
 
@@ -468,6 +468,11 @@ class Window(Adw.ApplicationWindow):
         self.copied_banner = Adw.Banner(button_label="Remove…")
         self.copied_banner.connect("button-clicked", lambda *_: self.remove_environment())
         tv.add_top_bar(self.copied_banner); self.update_copied_banner()
+        # A newer version (checkin.py asks once a day): install it here, then restart (selfupdate.py)
+        self._update = {"installing": False, "installed": False}
+        self.update_banner = Adw.Banner()
+        self.update_banner.connect("button-clicked", lambda *_: self.update_pressed())
+        tv.add_top_bar(self.update_banner)
         # Tab icons ship with the app (vstenv/icons/README.md): a desktop theme could
         # replace a stock name with one that draws nothing, or lack it altogether.
         Gtk.IconTheme.get_for_display(self.get_display()).add_search_path(str(Path(__file__).parent / "icons"))
@@ -496,13 +501,19 @@ class Window(Adw.ApplicationWindow):
         else: self.refresh_all()
         # The recipe table, once a day: a recipe shared anywhere reaches this app by tomorrow
         if self.prefix is not None: threading.Thread(target=recipes.update_if_stale, daemon=True).start()
-        # How many computers run the app: once a day, unless turned off under Health (checkin.py says what is sent);
+        # Is there a newer version: once a day, unless turned off under Health (checkin.py says what is sent);
         # then, when the person turned it on, which plugins load (compat.py)
         prefix = self.prefix
+        if checkin.first_time():
+            GLib.timeout_add_seconds(3, lambda: (self.toast("VST Environment looks for a newer version once a day. "
+                                                            "Health → Check for updates turns it off.", timeout=8), False)[1])
         def counted(prefix=prefix):
-            checkin.check_in(); compat.report(prefix)
+            checkin.check_in(); self.show_update_banner(); compat.report(prefix)
             if compat.should_ask(prefix): GLib.idle_add(lambda: (self.ask_to_share(), False)[1])
         threading.Thread(target=counted, daemon=True).start()
+        # Left open for days (a rig): ask again when the day turns over
+        GLib.timeout_add_seconds(3600, lambda: (threading.Thread(target=lambda: (checkin.check_in(), self.show_update_banner()),
+                                                                 daemon=True).start(), True)[1])
         if os.environ.get("VSTENV_PAGE"): self.stack.set_visible_child_name(os.environ["VSTENV_PAGE"])
         act = os.environ.get("VSTENV_ACTION")   # test hook: run an action at startup
         if act: GLib.timeout_add(500, lambda: ({"sync": self.sync, "setup": self.run_setup}[act](), False)[1])
@@ -518,6 +529,74 @@ class Window(Adw.ApplicationWindow):
                 "both copies carry the same licences."))
             self.copied_banner.set_revealed(bool(c))
         ui(go)
+    def show_update_banner(self):
+        """From any thread. Out → Install; installed (here, or by the desktop's
+        updater while the app ran) → Restart; nothing newer → hidden."""
+        latest, _url = checkin.latest()
+        show = checkin.update_available()
+        if show and not self._update["installed"] and selfupdate.can_install():
+            on_disk = selfupdate.installed_version()           # the desktop's updater may have done it already
+            if on_disk and not checkin.is_newer(latest, on_disk): self._update["installed"] = True
+        def go():
+            b = self.update_banner
+            if not show: b.set_revealed(False); return
+            if self._update["installed"]:
+                b.set_title(f"VST Environment {latest} is installed. This window is still the old version until it starts again.")
+                b.set_button_label("Restart…")
+            elif self._update["installing"]:
+                b.set_title(f"Installing VST Environment {latest}…"); b.set_button_label(None)
+            else:
+                b.set_title(f"VST Environment {latest} is out.")
+                b.set_button_label("Install…" if selfupdate.can_install() else "Download…")
+            b.set_revealed(True)
+        ui(go)
+    def update_pressed(self):
+        latest, url = checkin.latest()
+        if self._update["installed"]: self.ask_restart(latest); return
+        if self._update["installing"]: return
+        if not selfupdate.can_install():
+            Gtk.UriLauncher(uri=url).launch(self, None, None); return
+        d = Adw.AlertDialog(heading=f"Install VST Environment {latest}?",
+                            body="Flatpak brings it in, the same way your software updater would. Your plugins, programs and "
+                                 "settings stay as they are, and anything already playing keeps playing.\n\n"
+                                 "The new version is used once VST Environment starts again.")
+        d.add_response("cancel", "Not now"); d.add_response("notes", "What’s new"); d.add_response("install", "Install")
+        d.set_response_appearance("install", Adw.ResponseAppearance.SUGGESTED); d.set_default_response("install"); d.set_close_response("cancel")
+        def picked(_d, r):
+            if r == "notes": Gtk.UriLauncher(uri=url).launch(self, None, None)
+            elif r == "install": self.install_update(latest, url)
+        d.connect("response", picked); d.present(self)
+    def install_update(self, latest, url):
+        self._update["installing"] = True; self.show_update_banner()
+        def work():
+            ok, out = selfupdate.install()
+            on_disk = selfupdate.installed_version() if ok else ""
+            there = ok and bool(on_disk) and not checkin.is_newer(latest, on_disk)
+            self._update.update(installing=False, installed=there)
+            self.show_update_banner()
+            def after():
+                if there: self.ask_restart(latest); return
+                why = ("Flatpak finished, but the new version is not there yet. Try again in a little while."
+                       if ok else (out[-600:] or "flatpak update failed."))
+                d = Adw.AlertDialog(heading=f"VST Environment {latest} was not installed",
+                                    body=why + "\n\nNothing has changed: this version carries on as it is.")
+                d.add_response("page", "Open the release page"); d.add_response("ok", "OK"); d.set_close_response("ok")
+                d.connect("response", lambda _d, r: r == "page" and Gtk.UriLauncher(uri=url).launch(self, None, None))
+                d.present(self)
+            ui(after)
+        threading.Thread(target=work, daemon=True).start()
+    def ask_restart(self, latest):
+        busy = f"\n\n{self._busy_title} is still running: it stops when the app closes." if self.busy and self._busy_title else ""
+        d = Adw.AlertDialog(heading=f"VST Environment {latest} is installed",
+                            body="Restart VST Environment now to use it? Your DAW, your plugins and programs opened from here "
+                                 "keep running while it starts again.\n\nLater is fine: this one works on as it is until then." + busy)
+        d.add_response("later", "Later"); d.add_response("restart", "Restart now")
+        d.set_response_appearance("restart", Adw.ResponseAppearance.SUGGESTED); d.set_default_response("restart"); d.set_close_response("later")
+        def picked(_d, r):
+            if r != "restart": return
+            if not selfupdate.restart(lambda: self.get_application().quit()):
+                self.toast("Close VST Environment and open it again to use the new version.", timeout=8)
+        d.connect("response", picked); d.present(self)
     def copy_to(self):
         from . import gui_transfer
         if not self.is_ready(): self.toast("There is no environment to copy yet"); return
@@ -1475,10 +1554,10 @@ class Window(Adw.ApplicationWindow):
                    lambda: self.run_bg("Registering the sign-in handlers", lambda rep: __import__(f"{APP_NAME}.urlschemes", fromlist=["x"]).register_all(self.prefix, rep))))
         page.add(g)
         g = Adw.PreferencesGroup(title="Privacy")
-        self.count_switch = Adw.SwitchRow(title="Count this computer",
-                                          subtitle="Once a day the app tells the community library it ran here, so we know how many people use it: "
-                                                   "the app's version, your distribution's name and a random number made on this computer. "
-                                                   "Nothing about your plugins, programs, files or you.")
+        self.count_switch = Adw.SwitchRow(title="Check for updates",
+                                          subtitle="Once a day the app asks the community library whether a newer version is out, and offers to install it. "
+                                                   "It sends the app's version, your distribution's name and a random number made on this computer, "
+                                                   "which also tells us how many people use it. Nothing about your plugins, programs, files or you.")
         self.count_switch.set_active(checkin.enabled())
         self.count_switch.connect("notify::active", lambda sw, *_: self.on_count_switch()); g.add(self.count_switch)
         self.compat_switch = Adw.SwitchRow(title="Share which plugins and apps work",
@@ -1493,7 +1572,8 @@ class Window(Adw.ApplicationWindow):
         page.add(g); return page
     def on_count_switch(self):
         checkin.set_enabled(self.count_switch.get_active())
-        self.compat_switch.set_sensitive(checkin.enabled())          # the plugin report rides on the count
+        self.compat_switch.set_sensitive(checkin.enabled())          # the plugin report rides on the check
+        threading.Thread(target=lambda: (checkin.check_in(), self.show_update_banner()), daemon=True).start()
     def on_compat_switch(self):
         compat.set_enabled(self.compat_switch.get_active())
         if compat.enabled() and self.prefix is not None:

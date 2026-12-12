@@ -606,17 +606,34 @@ def cmd_finish_installs(a):
     if not a.no_sync: setup.after_change(p, r)
     _fail_if(r)
 
-def cmd_count(a):
-    from . import checkin
-    if a.state: checkin.set_enabled(a.state == "on")
-    if checkin.enabled(): print("on: once a day the app tells the community library this computer ran it (its version, "
-                                f"your distribution's name '{checkin.distro()}', and a random number made once here)")
-    else: print("off: this computer is not counted" + (f" ({checkin.ENV_OFF} is set)" if not checkin.OFF.exists() else ""))
+def cmd_updates(a):
+    from . import checkin, selfupdate, __version__
+    state = getattr(a, "state", None)
+    if state in ("on", "off"): checkin.set_enabled(state == "on")
+    if state in ("check", "install"):
+        if not checkin.enabled(): sys.exit(f"the update check is off: {APP_NAME} updates on")
+        st = checkin._state(); st.pop("day", None)       # ask now, not tomorrow
+        try: checkin.STATE.write_text(__import__("json").dumps(st))
+        except OSError: pass
+        checkin.check_in()
+        latest, url = checkin.latest()
+        if not checkin.update_available(): print(f"{__version__} is the newest" + (f" ({latest} is the newest known)" if latest else "")); return
+        print(f"{latest} is out (this is {__version__}): {url}")
+        if state == "check": return
+        if not selfupdate.can_install(): sys.exit("not a Flatpak install: get it from the release page above")
+        ok, out = selfupdate.install(); print(out)
+        on_disk = selfupdate.installed_version()
+        if not (ok and on_disk and not checkin.is_newer(latest, on_disk)): sys.exit(f"{latest} was not installed")
+        print(f"{latest} is installed; it is used once {APP_NAME} starts again"); return
+    if checkin.enabled(): print("on: once a day the app asks the community library whether a newer version is out (it sends its version, "
+                                f"your distribution's name '{checkin.distro()}', and a random number made once here, which also counts this computer)")
+    else: print("off: the app does not look for updates, and this computer is not counted"
+                + (f" ({checkin.ENV_OFF} or {checkin.OLD_ENV_OFF} is set)" if not (checkin.OFF.exists() or checkin.OLD_OFF.exists()) else ""))
 
 def cmd_compat(a):
     from . import checkin, compat
     if a.action in ("on", "off"):
-        if a.action == "on" and not checkin.enabled(): sys.exit(f"the install count is off, and the report rides on it: {APP_NAME} count on")
+        if a.action == "on" and not checkin.enabled(): sys.exit(f"the update check is off, and the report rides on it: {APP_NAME} updates on")
         compat.set_enabled(a.action == "on")
     if a.action == "show": print(compat.preview(_prefix())); return
     if a.action == "send":
@@ -656,8 +673,10 @@ def main(argv=None):
     s.add_argument("--as-name", help="for signin --email, the first time: the name shown on what you share (as a first name and an initial)")
     s.add_argument("--failed", action="store_true", help="for share: nothing helped; opens a report on GitHub instead of sharing a recipe")
     s.set_defaults(f=cmd_recipe)
-    s = sp.add_parser("count", help="whether this computer is counted in how many people run the app (on unless turned off)")
-    s.add_argument("state", nargs="?", choices=["on", "off"], help="omit to show the current setting"); s.set_defaults(f=cmd_count)
+    s = sp.add_parser("updates", help="the once-a-day check for a newer version (on unless turned off; it also counts this computer): on | off | check | install")
+    s.add_argument("state", nargs="?", choices=["on", "off", "check", "install"], help="omit to show the current setting"); s.set_defaults(f=cmd_updates)
+    s = sp.add_parser("count", help="the old name of `updates`")
+    s.add_argument("state", nargs="?", choices=["on", "off"]); s.set_defaults(f=cmd_updates)
     s = sp.add_parser("compat", help="share which of your Windows plugins and vendor apps work, so others can see (off unless turned on)")
     s.add_argument("action", nargs="?", choices=["on", "off", "show", "send"], help="omit to show the current setting; show: exactly what is sent"); s.set_defaults(f=cmd_compat)
     s = sp.add_parser("unmanaged", help=f"{unmanaged.LABEL.lower()} for one program (menus that flash and close)",

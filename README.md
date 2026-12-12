@@ -422,12 +422,18 @@ project's own signed repository instead.
 
 **Does it change my system?** It only writes inside your home folder.
 
-**Does it send anything about me?** Once a day it tells the project that it ran
-on a computer, so we know how many people use it. It sends the app's version,
-your distribution's name (such as `ubuntu`) and a random number made on your
-computer. Nothing about your plugins, programs, files or you is sent. Only
-totals are kept. To turn it off, use **Health → Count this computer**, or run
-`flatpak run --command=vstenv io.github.dguedry.vstenv count off`.
+**How does it update?** With your other Flatpak updates, or `flatpak update`.
+The app also looks once a day for a newer version. When one is out, a bar at
+the top says so: **Install…** installs it with Flatpak, and **Restart…** starts
+the app again on the new version. Your DAW, plugins and programs keep running
+meanwhile.
+
+**Does it send anything about me?** The daily update check sends the app's
+version, your distribution's name (such as `ubuntu`) and a random number made
+on your computer, which also tells the project how many people use it. Nothing
+about your plugins, programs, files or you is sent. Only totals are kept. To
+turn it off, use **Health → Check for updates**, or run
+`flatpak run --command=vstenv io.github.dguedry.vstenv updates off`.
 
 **Can I help others see which plugins work?** Yes, if you want to. Turn on
 **Health → Share which plugins and apps work**, or answer the one-time
@@ -437,7 +443,7 @@ the same for the vendors' store apps (such as Native Access), and whether they
 open. It never sends a folder or anything about you. **See what is shared**
 shows the exact list first. A plugin's or app's totals are only published once
 several computers report it. This is off until you turn it on, and it stops if
-you turn the count off.
+you turn the update check off.
 
 Once a plugin has loaded a few times, a small **Works?** button appears beside
 it on the Plugins page, and beside a store app on the Install page. Tell it

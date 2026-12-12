@@ -59,6 +59,9 @@ class CompatTest(unittest.TestCase):
                         mock.patch.object(checkin, "STATE", self.tmp / "data/install-count.json"),
                         mock.patch.object(checkin, "OFF", self.tmp / "config/count-off"),
                         mock.patch.dict(os.environ, {checkin.ENV_OFF: ""}),
+                        mock.patch.dict(os.environ, {checkin.OLD_ENV_OFF: ""}),
+                        mock.patch.object(checkin, "OLD_OFF", self.tmp / "config/count-off-old"),
+                        mock.patch.object(checkin, "_fallback_latest", lambda timeout: ""),
                         mock.patch.object(compat.pe, "strings", lambda f: {"CompanyName": "Maker Inc."} if "Good" in str(f) else {}),
                         mock.patch.object(compat.pe, "version", lambda f: "1.2.3" if "Good" in str(f) else None)]
         for x in self.patches: x.start()

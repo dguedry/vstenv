@@ -195,7 +195,7 @@ def payload(p, log_dir: Path | None = None, vendor_list=None) -> dict:
 
 
 def should_ask(p, log_dir: Path | None = None, vendor_list=None) -> bool:
-    """The one-time question on the Plugins page: not asked before, the count on, the report
+    """The one-time question on the Plugins page: not asked before, the update check on, the report
     off, and something here that works (a plugin that loads or an app that opens)."""
     if ASKED.exists() or enabled() or not checkin.enabled() or p is None: return False
     try: return any(x["status"] in ("loads", "opens") for x in payload(p, log_dir, vendor_list)["plugins"])
@@ -302,7 +302,7 @@ def vote(p, fmt: str, name: str, verdict: str, problem: str = "", note: str = ""
     Raises RuntimeError with a sentence for the person when it cannot be sent."""
     if verdict not in ("works", "broken", "none"): raise ValueError(verdict)
     if verdict == "broken" and problem not in PROBLEMS: raise ValueError(problem)
-    if not can_vote(): raise RuntimeError("Turn on Health → Count this computer first: answers are tied to it")
+    if not can_vote(): raise RuntimeError("Turn on Health → Check for updates first: answers are tied to it")
     checkin.check_in()
     install = checkin._state().get("id", "")
     if not install: raise RuntimeError("Could not reach the library to count this computer. Try again in a minute")
