@@ -304,6 +304,32 @@ def my_vote(fmt: str, name: str) -> dict | None:
     return v if isinstance(v, dict) else None
 
 
+# ---- fixes.json: what was fixed (and in which version) or is a known problem ----
+FIXES = Path(__file__).with_name("fixes.json")
+
+def _ver(v: str) -> tuple:
+    return tuple(int(x) for x in re.findall(r"\d+", v or "")[:4])
+
+def fixes() -> list[dict]:
+    try: d = json.loads(FIXES.read_text())
+    except (OSError, ValueError): return []
+    return [f for f in d.get("fixes", []) if isinstance(f, dict) and f.get("names") and f.get("status") in ("fixed", "known")]
+
+def fix_for(fmt: str, name: str) -> dict | None:
+    """The newest entry about this plugin (or store app) in fixes.json; None when there is none."""
+    found = [f for f in fixes() if name.lower() in (n.lower() for n in f["names"])
+             and (not f.get("formats") or fmt.upper() in (x.upper() for x in f["formats"]))]
+    return max(found, key=lambda f: (f["status"] == "fixed", _ver(f.get("fixed_in", ""))), default=None)
+
+def ask_again(fmt: str, name: str) -> dict | None:
+    """The fix to mention when this person said it does not work before a fix that this
+    version already has: Works? asks them once more."""
+    mine, f = my_vote(fmt, name), fix_for(fmt, name)
+    if not mine or mine.get("verdict") != "broken" or not f or f["status"] != "fixed": return None
+    shipped = _ver(f.get("fixed_in", ""))
+    return f if shipped and _ver(mine.get("v", "0")) < shipped <= _ver(__version__) else None
+
+
 def can_vote() -> bool:
     """Votes need the computer to be counted (the library checks its number)."""
     return checkin.enabled()
@@ -334,7 +360,7 @@ def vote(p, fmt: str, name: str, verdict: str, problem: str = "", note: str = ""
     except Exception as e: raise RuntimeError(str(e)) from None
     d = _votes(); k = f"{fmt}:{name.lower()}"
     if verdict == "none": d.pop(k, None)
-    else: d[k] = {"verdict": verdict, "problem": body.get("problem", "")}
+    else: d[k] = {"verdict": verdict, "problem": body.get("problem", ""), "v": __version__}
     try:
         VOTES.parent.mkdir(parents=True, exist_ok=True)
         VOTES.write_text(json.dumps(d))

@@ -1609,13 +1609,18 @@ class Window(Adw.ApplicationWindow):
         mine = compat.my_vote(fmt, name)
         uses = (getattr(self, "_use_counts", {}) or {}).get((fmt, name.lower()), 0) if uses is None else uses
         if mine is None and uses < compat.ASK_AFTER: return None
-        label = ("Works?" if mine is None else "Works for you" if mine["verdict"] == "works"
+        again, fix = compat.ask_again(fmt, name), compat.fix_for(fmt, name)
+        label = ("Works?" if mine is None else "Works now?" if again else "Works for you" if mine["verdict"] == "works"
                  else compat.PROBLEMS.get(mine.get("problem"), "Doesn't work"))
-        b = Gtk.MenuButton(label=label, valign=Gtk.Align.CENTER, css_classes=["flat"] + ([] if mine is None else ["dim-label"]),
+        b = Gtk.MenuButton(label=label, valign=Gtk.Align.CENTER, css_classes=["flat"] + ([] if mine is None or again else ["dim-label"]),
                            tooltip_text=f"Does {name} work for you? Your answer helps others; it is shared without your name.")
         pop = Gtk.Popover(); b.set_popover(pop)
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, margin_start=10, margin_end=10, margin_top=10, margin_bottom=10)
-        box.append(Gtk.Label(label=f"Does {name} work for you?", xalign=0, css_classes=["heading"]))
+        box.append(Gtk.Label(label=f"Does {name} work for you?" if not again else f"Does {name} work now?", xalign=0, css_classes=["heading"]))
+        if fix is not None:
+            said = (f"You said it did not work. A fix came in version {fix['fixed_in']}: " if again
+                    else f"Fixed in version {fix['fixed_in']}: " if fix["status"] == "fixed" else "Known problem: ")
+            box.append(Gtk.Label(label=said + fix["note"], xalign=0, wrap=True, max_width_chars=44, css_classes=[] if again else ["dim-label"]))
         def send(verdict, problem="", note=""):
             pop.popdown()
             def work():

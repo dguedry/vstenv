@@ -1,0 +1,31 @@
+{
+  "about": "Plugins and store apps with a fix or a known problem. Shipped with the app (Works? asks people who said 'broken' again once they run the fixed version) and published at dguedry.github.io/vstenv/fixes.json for stagerig.org/works.html. names: as the Works list shows them (case does not matter); formats: VST2, VST3, CLAP or App, all when left out; fixed_in: the first version with the fix (status fixed); note: what was wrong and what was done, in plain words; issue: the GitHub issue number, when there is one.",
+  "fixes": [
+    {
+      "names": ["iZotope Trash 2"],
+      "status": "fixed",
+      "fixed_in": "0.1.215",
+      "note": "Labels were cut off (\"Heav\" for \"Heavy\"). Wine's own Tahoma font draws wider than Windows' at small sizes; VST Environment now installs Microsoft's Tahoma."
+    },
+    {
+      "names": ["Melodyne"],
+      "formats": ["VST3"],
+      "status": "fixed",
+      "fixed_in": "0.1.214",
+      "note": "Melodyne now works inside the DAW (ARA): the plugin bridge is built with ARA support."
+    },
+    {
+      "names": ["Scintillate"],
+      "status": "fixed",
+      "fixed_in": "0.1.208",
+      "issue": 50,
+      "note": "Knobs would not turn when dragged. Wine only sent mouse movement to the window with keyboard focus; it now does while a button is held on the plugin."
+    },
+    {
+      "names": ["TX16Wx"],
+      "formats": ["VST2"],
+      "status": "known",
+      "note": "The VST2 version loads and plays, but opening its window freezes the DAW. Use the VST3 or CLAP version, or TX16Wx's own Linux version."
+    }
+  ]
+}

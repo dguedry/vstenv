@@ -339,6 +339,9 @@ jobs:
           # names a version `flatpak update` cannot install yet.
           python3 -c 'import json, re, pathlib; v = re.search(r"__version__\s*=\s*\"([^\"]+)\"", pathlib.Path("vstenv/__init__.py").read_text()).group(1); pathlib.Path("site/latest.json").write_text(json.dumps({"version": v}) + "\n")'
           cat site/latest.json
+          # What was fixed in which version, and known problems: stagerig.org/works.html
+          # reads it through the library Worker (vstenv/fixes.json; the app ships it too).
+          python3 -c 'import json; json.load(open("vstenv/fixes.json"))' && cp vstenv/fixes.json site/fixes.json
           # The .flatpakrepo carries the key inline, so it must match what we ship.
           python3 - <<'PY'
           import base64, pathlib

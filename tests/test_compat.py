@@ -221,7 +221,7 @@ class CompatTest(unittest.TestCase):
         self.assertEqual((body["id"], body["format"], body["name"], body["verdict"], body["problem"]), ("c" * 32, "VST3", "Good Synth", "broken", "other"))
         self.assertNotIn("\\", body["note"]); self.assertNotIn("/", body["note"])
         self.assertEqual(body["vendor"], "Maker Inc.")                   # from the plugin's file
-        self.assertEqual(compat.my_vote("VST3", "good synth"), {"verdict": "broken", "problem": "other"})
+        self.assertEqual(compat.my_vote("VST3", "good synth"), {"verdict": "broken", "problem": "other", "v": compat.__version__})
         compat.vote(self.p, "VST3", "Good Synth", "works")
         self.assertNotIn("problem", self.sent[-1][2])
         self.assertEqual(compat.my_vote("VST3", "Good Synth")["verdict"], "works")
@@ -238,3 +238,46 @@ class CompatTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FixesTest(unittest.TestCase):
+    def setUp(self):
+        import tempfile, json
+        self.tmp = Path(tempfile.mkdtemp())
+        (self.tmp / "fixes.json").write_text(json.dumps({"fixes": [
+            {"names": ["Trash 2"], "status": "fixed", "fixed_in": "0.1.215", "note": "labels"},
+            {"names": ["TX16Wx"], "formats": ["VST2"], "status": "known", "note": "freezes"},
+            {"names": ["Bad"], "status": "maybe", "note": "ignored"}]}))
+        self.votes = self.tmp / "votes.json"
+        for p in (mock.patch.object(compat, "FIXES", self.tmp / "fixes.json"), mock.patch.object(compat, "VOTES", self.votes)):
+            p.start(); self.addCleanup(p.stop)
+
+    def said(self, verdict, v=None):
+        import json
+        d = {"verdict": verdict, "problem": "display" if verdict == "broken" else ""}
+        if v: d["v"] = v
+        self.votes.write_text(json.dumps({"VST3:trash 2": d}))
+
+    def test_matching_by_name_and_format(self):
+        self.assertEqual(compat.fix_for("VST3", "trash 2")["fixed_in"], "0.1.215")
+        self.assertEqual(compat.fix_for("VST2", "TX16Wx")["status"], "known")
+        self.assertIsNone(compat.fix_for("VST3", "TX16Wx"))
+        self.assertIsNone(compat.fix_for("VST3", "Bad"), "unknown status is skipped")
+        self.assertIsNone(compat.fix_for("VST3", "Trash"))
+
+    def test_asks_again_only_after_a_fix_newer_than_the_answer(self):
+        with mock.patch.object(compat, "__version__", "0.1.215"):
+            self.said("broken", "0.1.210"); self.assertIsNotNone(compat.ask_again("VST3", "Trash 2"))
+            self.said("broken"); self.assertIsNotNone(compat.ask_again("VST3", "Trash 2"), "answers from before versions were kept")
+            self.said("broken", "0.1.215"); self.assertIsNone(compat.ask_again("VST3", "Trash 2"), "said broken with the fix")
+            self.said("works", "0.1.210"); self.assertIsNone(compat.ask_again("VST3", "Trash 2"))
+        with mock.patch.object(compat, "__version__", "0.1.214"):
+            self.said("broken", "0.1.210"); self.assertIsNone(compat.ask_again("VST3", "Trash 2"), "this version lacks the fix")
+
+    def test_shipped_file_is_valid(self):
+        import json
+        d = json.loads((Path(compat.__file__).with_name("fixes.json")).read_text())
+        for f in d["fixes"]:
+            self.assertIn(f["status"], ("fixed", "known")); self.assertTrue(f["names"]); self.assertTrue(f["note"])
+            if f["status"] == "fixed": self.assertRegex(f["fixed_in"], r"^\d+\.\d+\.\d+$")
+            for x in f.get("formats", []): self.assertIn(x, ("VST2", "VST3", "CLAP", "App"))
