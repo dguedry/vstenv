@@ -191,7 +191,7 @@ def shortcut_programs(p: Prefix) -> list[Program]:
         if not root.is_dir(): continue
         for lnk in sorted(root.rglob("*.lnk")):
             try: info = parse_lnk(lnk.read_bytes())
-            except OSError: continue
+            except (OSError, ValueError, struct.error, IndexError): continue    # a shortcut cut short by a killed installer
             target = info["target"]
             if not target.lower().endswith(".exe"): continue
             if NOT_A_LAUNCHER_NAME.search(lnk.stem) or NOT_A_LAUNCHER.search(Path(target).name) or UNINSTALL_ARGS.search(info["args"] or ""): continue
@@ -710,7 +710,7 @@ def install(p: Prefix, installer: Path, reporter=None, remedy: dict | None = Non
     orphans = [c for pid, c in p.processes() if pid not in pids_before and RESPAWNING_MANAGER.search(c)]
     if orphans:
         r.step("Stopping the installer's crash-looping manager")
-        n = p.kill_respawning(lambda c: RESPAWNING_MANAGER.search(c) is not None, r)
+        n = p.kill_respawning(lambda c: RESPAWNING_MANAGER.search(c) is not None, r, spare=frozenset(pids_before))
         r.ok(f"{n} process(es): {', '.join(sorted({_exe_name(c) for c in orphans}))}")
     for prog in installed(p):                      # quirks for what this installer added or replaced, not for
         if not prog.install_dir: continue          # every program already in the prefix (a FabFilter install

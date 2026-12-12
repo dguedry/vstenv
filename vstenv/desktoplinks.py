@@ -33,6 +33,15 @@ def status(p) -> dict:
     lnks = sorted(x for x in t.glob("*.lnk") if x.is_file()) if t.is_dir() else []
     return {"linked": True, "target": t, "shortcuts": lnks}
 
+def _ours(p, lnk: Path) -> bool:
+    """A shortcut to a program in this prefix. The real desktop also holds the .lnk files
+    of the person's other Wine setups (Lutris, ~/.wine): those are not ours to move."""
+    try:
+        from .programs import parse_lnk
+        target = parse_lnk(lnk.read_bytes())["target"]
+        return bool(target) and p.to_host(target).exists()
+    except Exception: return False
+
 def apply(p, reporter=None) -> int:
     """Make the Windows Desktop a folder in the prefix and move the .lnk files
     already on the linked desktop into it. Returns how many were moved."""
@@ -47,7 +56,7 @@ def apply(p, reporter=None) -> int:
         d.mkdir()
         for lnk in st["shortcuts"]:
             dest = d / lnk.name
-            if dest.exists(): continue
+            if dest.exists() or not _ours(p, lnk): continue
             try: os.replace(lnk, dest); moved += 1
             except OSError: pass
     elif not d.exists():

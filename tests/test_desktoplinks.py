@@ -1,5 +1,6 @@
 """Windows shortcuts stay in the prefix instead of on the Linux desktop."""
 import tempfile, unittest
+from unittest import mock
 from pathlib import Path
 
 from vstenv import desktoplinks
@@ -23,7 +24,10 @@ class DesktopLinksTest(unittest.TestCase):
         (self.desktop / "Native Access.lnk").write_bytes(b"L")
         (self.desktop / "notes.txt").write_text("mine")
         (self.desktop / "steam.desktop").write_text("[Desktop Entry]")
-        self.assertEqual(desktoplinks.apply(self.p), 1)
+        (self.desktop / "Lutris Game.lnk").write_bytes(b"L")       # another Wine setup's shortcut: not ours
+        with mock.patch.object(desktoplinks, "_ours", lambda p, lnk: lnk.name == "Native Access.lnk"):
+            self.assertEqual(desktoplinks.apply(self.p), 1)
+        self.assertTrue((self.desktop / "Lutris Game.lnk").exists()); (self.desktop / "Lutris Game.lnk").unlink()
         d = self.p.user_dir / "Desktop"
         self.assertFalse(d.is_symlink()); self.assertTrue(d.is_dir())
         self.assertTrue((d / "Native Access.lnk").exists())
@@ -43,3 +47,15 @@ class DesktopLinksTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OursTest(unittest.TestCase):
+    def test_a_shortcut_that_cannot_be_read_or_points_elsewhere_is_not_ours(self):
+        p = mock.Mock(); p.to_host.return_value = Path("/nonexistent/x.exe")
+        with tempfile.TemporaryDirectory() as tmp:
+            f = Path(tmp) / "a.lnk"; f.write_bytes(b"L")
+            self.assertFalse(desktoplinks._ours(p, f))
+            with mock.patch("vstenv.programs.parse_lnk", return_value={"target": "C:\\x.exe"}):
+                self.assertFalse(desktoplinks._ours(p, f))
+                p.to_host.return_value = f
+                self.assertTrue(desktoplinks._ours(p, f))

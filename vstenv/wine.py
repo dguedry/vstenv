@@ -443,7 +443,7 @@ done"""
         if pids: host.run(["kill", f"-{sig}", *pids], capture_output=True, timeout=20)
         if wait: time.sleep(wait)
 
-    def kill_respawning(self, match, reporter=None, rounds=4) -> int:
+    def kill_respawning(self, match, reporter=None, rounds=4, spare=()) -> int:
         """Stop a set of prefix processes that a supervisor keeps relaunching.
 
         A crashing Electron app (a vendor installer's manager: iZotope's Product
@@ -459,7 +459,7 @@ done"""
         def victims():
             # pid -> (ppid, cmd) for prefix processes whose cmdline matches, plus
             # the non-system parents that launch them (start.exe /exec, the installer).
-            hits = [(pid, cmd) for pid, cmd in self.processes() if match(cmd)]
+            hits = [(pid, cmd) for pid, cmd in self.processes() if pid not in spare and match(cmd)]   # `spare`: pids never to touch
             return hits
         for i in range(rounds):
             hits = victims()

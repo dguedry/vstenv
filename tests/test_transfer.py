@@ -219,3 +219,60 @@ class TransferTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HostileArchiveTest(unittest.TestCase):
+    """An archive from someone else must not write outside the environment."""
+    def _archive(self, root: Path, build) -> Path:
+        import io, tarfile
+        f = root / ("x" + transfer.SUFFIX)
+        with tarfile.open(f, "w") as tar:
+            build(tar)
+            ti = tarfile.TarInfo(transfer.END); ti.size = 0; tar.addfile(ti, io.BytesIO(b""))
+        return f
+
+    def test_a_planted_link_is_never_written_through(self):
+        import io, tarfile
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp); victim = root / "victim"; victim.mkdir(); (victim / "keep.txt").write_text("mine")
+            def build(tar):
+                ln = tarfile.TarInfo("data/prefix/dosdevices/z:"); ln.type = tarfile.SYMTYPE; ln.linkname = str(victim); tar.addfile(ln)
+                data = b"overwritten"
+                ti = tarfile.TarInfo("data/prefix/dosdevices/z:/keep.txt"); ti.size = len(data); tar.addfile(ti, io.BytesIO(data))
+                ok = tarfile.TarInfo("data/prefix/dosdevices/c:"); ok.type = tarfile.SYMTYPE; ok.linkname = "../drive_c"; tar.addfile(ok)
+            f = self._archive(root, build)
+            with Env(root / "b", "bob") as e:
+                man = mock.Mock(size=0)
+                transfer._extract_archive(f, man, {}, mock.Mock())
+                self.assertEqual((victim / "keep.txt").read_text(), "mine")
+                self.assertTrue((e.prefix / "dosdevices/c:").is_symlink(), "ordinary links are still made")
+                self.assertFalse((e.prefix / "dosdevices/z:").is_symlink())
+
+    def test_a_hard_link_out_of_the_archive_is_refused(self):
+        import tarfile
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            def build(tar):
+                ln = tarfile.TarInfo("data/stolen"); ln.type = tarfile.LNKTYPE; ln.linkname = "data/../../../../etc/passwd"; tar.addfile(ln)
+            f = self._archive(root, build)
+            with Env(root / "b", "bob"):
+                with self.assertRaises(RuntimeError):
+                    transfer._extract_archive(f, mock.Mock(size=0), {}, mock.Mock())
+
+
+class FailedReceiveTest(unittest.TestCase):
+    def test_the_received_prefix_survives_a_failed_library_move(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with Env(root / "b", "bob") as e:
+                inc = e.cache / "incoming"
+                (inc / "data/prefix/drive_c").mkdir(parents=True); (inc / "data/prefix/drive_c/x.txt").write_text("received")
+                (inc / "libraries/lib0").mkdir(parents=True); (inc / "libraries/lib0/a.wav").write_text("s")
+                real = transfer._move_into
+                def failing(src, dst):
+                    if "lib0" in str(src): raise OSError(28, "No space left on device")
+                    return real(src, dst)
+                with mock.patch.object(transfer, "_move_into", failing):
+                    with self.assertRaises(OSError):
+                        transfer._take_incoming(inc, {"lib0": str(root / "disk/lib0")}, mock.Mock())
+                self.assertEqual((inc / "data/prefix/drive_c/x.txt").read_text(), "received", "the prefix had not moved yet")

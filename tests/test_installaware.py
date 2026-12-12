@@ -65,6 +65,19 @@ class InstallPidsTest(unittest.TestCase):
                                     (5, "C:\\windows\\system32\\services.exe")]
         self.assertEqual(installaware.install_pids(p), [1, 2, 3])
 
+    def test_another_installers_msiexec_is_not_ours(self):
+        """Another vendor's MSI installer waiting at a dialog, no NI setup running: nothing to watch or kill."""
+        from unittest import mock
+        from vstenv.installers import installaware
+        p = mock.Mock()
+        p.processes.return_value = [(7, "C:\\windows\\system32\\msiexec.exe /i Z:\\home\\x\\Downloads\\Other.msi"),
+                                    (8, "C:\\windows\\syswow64\\msiexec.exe -Embedding 99"),
+                                    (4, "C:\\Program Files\\Native Instruments\\Native Access\\Native Access.exe")]
+        self.assertEqual(installaware.install_pids(p), [])
+        with mock.patch.object(installaware.host, "run") as run:
+            self.assertEqual(installaware.kill_installs(p), [])
+            run.assert_not_called()
+
 
 class RescueWhileManagerOpenTest(unittest.TestCase):
     """The GUI's automatic rescue runs while Native Access is open (it drives the

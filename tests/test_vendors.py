@@ -407,6 +407,11 @@ class AudioModelingDoomedAttemptTest(unittest.TestCase):
                  mock.patch.object(p, "kill_pids") as kp:
                 v._kill_doomed_attempt(p)
             kp.assert_called_once_with([111], wait=0)
+            others = [(333, r"C:\t\OtherVendor-installer.exe"), (444, r"C:\t\Thing-windows-x64-installer.exe /S")]
+            with mock.patch.object(p, "processes", return_value=others), \
+                 mock.patch.object(p, "kill_pids") as kp:
+                v._kill_doomed_attempt(p)
+            kp.assert_not_called()       # another vendor's installer is left alone
             with mock.patch.object(p, "processes", return_value=[procs[1]]), \
                  mock.patch.object(p, "kill_pids") as kp:
                 v._kill_doomed_attempt(p)

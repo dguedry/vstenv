@@ -42,7 +42,9 @@ def hints(p: Prefix) -> dict[str, NIProduct]:
     f = hints_path(p)
     if not f.exists(): return {}
     out = {}
-    for pr in ET.parse(f).getroot().findall("Product"):
+    try: root = ET.parse(f).getroot()
+    except (ET.ParseError, OSError): return {}      # half-written while Native Access updates it: no hints, not a crash
+    for pr in root.findall("Product"):
         n = pr.findtext("Name") or ""
         out[n] = NIProduct(name=n, upid=pr.findtext("UPID") or "", type=pr.findtext("Type") or "",
                            regkey=pr.findtext("RegKey") or n, hu=pr.findtext("ProductSpecific/HU") or "",
@@ -149,7 +151,9 @@ def _owned_dir(d: Path, name: str) -> bool:
     A library NA put under a user-chosen content folder is removed; that folder is not."""
     n, k = _norm(d.name), _norm(name)
     if not k or n in _ROOTS or d == Path.home() or len(d.parts) < 3: return False
-    return k in n or (len(n) >= 6 and n in k)
+    # the folder's name holds the product's, or is nearly all of it ("Massive X" is not
+    # "Massive X Factory Library"'s folder, and "Library" is nobody's)
+    return k in n or (len(n) >= 6 and k.startswith(n) and len(n) >= 0.75 * len(k))
 
 def removal_plan(p: Prefix, name: str) -> dict:
     """{'dirs', 'files', 'regkey', 'record'} this product's removal would take away."""
@@ -166,13 +170,21 @@ def removal_plan(p: Prefix, name: str) -> dict:
     files: list[Path] = []
     if (pr.type if pr else ("App" if j.get("InstallDir") else "")) in ("App", ""):
         k = name.lower()
+        # a longer product name that starts with this one owns its own files:
+        # removing "Massive" must leave "Massive X.vst3" alone
+        try: others = {n.lower() for n in hints(p)}
+        except Exception: others = set()
+        try: others |= {x.stem.lower() for x in installed_products_dir(p).glob("*.json")}
+        except OSError: pass
+        longer = [o for o in others if o.startswith(k + " ")]
         for rel in PLUGIN_DIRS:
             pd = p.drive_c / rel
             if not pd.is_dir(): continue
             for f in pd.iterdir():
                 stem = f.name.rsplit(".", 1)[0].lower()
-                if f.suffix.lower() in (".vst3", ".clap", ".dll") and (stem == k or stem.startswith(k + " ")):
-                    files.append(f)
+                if f.suffix.lower() not in (".vst3", ".clap", ".dll") or not (stem == k or stem.startswith(k + " ")): continue
+                if any(stem == o or stem.startswith(o + " ") for o in longer): continue
+                files.append(f)
     return {"dirs": dirs, "files": files, "regkey": regkey if vals else "", "record": rec if rec.exists() else None}
 
 def remove(p: Prefix, name: str, reporter=None) -> dict:

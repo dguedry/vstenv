@@ -204,7 +204,13 @@ def install_pids(p: Prefix) -> list[int]:
     the inner setup it extracts and runs, and msiexec. All three must be watched
     together: while msiexec copies files the stubs sit idle, and a stuck inner
     setup spins while the stub waits."""
-    return [pid for pid, cmd in p.processes() if SETUP_HINT.lower() in cmd.lower() or MSI_HINT in cmd.lower()]
+    procs = p.processes()
+    stubs = [pid for pid, cmd in procs if SETUP_HINT.lower() in cmd.lower()]
+    # msiexec belongs to these installs only while one of their setups is alive. Without
+    # that tie, any other vendor's MSI installer waiting at a dialog counted as a stalled
+    # NI setup and was killed half-way by the rescue.
+    if not stubs: return []
+    return sorted(stubs + [pid for pid, cmd in procs if MSI_HINT in cmd.lower() and pid not in stubs])
 
 def kill_installs(p: Prefix) -> list[int]:
     """Stop every setup stub and the msiexec serving it (a lingering msiexec

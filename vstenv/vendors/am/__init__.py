@@ -38,6 +38,8 @@ from .. import Vendor, Product, Note
 from ...wine import Prefix
 
 _INSTALLER = re.compile(r"-windows(-x64)?-installer\.exe$", re.I)
+_INSTALLER_IN_CMD = re.compile(r"-windows(-x64)?-installer\.exe", re.I)
+MAX_TRIES = 2        # per downloaded installer file, per run of the app: one that keeps failing is not re-run every 2 s
 
 def _pretty(name: str) -> str:
     """'SWAMDoubleReeds' -> 'SWAM Double Reeds' (installer file names squeeze the
@@ -162,8 +164,11 @@ class AudioModeling(Vendor):
         on screen for ~10 seconds; kill it as soon as it shows up so the dialog
         barely flashes. The app's own rescue runs always carry --unattendedmodeui
         and are left alone."""
+        # Only the Center's own run: one of its installers, started with its unattended
+        # switch. Any other vendor's "...-installer.exe" (a common name) is not ours to stop.
         doomed = [pid for pid, cmd in p.processes("-installer.exe")
-                  if "--unattendedmodeui" not in cmd]
+                  if "--unattendedmodeui" not in cmd and "--mode unattended" in cmd
+                  and _INSTALLER_IN_CMD.search(cmd)]
         if doomed: p.kill_pids(doomed, wait=0)
 
     def watch_program(self, p, prog, proc):
@@ -204,7 +209,12 @@ class AudioModeling(Vendor):
         arguments split properly (see the module docstring)."""
         from ...progress import null_reporter
         rr = null_reporter(r); done = []
+        tried = self.__dict__.setdefault("_tried", {})
         for name, exe in self.staged_installs(p):
+            try: st = exe.stat(); key = (exe.name, st.st_size, st.st_mtime_ns)
+            except OSError: continue
+            if tried.get(key, 0) >= MAX_TRIES: continue       # failed, or installed under another name: wait for a new download
+            tried[key] = tried.get(key, 0) + 1
             rr.step(f"Finishing Audio Modeling install: {name}")
             try:
                 win = "C:\\" + str(exe.relative_to(p.drive_c)).replace("/", "\\")

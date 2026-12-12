@@ -59,12 +59,21 @@ def install(p: Prefix, installer: Path, reporter=None, keep_previous=True):
     r = null_reporter(reporter)
     r.step("Installing Native Access application files")
     d = na_dir(p)
-    if d.exists():
-        prev = d.with_name("Native Access.prev")
-        shutil.rmtree(prev, ignore_errors=True)
-        d.rename(prev) if keep_previous else shutil.rmtree(d)
+    # Unpack first, swap after: a truncated download, a wrong file or a full disk must
+    # leave the Native Access that was here in place, not moved aside and gone.
     tmp = d.with_name("Native Access.new"); shutil.rmtree(tmp, ignore_errors=True)
-    extract_app(installer, tmp); tmp.rename(d)
+    try: extract_app(installer, tmp)
+    except BaseException:
+        shutil.rmtree(tmp, ignore_errors=True); raise
+    prev = d.with_name("Native Access.prev")
+    if d.exists():
+        shutil.rmtree(prev, ignore_errors=True)
+        d.rename(prev)
+    try: tmp.rename(d)
+    except BaseException:
+        if prev.exists() and not d.exists(): prev.rename(d)
+        raise
+    if not keep_previous: shutil.rmtree(prev, ignore_errors=True)
     r.ok(pe.version(na_exe(p)) or "installed")
 
 # --- fix 4: NTK Daemon helper service ----------------------------------------------------------------

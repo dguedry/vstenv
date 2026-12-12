@@ -52,6 +52,19 @@ class RemoveTest(unittest.TestCase):
         self.assertFalse((pr.installed_products_dir(self.p) / "Kontakt 8.json").exists())
         self.assertIn(["reg", "delete", pr.NI_KEY + "\\Kontakt 8", "/f"], self.p.ran)
 
+    def test_a_sibling_product_keeps_its_plugin(self):
+        c = self.p.drive_c; v3 = c / "Program Files/Common Files/VST3"
+        for n in ("Massive.vst3", "Massive X.vst3", "Massive Extra.vst3"): (v3 / n).mkdir()
+        rec = pr.installed_products_dir(self.p)
+        (rec / "Massive.json").write_text("{}"); (rec / "Massive X.json").write_text("{}")
+        files = {f.name for f in pr.removal_plan(self.p, "Massive")["files"]}
+        self.assertEqual(files, {"Massive.vst3", "Massive Extra.vst3"}, "Massive X is another product's")
+
+    def test_a_folder_is_owned_only_when_named_after_the_product(self):
+        self.assertFalse(pr._owned_dir(Path("/a/b/c/Library"), "Kontakt Factory Library"))
+        self.assertFalse(pr._owned_dir(Path("/a/b/c/Massive X"), "Massive X Factory Library"))
+        self.assertTrue(pr._owned_dir(Path("/a/b/c/Alicias Keys Library"), "Alicias Keys"))
+
     def test_library_and_shared_root(self):
         pr.remove(self.p, "Alicias Keys")
         self.assertFalse((self.p.drive_c / "users/Public/Documents/Alicias Keys Library").exists())

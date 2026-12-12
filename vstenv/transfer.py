@@ -500,7 +500,7 @@ def _extract_archive(source: Path, man: Manifest, lib_dest: dict[str, str], r):
         now = time.monotonic()
         if now - last[0] > 0.5: last[0] = now; r.progress(n, man.size or None, f"{human(n)} of {human(man.size)}")
     rd = PartsReader(parts, on_bytes)
-    complete = False; links = []
+    complete = False; links = []; symlinks = []
     try:
         with tarfile.open(fileobj=rd, mode="r|", bufsize=1 << 20) as tar:
             for m in tar:
@@ -511,13 +511,18 @@ def _extract_archive(source: Path, man: Manifest, lib_dest: dict[str, str], r):
                 if dst is None: continue
                 if ".." in Path(rest).parts: raise RuntimeError(f"unsafe name in the archive: {m.name}")
                 if m.islnk():
-                    lt, lr = _split(m.linkname); links.append((dst, _place(lt, lr, lib_dest))); continue
+                    lt, lr = _split(m.linkname)
+                    if ".." in Path(lr).parts: raise RuntimeError(f"unsafe link in the archive: {m.name}")
+                    links.append((dst, _place(lt, lr, lib_dest))); continue
                 if m.isdir(): dst.mkdir(parents=True, exist_ok=True); continue
                 dst.parent.mkdir(parents=True, exist_ok=True)
                 if dst.is_symlink() or dst.exists():
                     if dst.is_dir() and not dst.is_symlink(): shutil.rmtree(dst)
                     else: dst.unlink()
-                if m.issym(): os.symlink(m.linkname, dst); continue
+                # Symlinks are made after every file is written: a link planted by the archive
+                # (every prefix has dosdevices/z: -> /) must never be a folder that a later
+                # member is written through, out of the environment and onto the person's files.
+                if m.issym(): symlinks.append((dst, m.linkname)); continue
                 if not m.isfile(): continue
                 src = tar.extractfile(m)
                 with open(dst, "wb") as f: shutil.copyfileobj(src, f, 1 << 20)
@@ -526,6 +531,10 @@ def _extract_archive(source: Path, man: Manifest, lib_dest: dict[str, str], r):
     except tarfile.TarError as e:
         raise RuntimeError(f"The archive is damaged or incomplete ({e}).")
     finally: rd.close()
+    for dst, target in symlinks:
+        if dst.is_symlink() or dst.exists(): continue       # something was unpacked at that name: it stays what it is
+        try: os.symlink(target, dst)
+        except OSError: pass
     for dst, target in links:
         if target is None: continue
         try: os.link(target, dst)
@@ -549,15 +558,17 @@ def _move_into(src: Path, dst: Path):
     shutil.move(str(src), str(dst))
 
 def _take_incoming(src: Path, lib_dest: dict[str, str], r):
-    for top in ("data", "config"):
-        d = src / top
-        if not d.is_dir(): continue
-        for c in list(d.iterdir()): _move_into(c, _place(top, c.name, lib_dest))
+    # Libraries first: they are the big move onto other disks and the likely one to
+    # fail (disk full, not writable). The prefix moves last, once nothing else can.
     libdir = src / "libraries"
     if libdir.is_dir():
         for c in sorted(libdir.iterdir()):
             dst = lib_dest.get(c.name)
             if dst: r.log(f"library → {dst}"); _move_into(c, Path(dst))
+    for top in ("config", "data"):
+        d = src / top
+        if not d.is_dir(): continue
+        for c in sorted(d.iterdir(), key=lambda c: c.name == "prefix"): _move_into(c, _place(top, c.name, lib_dest))
 
 # ---- relocation -------------------------------------------------------------------
 
@@ -701,10 +712,17 @@ def import_copy(source: Path, lib_dest: dict[str, str] | None = None, lib_found:
         else:
             r.step(f"Unpacking {source.name}"); _extract_archive(source, man, dests, r); r.ok()
     except BaseException:
-        if aside is not None:
-            r.log("restoring the environment that was here")
-            shutil.rmtree(paths.PREFIX, ignore_errors=True)
-            if not paths.PREFIX.exists(): aside.rename(paths.PREFIX)
+        # A received folder's prefix is the only copy there is (hours of transfer): put it
+        # back where it came from so the import can be tried again. An archive's half-unpacked
+        # prefix is disposable; the archive is still there.
+        if source.is_dir():
+            back = source / "data" / "prefix"
+            if paths.PREFIX.exists() and not back.exists():
+                try: back.parent.mkdir(parents=True, exist_ok=True); paths.PREFIX.rename(back); r.log("the received copy is kept for another try")
+                except OSError: pass
+        elif aside is not None: shutil.rmtree(paths.PREFIX, ignore_errors=True)
+        if aside is not None and not paths.PREFIX.exists():
+            r.log("restoring the environment that was here"); aside.rename(paths.PREFIX)
         raise
     lib_new = {**{k: v for k, v in (lib_found or {}).items() if v}, **dests}
     mv = moves_for(man, lib_new)
