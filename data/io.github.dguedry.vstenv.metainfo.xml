@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.226" date="2026-12-12">
+      <description>
+        <p>Release the store-list Works? buttons (a test read too little of the Programs page drawing)</p>
+      </description>
+    </release>
     <release version="0.1.225" date="2026-12-12">
       <description>
         <p>Works? for the store apps listed without a vendor module too (Mercurial Tones Hub, Audio Modeling Software Center, SINE Player, Spitfire Audio, iLok License Manager)</p>
