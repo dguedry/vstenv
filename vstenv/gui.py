@@ -59,6 +59,9 @@ class TaskPage(Gtk.Box):
         # scroller each row raised the window's MINIMUM height until it ran off
         # the bottom of the screen and could not be resized back.
         self.group = Adw.PreferencesGroup(title=title)
+        self.search = GroupSearch("Search the steps")
+        self.search.bar.set_margin_top(0); self.search.watch(self.group)
+        self.append(self.search.bar); self.append(self.search.empty)
         self.append(Gtk.ScrolledWindow(child=self.group, vexpand=True, min_content_height=220,
                                        hscrollbar_policy=Gtk.PolicyType.NEVER))
         self.bar = Gtk.ProgressBar(show_text=True); self.append(self.bar)
@@ -99,6 +102,70 @@ def _search_bar(on_change, placeholder="Search by name, vendor or format"):
     box = Gtk.Box(margin_top=12, margin_start=12, margin_end=12)
     box.append(entry)
     return Adw.Clamp(child=box), entry
+
+def _listbox_of(group):
+    """The Gtk.ListBox inside an Adw.PreferencesGroup (Adwaita does not expose it)."""
+    todo = [group]
+    while todo:
+        w = todo.pop()
+        if isinstance(w, Gtk.ListBox): return w
+        c = w.get_first_child()
+        while c is not None: todo.append(c); c = c.get_next_sibling()
+    return None
+
+def _row_text(row) -> str:
+    """What a search matches in a row: its title, subtitle and any extra words
+    (the actions behind a row's "…" button)."""
+    import html
+    parts = []
+    for name in ("get_title", "get_subtitle"):
+        f = getattr(row, name, None)
+        if f is None: continue
+        try: parts.append(f() or "")
+        except Exception: pass
+    parts.append(getattr(row, "vstenv_keywords", ""))
+    return html.unescape(" ".join(parts)).lower()
+
+def _words_in(words, text) -> bool: return all(w in text for w in words)
+
+class GroupSearch:
+    """A search box over pages built from Adw.PreferencesGroups (Install, Health,
+    Progress). A row shows when every word typed is in its title, subtitle or
+    extra words; a group whose title or description matches shows all its rows;
+    a group with nothing to show is hidden. It filters through each group's list,
+    so rows the page itself shows or hides, or adds later (Health's checks as
+    they finish), keep their own visibility."""
+    def __init__(self, placeholder):
+        self.groups = []; self.words = []
+        self.bar, self.entry = _search_bar(self.apply, placeholder)
+        self.empty = Gtk.Label(label="Nothing here matches.", css_classes=["dim-label"], visible=False, margin_top=24)
+    def watch(self, *groups):
+        for g in groups:
+            lb = _listbox_of(g)
+            if lb is None: continue
+            self.groups.append((g, lb))
+            lb.set_filter_func(lambda row, g=g: self._keep(g, row))
+        return groups[0] if len(groups) == 1 else groups
+    def _group_hit(self, g) -> bool:
+        return _words_in(self.words, " ".join((g.get_title() or "", g.get_description() or "")).lower())
+    def _keep(self, g, row) -> bool:
+        if not self.words or self._group_hit(g): return True
+        hit = _words_in(self.words, _row_text(row))
+        if hit and row.get_visible() and not g.get_visible():   # a row added while searching (a Health check)
+            GLib.idle_add(lambda: (g.set_visible(True), self.empty.set_visible(False), False)[-1])
+        return hit
+    def apply(self):
+        self.words = self.entry.get_text().lower().split()
+        shown = 0
+        for g, lb in self.groups:
+            lb.invalidate_filter()
+            if not self.words: g.set_visible(True); shown += 1; continue
+            vis = self._group_hit(g)
+            i = 0
+            while not vis and (row := lb.get_row_at_index(i)) is not None:
+                vis = row.get_visible() and _words_in(self.words, _row_text(row)); i += 1
+            g.set_visible(vis); shown += vis
+        self.empty.set_visible(bool(self.words) and not shown)
 
 PILL_CLASS = {"works": "success", "patched": "warning", "limited": "warning", "cannot": "error"}
 def _pill(level):
@@ -433,6 +500,7 @@ def _menu_row(title, subtitle, icon, cb, items):
         b = Gtk.Button(label=label, css_classes=["flat"], halign=Gtk.Align.FILL); b.get_child().set_halign(Gtk.Align.START)
         b.connect("clicked", lambda *_, fn=fn: (pop.popdown(), fn())); box.append(b)
     r.add_suffix(Gtk.MenuButton(icon_name="view-more-symbolic", popover=pop, valign=Gtk.Align.CENTER, css_classes=["flat"], tooltip_text="More"))
+    r.vstenv_keywords = " ".join(label for label, _ in items)    # a search finds the actions behind "…" too
     return r
 
 _CSS = b"""
@@ -1377,8 +1445,9 @@ class Window(Adw.ApplicationWindow):
         # One funnel: any downloaded installer goes through install_any, which
         # recognizes vendor managers and products and applies their fixes --
         # the user never has to know which kind of installer they picked.
-        page = Adw.PreferencesPage(); self.open_rows = {}; self.get_rows = {}
-        g = Adw.PreferencesGroup(title="Install")
+        page = Adw.PreferencesPage(vexpand=True); self.open_rows = {}; self.get_rows = {}
+        self.install_search = search = GroupSearch("Search installs and vendor stores")
+        g = search.watch(Adw.PreferencesGroup(title="Install"))
         g.add(_menu_row("Install Windows software…",
                         "Pick any installer (.exe or .msi), or plugins that come without one (a .zip, .vst3, .clap or VST2 .dll). A vendor's manager or product is recognized and installed with its fixes; anything else runs as a plain installer. Plugins are bridged either way.",
                         "document-open-symbolic",
@@ -1390,8 +1459,8 @@ class Window(Adw.ApplicationWindow):
                          ("Finish interrupted installs", self.finish_installs),
                          ("Install the .NET runtime (Wine Mono)", self.install_mono)]))
         page.add(g)
-        g = Adw.PreferencesGroup(title="Vendor stores",
-                                 description="Each vendor's own app: sign in, then install and update its products there. New plugins are bridged as they appear.")
+        g = search.watch(Adw.PreferencesGroup(title="Vendor stores",
+                                 description="Each vendor's own app: sign in, then install and update its products there. New plugins are bridged as they appear."))
         for v in vendors.with_manager():
             o = _row(f"Open {v.manager_name}", "Sign in, install or update products.", "go-next-symbolic", lambda v=v: self.open_manager(v))
             o.set_visible(False); self.open_rows[v.id] = o; g.add(o)
@@ -1406,7 +1475,10 @@ class Window(Adw.ApplicationWindow):
             gr = _row(f"Get {name} from {vend}", "Download it, then pick its installer under “Install Windows software…” above.",
                       "web-browser-symbolic", lambda u=url: self.open_url(u))
             self.store_get[name] = gr; g.add(gr)
-        page.add(g); return page
+        page.add(g)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        box.append(search.bar); box.append(search.empty); box.append(page)
+        return box
     def open_store(self, name):
         prog = self._store_prog.get(name)
         if prog is None: self.toast(f"{name} is not installed yet"); return
@@ -1632,12 +1704,13 @@ class Window(Adw.ApplicationWindow):
 
     # ---- health page --------------------------------------------------------------------
     def build_health(self):
-        page = Adw.PreferencesPage()
-        self.health_group = Adw.PreferencesGroup(title="Checks"); page.add(self.health_group)
+        page = Adw.PreferencesPage(vexpand=True)
+        self.health_search = search = GroupSearch("Search checks and repairs")
+        self.health_group = Adw.PreferencesGroup(title="Checks"); page.add(search.watch(self.health_group))
         g = Adw.PreferencesGroup(title="Speed")
         g.add(_row("Speed up plugins", "Turns on the kernel's ntsync driver, so plugins with many threads (Kontakt) waste less CPU. Asks for your password once.",
                    "power-profile-performance-symbolic", lambda: self.enable_ntsync()))
-        page.add(g)
+        page.add(search.watch(g))
         g = Adw.PreferencesGroup(title="Repair")
         g.add(_row(RESTART_WINE, "When Windows programs no longer open, or open without a window. "
                    "Closes every Windows program and plugin, then starts Wine again.",
@@ -1654,18 +1727,18 @@ class Window(Adw.ApplicationWindow):
         b = wine.installed_build()      # self.prefix is set after the pages are built: read the setting from the prefix on disk
         self.softgl_switch.set_active(webview2.software_gl(wine.Prefix(paths.PREFIX, b) if b else None))
         self.softgl_switch.connect("notify::active", lambda sw, *_: self.set_software_gl(sw.get_active())); g.add(self.softgl_switch)
-        page.add(g)
+        page.add(search.watch(g))
         g = Adw.PreferencesGroup(title="Audio", description="Programs already get sound through Wine's normal audio. WineASIO is an extra for programs "
                                  "that only use ASIO (Cubase) when you need less delay or more channels.")
         self.asio_switch = Adw.SwitchRow(title="WineASIO driver", subtitle="An ASIO driver over PipeWire or JACK. Programs then list it as WineASIO.")
         self.asio_switch.connect("notify::active", lambda *_: self.on_asio_switch()); g.add(self.asio_switch)
         g.add(_row("WineASIO settings", "Channels and buffer size. The driver's Control Panel button in a program opens the same window.",
                    "preferences-system-symbolic", self.open_asio_settings))
-        page.add(g)
+        page.add(search.watch(g))
         g = Adw.PreferencesGroup(title="Sign-in")
         g.add(_row("Fix browser sign-in", "A vendor's manager may sign in through your browser; this makes the link come back to it.", "system-users-symbolic",
                    lambda: self.run_bg("Registering the sign-in handlers", lambda rep: __import__(f"{APP_NAME}.urlschemes", fromlist=["x"]).register_all(self.prefix, rep))))
-        page.add(g)
+        page.add(search.watch(g))
         g = Adw.PreferencesGroup(title="Privacy")
         self.count_switch = Adw.SwitchRow(title="Check for updates",
                                           subtitle="Once a day the app asks the community library whether a newer version is out, and offers to install it. "
@@ -1682,10 +1755,13 @@ class Window(Adw.ApplicationWindow):
         g.add(_row("See what is shared", "The exact list the switch above sends.", "document-properties-symbolic", self.show_compat_preview))
         g.add(_row("See what works for other users", "Opens the list on stagerig.org in your browser: the plugins and vendor apps other people run with "
                    "VST Environment, and what they say about each.", "adw-external-link-symbolic", self.open_works_page))
-        page.add(g)
+        page.add(search.watch(g))
         g = Adw.PreferencesGroup(title="Reporting a problem", description="If a check above cannot be fixed, send this with your report.")
         g.add(_row("Save a diagnostic report", "Writes a file to your home folder: this app's state and logs, with serials, licence tokens and your home path removed.", "document-save-symbolic", self.save_report))
-        page.add(g); return page
+        page.add(search.watch(g))
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        box.append(search.bar); box.append(search.empty); box.append(page)
+        return box
     def open_works_page(self):
         Gtk.UriLauncher(uri=WORKS_URL).launch(self, None, None)
     def on_count_switch(self):
