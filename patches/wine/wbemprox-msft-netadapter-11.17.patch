@@ -1,0 +1,182 @@
+wbemprox: add MSFT_NetAdapter in root\StandardCimv2.
+
+The namespace existed with no classes.  Current TurboActivate (wyDay; here in
+Mastering The Mix's Installer Manager and plugins) reads the hardware network
+adapters from it:
+
+  SELECT DeviceID, PermanentAddress, PNPDeviceID FROM MSFT_NetAdapter WHERE
+  (InterfaceType = 6 OR InterfaceType = 71) AND NOT NdisPhysicalMedium = 10
+  AND NOT PNPDeviceID LIKE "ROOT\\%"
+
+No rows is its error 28, TA_E_ENABLE_NETWORK_ADAPTERS ("enable the network
+adapters"), and activation stops.  (Wine bug 50256 was the older query on
+Win32_NetworkAdapter, fixed in 6.1.)
+
+The class lists what GetAdaptersAddresses lists, minus the loopback.  An
+interface the host made in software (bridges, container and VPN interfaces,
+told by name) is listed as Windows lists such adapters, under ROOT\ and
+Virtual, so the query above returns only the machine's own adapters: the
+others come and go and would change a hardware fingerprint.
+
+Tested with the query above from a small COM client: 0 rows on stock 11.17;
+with the patch, the Ethernet and Wi-Fi adapters of a machine that also has 22
+Docker, LXD, libvirt and Tailscale interfaces.
+
+--- a/dlls/wbemprox/builtin.c
++++ b/dlls/wbemprox/builtin.c
+@@ -258,6 +258,21 @@
+     { L"Usage",                             CIM_UINT16 },
+     { L"VirtualDiskFootprint",              CIM_UINT64 },
+ };
++static const struct column col_msft_netadapter[] =
++{
++    { L"ConnectorPresent",     CIM_BOOLEAN },
++    { L"DeviceID",             CIM_STRING|COL_FLAG_DYNAMIC|COL_FLAG_KEY },
++    { L"HardwareInterface",    CIM_BOOLEAN },
++    { L"InterfaceDescription", CIM_STRING|COL_FLAG_DYNAMIC },
++    { L"InterfaceGuid",        CIM_STRING|COL_FLAG_DYNAMIC },
++    { L"InterfaceIndex",       CIM_UINT32 },
++    { L"InterfaceType",        CIM_UINT32 },
++    { L"Name",                 CIM_STRING|COL_FLAG_DYNAMIC },
++    { L"NdisPhysicalMedium",   CIM_UINT32 },
++    { L"PermanentAddress",     CIM_STRING|COL_FLAG_DYNAMIC },
++    { L"PNPDeviceID",          CIM_STRING },
++    { L"Virtual",              CIM_BOOLEAN },
++};
+ static const struct column col_networkadapter[] =
+ {
+     { L"AdapterType",         CIM_STRING },
+@@ -840,6 +855,21 @@
+     UINT16        usage;
+     UINT64        virtual_disk_footprint;
+ };
++struct record_msft_netadapter
++{
++    int          connector_present;
++    const WCHAR *device_id;
++    int          hardware_interface;
++    const WCHAR *interface_description;
++    const WCHAR *interface_guid;
++    UINT32       interface_index;
++    UINT32       interface_type;
++    const WCHAR *name;
++    UINT32       ndis_physical_medium;
++    const WCHAR *permanent_address;
++    const WCHAR *pnpdevice_id;
++    int          virtual;
++};
+ struct record_networkadapter
+ {
+     const WCHAR *adaptertype;
+@@ -3273,6 +3303,90 @@
+     return status;
+ }
+ 
++/* root\StandardCimv2 MSFT_NetAdapter: what Get-NetAdapter lists.  Copy protection reads the
++ * permanent address of the hardware adapters from it (TurboActivate: "SELECT DeviceID,
++ * PermanentAddress, PNPDeviceID FROM MSFT_NetAdapter WHERE (InterfaceType = 6 OR InterfaceType = 71)
++ * AND NOT NdisPhysicalMedium = 10 AND NOT PNPDeviceID LIKE \"ROOT\\%\"") and reports that the
++ * network adapters are disabled when the class is missing.
++ * An interface the host made in software (a bridge, a container's or VPN's interface) is listed
++ * the way Windows lists such adapters, under ROOT\, so that it is not taken for hardware: those
++ * come and go and their addresses change. */
++static BOOL is_software_interface( const WCHAR *name )
++{
++    static const WCHAR *prefixes[] = { L"docker", L"veth", L"br-", L"virbr", L"vnet", L"tun", L"tap", L"wg",
++                                       L"tailscale", L"zt", L"lxc", L"lxd", L"vmnet", L"vboxnet", L"podman",
++                                       L"cni", L"flannel", L"dummy", L"bond", L"ifb" };
++    unsigned int i;
++    if (!name) return FALSE;
++    if (!wcsnicmp( name, L"br", 2 ) && (name[2] >= '0' && name[2] <= '9')) return TRUE;  /* br0: a bridge */
++    if (!wcsnicmp( name, L"bridge", 6 )) return TRUE;
++    for (i = 0; i < ARRAY_SIZE(prefixes); i++)
++        if (!wcsnicmp( name, prefixes[i], wcslen( prefixes[i] ) )) return TRUE;
++    return FALSE;
++}
++static WCHAR *get_permanent_address( const BYTE *addr, DWORD len )
++{
++    WCHAR *ret;
++    if (len != 6 || !(ret = malloc( 13 * sizeof(WCHAR) ))) return NULL;
++    swprintf( ret, 13, L"%02X%02X%02X%02X%02X%02X", addr[0], addr[1], addr[2], addr[3], addr[4], addr[5] );
++    return ret;
++}
++static enum fill_status fill_msft_netadapter( struct table *table, const struct expr *cond )
++{
++    struct record_msft_netadapter *rec;
++    IP_ADAPTER_ADDRESSES *aa, *buffer;
++    UINT row = 0, offset = 0, count = 0;
++    enum fill_status status = FILL_STATUS_UNFILTERED;
++    BOOL software;
++
++    if (!(buffer = get_network_adapters())) return FILL_STATUS_FAILED;
++
++    for (aa = buffer; aa; aa = aa->Next)
++    {
++        if (aa->IfType != IF_TYPE_SOFTWARE_LOOPBACK) count++;
++    }
++    if (!resize_table( table, count, sizeof(*rec) ))
++    {
++        free( buffer );
++        return FILL_STATUS_FAILED;
++    }
++    for (aa = buffer; aa; aa = aa->Next)
++    {
++        if (aa->IfType == IF_TYPE_SOFTWARE_LOOPBACK) continue;
++
++        software = (aa->IfType != IF_TYPE_ETHERNET_CSMACD && aa->IfType != IF_TYPE_IEEE80211) ||
++                   aa->PhysicalAddressLength != 6 || is_software_interface( aa->FriendlyName );
++
++        rec = (struct record_msft_netadapter *)(table->data + offset);
++        rec->connector_present     = software ? 0 : -1;
++        rec->device_id             = get_networkadapter_guid( &aa->Luid );
++        rec->hardware_interface    = software ? 0 : -1;
++        rec->interface_description = wcsdup( aa->Description );
++        rec->interface_guid        = get_networkadapter_guid( &aa->Luid );
++        rec->interface_index       = aa->IfIndex;
++        rec->interface_type        = aa->IfType;
++        rec->name                  = wcsdup( aa->FriendlyName );
++        rec->ndis_physical_medium  = aa->IfType == IF_TYPE_IEEE80211 ? 9 /* native 802.11 */ :
++                                     aa->IfType == IF_TYPE_ETHERNET_CSMACD ? 14 /* 802.3 */ : 0;
++        rec->permanent_address     = get_permanent_address( aa->PhysicalAddress, aa->PhysicalAddressLength );
++        rec->pnpdevice_id          = software ? L"ROOT\\NET\\0000"
++                                              : L"PCI\\VEN_8086&DEV_100E&SUBSYS_001E8086&REV_02\\3&267A616A&1&18";
++        rec->virtual               = software ? -1 : 0;
++        if (!match_row( table, row, cond, &status ))
++        {
++            free_row_values( table, row );
++            continue;
++        }
++        offset += sizeof(*rec);
++        row++;
++    }
++    TRACE("created %u rows\n", row);
++    table->num_rows = row;
++
++    free( buffer );
++    return status;
++}
++
+ static WCHAR *get_dnshostname( IP_ADAPTER_UNICAST_ADDRESS *addr )
+ {
+     const SOCKET_ADDRESS *sa = &addr->Address;
+@@ -5063,6 +5177,11 @@
+     return status;
+ }
+ 
++static struct table standardcimv2_builtin_classes[] =
++{
++    { L"MSFT_NetAdapter", C(col_msft_netadapter), 0, 0, NULL, fill_msft_netadapter },
++};
++
+ static struct table win_storage_builtin_classes[] =
+ {
+     { L"MSFT_PhysicalDisk", C(col_msft_phys_disk), 0, 0, NULL, fill_msft_phys_disk },
+@@ -5082,7 +5201,7 @@
+     {L"cimv2", cimv2_builtin_classes, ARRAY_SIZE(cimv2_builtin_classes)},
+     {L"Microsoft\\Windows\\Storage", win_storage_builtin_classes, ARRAY_SIZE(win_storage_builtin_classes)},
+     {L"SecurityCenter2", NULL, 0},
+-    {L"StandardCimv2", NULL, 0},
++    {L"StandardCimv2", standardcimv2_builtin_classes, ARRAY_SIZE(standardcimv2_builtin_classes)},
+     {L"wmi", wmi_builtin_classes, ARRAY_SIZE(wmi_builtin_classes)},
+ };
+ 

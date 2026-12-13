@@ -1228,3 +1228,29 @@ The `libEGL warning: pci id for fd N: 10de:…, driver (null)` and `failed to
 create dri2 screen` lines in a host log are not this bug and not a fault: Wine
 lists every EGL device at start, and Mesa prints them for an NVIDIA card even
 when NVIDIA's own EGL is the one in use.
+
+## wbemprox-msft-netadapter-<version>.patch
+
+Mastering The Mix's Installer Manager (a Works? vote, 2026-12-13) would not
+activate: error 28, "enable the network adapters". Its `TurboActivate.dll`
+(wyDay) asks WMI for the hardware network adapters in `root\StandardCimv2`:
+
+    SELECT DeviceID, PermanentAddress, PNPDeviceID FROM MSFT_NetAdapter WHERE
+    (InterfaceType = 6 OR InterfaceType = 71) AND NOT NdisPhysicalMedium = 10
+    AND NOT PNPDeviceID LIKE "ROOT\\%"
+
+Wine has the namespace and no class in it, so the query returns nothing. (Wine
+bug 50256 was the older TurboActivate query on `Win32_NetworkAdapter`, fixed in
+Wine 6.1; the strings of the current DLL show both, and the two `MSNdis_*`
+queries in `root\wmi`.)
+
+The patch adds the class from `GetAdaptersAddresses`. Interfaces the host made
+in software (Docker and other bridges, veth, libvirt, LXD, VPN tunnels: told
+by name) are listed the way Windows lists virtual adapters, `Virtual` and with
+a `ROOT\` device id, so the query returns only the machine's own adapters and a
+fingerprint built from it does not change when a container starts.
+
+Tested with the query from a small COM client (`IWbemServices::ExecQuery`): 0
+rows on stock 11.17, the Ethernet and Wi-Fi adapters with the patch. Not
+upstream (checked master 2026-12-13); file the evidence, not the patch. 64-bit
+only: the programs that asked are 64-bit.

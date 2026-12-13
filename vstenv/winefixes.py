@@ -43,6 +43,7 @@ FIXES = {"dcomp.dll": "DirectComposition (Steinberg's VSTGUI: HALion Sonic 7, Cu
          "ntdll.dll": "a plugin host can hide Wine from JUCE 8.0.13 plugins (Minimal Audio's sign-in panel and interface stayed empty), and DXVK no longer spins the CPU while it waits for the next screen refresh (SINE Player, Hammond B-3X: 40% of a core per open plugin)",
          "user32.dll": "a plugin host can be made DPI-aware on its own (Jamstix 4 will not embed its editor in an unaware host), and an embedded browser stops drawing when its page is hidden (SINE Player's Store page stayed over the Library)",
          "windows.globalization.dll": "a Windows.Globalization.Calendar (Cubase Pro and Artist stopped at start, in Safe-Start mode: Steinberg's head-tracking component makes one, #48)",
+         "wbemprox.dll": "the list of network adapters that newer copy protection reads (Mastering The Mix said \"enable the network adapters\", error 28, and would not activate)",
          "advapi32.dll": "credential attributes (Steinberg's License Engine keeps its sign-in)",
          "ole32.dll": "drag-drop teardown survives a stale target (WebView2 apps crashed at startup)",
          "hidparse.sys": "HID controls with hundreds of usages reach Windows programs (Komplete Kontrol S-series MK1 keyboards)",
