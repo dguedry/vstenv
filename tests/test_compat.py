@@ -282,7 +282,7 @@ class CompatTest(unittest.TestCase):
             self.assertNotIn("email", self.sent[-1][2])
             self.assertNotIn("notify", compat.my_vote("VST3", "Good Synth"))
 
-    def test_a_crash_answer_may_carry_the_plugins_own_log_scrubbed(self):
+    def test_a_does_not_work_answer_may_carry_the_plugins_own_log_scrubbed(self):
         from unittest import mock
         home = str(Path.home())
         self.write_log("plugin-host.log", [
@@ -301,7 +301,9 @@ class CompatTest(unittest.TestCase):
         checkin.STATE.write_text(json.dumps({"id": "c" * 32, "day": checkin._today()}))
         compat.vote(self.p, "VST3", "Good Synth", "broken", "crash", log=log)
         self.assertEqual(self.sent[-1][2]["log"], log)
-        compat.vote(self.p, "VST3", "Good Synth", "broken", "display", log=log)     # only with "crashes"
+        compat.vote(self.p, "VST3", "Good Synth", "broken", "other", "never opens", log=log)   # any "does not work"
+        self.assertEqual(self.sent[-1][2]["log"], log)
+        compat.vote(self.p, "VST3", "Good Synth", "works", log=log)                  # never with "works"
         self.assertNotIn("log", self.sent[-1][2])
         compat.vote(self.p, "VST3", "Good Synth", "broken", "crash")                # and only when the person said so
         self.assertNotIn("log", self.sent[-1][2])

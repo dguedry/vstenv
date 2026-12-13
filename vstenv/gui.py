@@ -1746,32 +1746,37 @@ class Window(Adw.ApplicationWindow):
         for key, text in compat.PROBLEMS.items():
             if key == "other": continue
             bt = Gtk.Button(label=text, css_classes=["flat"]); box.append(bt)
-            bt.connect("clicked", (lambda *_: crashed()) if key == "crash" else (lambda *_, k=key: send("broken", k)))
+            bt.connect("clicked", lambda *_, k=key: offer_log(k))
         entry = Gtk.Entry(placeholder_text="Something else? Type, then Enter", max_length=200)
-        entry.connect("activate", lambda e: send("broken", "other", e.get_text()) if e.get_text().strip() else None); box.append(entry)
+        entry.connect("activate", lambda e: offer_log("other", e.get_text()) if e.get_text().strip() else None); box.append(entry)
         if mine is not None:
             back = Gtk.Button(label="Take back my answer", css_classes=["flat"], margin_top=6); back.connect("clicked", lambda *_: send("none")); box.append(back)
-        # "Crashes": a second step offers the plugin's log, which is what lets anyone find the cause.
-        # Nothing of it is sent unless the person says so here.
-        found = {"log": ""}
+        # Any "does not work": a second step offers the plugin's log, which is what lets anyone find the cause
+        # (a crash, or a window that never opens: an OpenGL error, the plugin's own panic). Nothing of it is sent
+        # unless the person says so here.
+        found = {"log": "", "problem": "", "note": ""}
         step = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, margin_start=10, margin_end=10, margin_top=10, margin_bottom=10)
         step.append(Gtk.Label(label=f"Send {name}'s log too?", xalign=0, css_classes=["heading"]))
-        step.append(Gtk.Label(label="It shows what happened just before the crash, which is what we need to find the cause. "
-                                    "Your user name, folders, email addresses and serial numbers are taken out first.",
+        why = Gtk.Label(xalign=0, wrap=True, max_width_chars=44); step.append(why)
+        step.append(Gtk.Label(label="Your user name, folders, email addresses and serial numbers are taken out first.",
                               xalign=0, wrap=True, max_width_chars=44))
         with_log = Gtk.Button(label="Send with the log", css_classes=["suggested-action"])
-        with_log.connect("clicked", lambda *_: send("broken", "crash", log=found["log"])); step.append(with_log)
+        sent = lambda log="": send("broken", found["problem"], found["note"], log=log)
+        with_log.connect("clicked", lambda *_: sent(found["log"])); step.append(with_log)
         see = Gtk.Button(label="See the log first…", css_classes=["flat"])
         see.connect("clicked", lambda *_: (pop.popdown(), self._show_text(f"{name}: the log that would be sent", found["log"],
-                                                                         confirm=lambda: send("broken", "crash", log=found["log"])))); step.append(see)
-        without = Gtk.Button(label="Send without it", css_classes=["flat"]); without.connect("clicked", lambda *_: send("broken", "crash")); step.append(without)
-        def crashed():
+                                                                         confirm=lambda: sent(found["log"])))); step.append(see)
+        without = Gtk.Button(label="Send without it", css_classes=["flat"]); without.connect("clicked", lambda *_: sent()); step.append(without)
+        def offer_log(problem, note=""):
             email = mail.get_text().strip()
             if email and not compat.looks_like_email(email): mail.add_css_class("error"); mail.grab_focus(); return
+            found.update(problem=problem, note=note)
             try: found["log"] = compat.crash_log(fmt, name)
             except Exception: found["log"] = ""
-            if found["log"]: stack.set_visible_child_name("log")
-            else: send("broken", "crash")                # a store app, or nothing logged: there is nothing to offer
+            if not found["log"]: sent(); return             # a store app, or nothing logged: there is nothing to offer
+            why.set_label("It shows what happened just before the crash, which is what we need to find the cause." if problem == "crash" else
+                          "It shows what the plugin did when it last ran, which is often where the reason is.")
+            stack.set_visible_child_name("log")
         stack = Gtk.Stack(vhomogeneous=False, hhomogeneous=True, interpolate_size=True)
         stack.add_named(box, "ask"); stack.add_named(step, "log")
         pop.connect("closed", lambda *_: stack.set_visible_child_name("ask"))

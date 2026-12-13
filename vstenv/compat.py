@@ -388,13 +388,13 @@ def can_vote() -> bool:
     return checkin.enabled()
 
 
-LOG_LIMIT = 60000        # characters of a plugin's log that go with a "crashes" answer: the end, where the crash is
+LOG_LIMIT = 60000        # characters of a plugin's log that may go with a "does not work" answer: the end, where the trouble is
 LOG_SECTIONS = 3         # its last few starts
 _SECTION = re.compile(r"^== \S+ \S+ pid \d+: (VST2|VST3|CLAP) (.+)$")
 
 def crash_log(fmt: str, name: str, log_dir: Path | None = None) -> str:
     """What the plugin hosts wrote the last few times they loaded this plugin, with the person's
-    name, folders, e-mail addresses and serials removed (report.scrub): what a "crashes" answer
+    name, folders, e-mail addresses and serials removed (report.scrub): what a "does not work" answer
     may carry, if the person says so. '' for a store app (it has no log of its own) or no log."""
     if fmt not in ("VST2", "VST3", "CLAP"): return ""
     log_dir = log_dir or paths.LOGS
@@ -454,7 +454,7 @@ def vote(p, fmt: str, name: str, verdict: str, problem: str = "", note: str = ""
     if verdict == "broken":
         body["problem"] = problem
         if problem == "other": body["note"] = " ".join(note.replace("/", " ").replace("\\", " ").split())[:200]
-        if problem == "crash" and log: body["log"] = log[-LOG_LIMIT:]      # crash_log(): only when the person said to send it
+        if verdict == "broken" and log: body["log"] = log[-LOG_LIMIT:]     # crash_log(): only when the person said to send it
         email = email.strip()
         if email:        # "email me when it's fixed": kept by the library for that one mail, then deleted
             if not looks_like_email(email): raise RuntimeError("That does not look like an email address")
