@@ -66,6 +66,16 @@
       ],
       "status": "known",
       "note": "The VST2 version loads and plays, but opening its window freezes the DAW. Use the VST3 or CLAP version, or TX16Wx's own Linux version."
+    },
+    {
+      "names": [
+        "UJAM App",
+        "UJAM"
+      ],
+      "status": "fixed",
+      "fixed_in": "0.1.243",
+      "issue": 50,
+      "note": "The UJAM App said \"Could not connect to Installation Service\" and could not install plugins: its Install Service could not be set up under Wine. VST Environment now sets it up and starts it."
     }
   ]
 }

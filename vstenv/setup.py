@@ -1,7 +1,7 @@
 """Setting the environment up and keeping it consistent: the core steps, then
 every vendor module's own, in one idempotent pass."""
 from pathlib import Path
-from . import paths, runtime, dxvk, yabridge, menu, urlschemes, vendors, tools, winefixes, wineasio, shim, dcomp, desktopfix, webview2, programs, runtimedir, recipes, filemanager, desktoplinks
+from . import paths, runtime, dxvk, yabridge, menu, urlschemes, vendors, tools, winefixes, wineasio, shim, dcomp, desktopfix, webview2, programs, runtimedir, recipes, filemanager, desktoplinks, winsw
 from .progress import null_reporter
 from .wine import Prefix
 
@@ -133,6 +133,8 @@ def after_change(p: Prefix, reporter=None, force=False) -> dict:
     # An installer that carries an old VC++ redistributable leaves older runtime
     # DLLs over ours; put ours back before anything is started again (#39).
     _guarded(r, "VC++ runtime", lambda: runtime.heal_vc_runtime(p, r))
+    # A vendor's WinSW service fails to register under Wine; run it in WinSW's place (#50: UJAM)
+    _guarded(r, "Windows services", lambda: winsw.ensure(p, r))
     try: sig = change_signature(p)
     except Exception: sig = None
     if not force and sig is not None:

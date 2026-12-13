@@ -152,6 +152,12 @@ the program does and what the app does about it.
   anything else still gets the old success. Every call is logged to
   `%LOCALAPPDATA%\vstenv-powershell.log`. Central installs plugins through its
   daemon while it stays open; the app bridges them as they appear.
+- **UJAM (UJAM App).** The app installs plugins through its Install Service,
+  which it sets up with WinSW, a service wrapper that cannot register a service
+  under Wine; the app then said "Could not connect to Installation Service".
+  The app now registers such services itself, with a small stand-in that runs
+  the same program as a real Windows service, after every install and while
+  the program that set it up is open.
 - **FireMonkey programs (Rayzoon's Jamstix 4 Manager).** Delphi's FireMonkey
   draws the whole window itself, through Direct3D 11 when it can create a
   device and its GDI+ software canvas otherwise. Under Wine with DXVK the

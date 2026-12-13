@@ -51,6 +51,17 @@ class PowerShellShimTest(unittest.TestCase):
         # the stub answer still comes last, after every understood form
         self.assertLess(src.index("start_process_command()) >= 0"), src.index('log_line(L"stub"'))
 
+    def test_a_bare_command_is_a_command(self):
+        """`powershell.exe Start-Process ... -Verb runAs -Wait`, with no -Command:
+        PowerShell runs the first argument that is not one of its switches as the
+        command. The shim answered it with the stub's success, so the UJAM App's
+        Install Service was never set up (#50: "Could not connect to Installation
+        Service"); a -File or an encoded command is still not taken for one."""
+        src = self.SRC.read_text()
+        bare = src[src.index("No -Command"):]
+        for needle in ('L"-WindowStyle"', 'L"-ExecutionPolicy"', 'L"-File"', 'L"-EncodedCommand"'):
+            self.assertIn(needle, bare[:1500])
+
     def test_build_script_tags_it_as_a_wine_builtin(self):
         sh = Path("scripts/build-wine-fixes.sh").read_text()
         self.assertIn("tools/psshim/powershell.c", sh)

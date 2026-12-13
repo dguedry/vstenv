@@ -113,6 +113,22 @@ def hand_over_new_schemes(p, pids, checks=None, sleep=time.sleep) -> list[str]:
         except Exception: pass
     return done
 
+SERVICE_CHECK_EVERY = 10          # seconds
+SERVICE_CHECK_FOR = 30 * 60       # a program's first half hour
+
+def register_new_services(p, pids, every=SERVICE_CHECK_EVERY, limit=SERVICE_CHECK_FOR, sleep=time.sleep) -> list[str]:
+    """A program that sets up its own WinSW service while it runs (the UJAM App's
+    Install Service, #50) waits for it to answer; WinSW cannot register it under
+    Wine, so register it in WinSW's place while the program is still open."""
+    from . import winsw
+    done, waited = [], 0
+    while waited < limit:
+        sleep(every); waited += every
+        if not pids(): break
+        try: done += winsw.ensure(p, clean=False)
+        except Exception: pass
+    return done
+
 def watch_and_resync(p, exe_names, windowed=None, windows_of=None, before: set[int] | None = None,
                      on_outcome=None) -> threading.Thread:
     """Start a daemon thread that waits for the program's first window and, if
@@ -143,6 +159,7 @@ def watch_and_resync(p, exe_names, windowed=None, windows_of=None, before: set[i
                 # only the copy just started: one already open is in step, and toggling
                 # its maximized state made a second Cubase window flicker the first
                 for win in windows_of(pids() - set(before or ())): resync_if_maximized(win)
+                threading.Thread(target=register_new_services, args=(p, pids), daemon=True, name="service-watch").start()
                 hand_over_new_schemes(p, pids)
         except Exception: pass
     t = threading.Thread(target=work, daemon=True, name="window-watch")

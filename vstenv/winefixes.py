@@ -55,6 +55,7 @@ FIXES = {"dcomp.dll": "DirectComposition (Steinberg's VSTGUI: HALion Sonic 7, Cu
          "i386-windows/powershell.exe": "the same, for 32-bit installers",
          "wineasio.dll": "WineASIO's PE half: an ASIO driver over JACK/PipeWire for low-latency audio (Cubase); off until `vstenv wineasio enable`",
          "x86_64-unix/wineasio.dll.so": "WineASIO's unix half, under the name Wine loads it by",
+         "vstenv-winsw.exe": "Windows services set up with WinSW run, as WinSW cannot register them under Wine (UJAM App's Install Service, #50)",
          "nirescan.exe": "NI controllers plugged in after Wine started are seen (Komplete Kontrol keyboards, Maschine; from ni-wine)",
          "x86_64-unix/winex11.so": "a cursor set from another process shows as an arrow, not nothing (WebView2 windows: Minimal Hub); a dropped file's dialog takes clicks, one taskbar click restores a minimized window, and closing a window ends its open menu first (Cubase 14); clicks in other programs no longer reach a Wine program behind them, and the click that brings one forward is not lost (Cubase 16 jumped in front and opened help tabs); JUCE popup menus stay open (Arturia V Collection ≡ menus closed at once, #44)",
          "x86_64-unix/win32u.so": "menu icons keep their alpha (32-bit menu bitmaps are alpha-blended); built with FreeType and fontconfig",

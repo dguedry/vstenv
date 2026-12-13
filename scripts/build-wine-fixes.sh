@@ -201,6 +201,12 @@ x86_64-w64-mingw32-gcc -O2 -Wall -Wextra -Wno-unused-parameter -fno-builtin -ffr
     -fno-stack-protector -fno-asynchronous-unwind-tables -fno-lto -nostdlib -nostartfiles -s \
     -Wl,--subsystem,windows -Wl,--entry,entry -o "$PKG/nirescan.exe" "$HERE/tools/nirescan/nirescan.c" \
     -lkernel32 -ladvapi32 -luser32 -lcfgmgr32 -lshlwapi
+# vstenv-winsw.exe (tools/winswhost): runs a WinSW service in WinSW's place, as WinSW
+# registers itself through WMI, which Wine Mono lacks (UJAM's Install Service, #50).
+# vstenv/winsw.py copies it into the prefix. Not a Wine module: no builtin tag.
+echo "== build vstenv-winsw.exe"
+x86_64-w64-mingw32-gcc -O2 -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -municode -mconsole -s \
+    -o "$PKG/vstenv-winsw.exe" "$HERE/tools/winswhost/winswhost.c" -ladvapi32
 python3 - "$PKG" "$VERSION" "${PATCHES[@]}" <<'EOF'
 import hashlib, json, os, sys
 from pathlib import Path

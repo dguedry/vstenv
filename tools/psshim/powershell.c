@@ -397,15 +397,33 @@ static int start_process_script(void)
     return run_start_processes(text, TRUE);
 }
 
-/* `-Command "... Start-Process -FilePath '<exe>' ... [-Wait] ..."`, as given
-   on the command line (after CommandLineToArgvW, so \" is already "). */
+/* `-Command "... Start-Process -FilePath '<exe>' ... [-Wait] ..."`, or the same
+   command with no -Command in front of it, as given on the command line (after
+   CommandLineToArgvW, so \" is already "). */
 static int start_process_command(void)
 {
     int argc; wchar_t **argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     if (!argv) return -1;
     int i = 1;
     for (; i < argc; i++) if (!_wcsicmp(argv[i], L"-Command") || !_wcsicmp(argv[i], L"-c")) break;
-    if (i >= argc - 1) return -1;
+    if (i >= argc - 1)
+    {
+        /* No -Command: as PowerShell does, the first argument that is not one of its own
+           switches starts the command, and everything after it belongs to the command
+           (`powershell.exe Start-Process -FilePath '<exe>' ... -Verb runAs`: the UJAM App
+           starting its install service, and Electron apps elevating a batch file). */
+        static const wchar_t *with_value[] = { L"-ExecutionPolicy", L"-ep", L"-WindowStyle", L"-w", L"-InputFormat",
+                                               L"-OutputFormat", L"-Version", L"-PSConsoleFile", L"-ConfigurationName", NULL };
+        for (i = 1; i < argc; i++)
+        {
+            if (argv[i][0] != L'-' && argv[i][0] != L'/') break;
+            if (!_wcsicmp(argv[i], L"-File") || !_wcsicmp(argv[i], L"-f") || !_wcsicmp(argv[i], L"-EncodedCommand")
+                || !_wcsicmp(argv[i], L"-enc") || !_wcsicmp(argv[i], L"-e")) return -1;
+            for (const wchar_t **v = with_value; *v; v++) if (!_wcsicmp(argv[i], *v)) { i++; break; }
+        }
+        if (i >= argc) return -1;
+        i--;                                    /* the command is argv[i + 1 ...], as after -Command */
+    }
     size_t len = 1; for (int j = i + 1; j < argc; j++) len += wcslen(argv[j]) + 1;
     wchar_t *text = calloc(len, sizeof(wchar_t));
     if (!text) return -1;

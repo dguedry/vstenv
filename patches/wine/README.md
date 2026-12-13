@@ -147,11 +147,35 @@ deleted. A `-Command` with Start-Process starts that program (waiting for its
 exit code with `-Wait`); a `-File` script of Start-Process lines runs each in
 turn, waiting, honouring its `New-Item -ItemType Directory` and `Remove-Item`
 lines, and exits 1 if any failed. Verified with the Hub's exact chain: Squash
-1.4 installed, bridged and loading. Anything else exits 0, as before. Every
+1.4 installed, bridged and loading. A command with no `-Command` in front of
+it (`powershell.exe Start-Process ... -Verb runAs -Wait`, as PowerShell itself
+reads it: the first argument that is not one of its switches starts the
+command) is carried out the same way; the UJAM App sets up its Install Service
+with one (#50). Anything else exits 0, as before. Every
 call is logged to `%LOCALAPPDATA%\vstenv-powershell.log`. The build tags it
 "Wine builtin DLL" at 0x40, as Wine's own modules are, or Wine will not load it
 from `lib/wine` as its builtin; it ships in the wine-fixes tarball as
 `powershell.exe` (x86_64-windows) and `i386-windows/powershell.exe`.
+
+## vstenv-winsw.exe (tools/winswhost, not a patch)
+
+WinSW is the .NET service wrapper node-windows and many installers use: a copy
+of winsw.exe renamed after the service, beside an XML file naming the program
+to keep running. `winsw install` registers the service through WMI
+(System.Management), which Wine Mono does not have
+(`PlatformNotSupportedException` in `SetSecurity`), so the service never
+exists. The UJAM App's Install Service is one (#50: "Could not connect to
+Installation Service"). `tools/winswhost/winswhost.c` reads the same XML
+(`<executable>`, `<argument>`s or `<arguments>`, `<workingdirectory>`, `<env>`,
+`%BASE%`) and runs the program as a real service, its output appended to
+`<name>.out.log` / `<name>.err.log` beside the XML, the program and its children
+in a job that ends with the service. `vstenv/winsw.py` finds WinSW XMLs under
+Program Files and ProgramData that have no service and registers
+`C:\windows\system32\vstenv-winsw.exe "<xml>"` under the XML's own id (so the
+vendor's `net start <id>` works), after every install and every 10 seconds of
+a program's first half hour. Verified with the UJAM App's exact chain: the
+service is set up, listens on 127.0.0.1:50013, starts again with Wine, and
+stops and starts with `net`. Not a Wine module: no builtin tag.
 
 ## advapi32-credential-attributes-<version>.patch
 
