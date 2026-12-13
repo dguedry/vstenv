@@ -31,6 +31,14 @@
     },
     {
       "names": [
+        "Trash"
+      ],
+      "status": "fixed",
+      "fixed_in": "0.1.215",
+      "note": "Reported as drawing wrong before 0.1.215, on the same computer as Trash 2's cut-off labels. Expected to be the same font fix (VST Environment now installs Microsoft's Tahoma); not yet confirmed on Trash 1."
+    },
+    {
+      "names": [
         "Melodyne"
       ],
       "formats": [
