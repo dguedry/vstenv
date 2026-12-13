@@ -366,3 +366,26 @@ class CmdArgvTest(unittest.TestCase):
     def test_an_exe_argv_is_left_alone(self):
         argv = programs.uninstall_argv('"C:\\Foo\\unins000.exe" /SILENT')
         self.assertEqual(programs.cmd_argv(None, argv), argv)
+
+
+class AutostartShortcutTest(unittest.TestCase):
+    """Roland Cloud Manager (2026-12-12): its login-time RCMService.lnk in the StartUp
+    folder replaced the Manager's own launcher, so Open started the background service
+    and no window came."""
+    def test_a_startup_shortcut_is_not_the_programs_launcher(self):
+        from unittest import mock
+        d0 = r"C:\Program Files\RolandCloudManager"
+        with tempfile.TemporaryDirectory() as d:
+            p = Prefix(Path(d), WineBuild(Path("/w")))
+            (p.drive_c / "users/me").mkdir(parents=True)
+            sm = p.drive_c / "ProgramData/Microsoft/Windows/Start Menu/Programs/Roland Cloud Manager"; sm.mkdir(parents=True)
+            (sm / "Roland Cloud Manager.lnk").write_bytes(make_lnk(d0 + r"\Roland Cloud Manager.exe", "Roland Cloud Manager", d0, ""))
+            um = p.user_dir / "AppData/Roaming/Microsoft/Windows/Start Menu/Programs"
+            for folder in ("StartUp", "StartUp (disabled by vstenv)"):
+                (um / folder).mkdir(parents=True)
+                (um / folder / "RCMService.lnk").write_bytes(make_lnk(d0 + r"\RCMservice.exe", "RCMService", d0, ""))
+            (um / "Roland Helper.lnk").write_bytes(make_lnk(d0 + r"\RolandPermissionsManager.exe", "Roland Helper", d0, ""))   # in the folder, another name
+            with mock.patch.object(programs, "registry_programs", return_value=[programs.Program(name="Roland Cloud Manager", install_dir=d0, sources=["registry"])]):
+                progs = {x.name: x for x in programs.installed(p, fresh=True)}
+            self.assertEqual(progs["Roland Cloud Manager"].exe, d0 + r"\Roland Cloud Manager.exe")
+            self.assertNotIn("RCMService", progs)

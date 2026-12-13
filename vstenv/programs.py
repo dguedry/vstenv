@@ -190,6 +190,10 @@ def shortcut_programs(p: Prefix) -> list[Program]:
     for root in roots:
         if not root.is_dir(): continue
         for lnk in sorted(root.rglob("*.lnk")):
+            # A StartUp folder (the live one, or the one setup moved aside) holds what starts
+            # at login: background services, not what a person opens. Roland's RCMService.lnk
+            # there replaced the Manager's own launcher, and Open started the service.
+            if any(part.lower().startswith("startup") for part in lnk.relative_to(root).parts[:-1]): continue
             try: info = parse_lnk(lnk.read_bytes())
             except (OSError, ValueError, struct.error, IndexError): continue    # a shortcut cut short by a killed installer
             target = info["target"]
@@ -302,6 +306,7 @@ def _installed_uncached(p: Prefix) -> list[Program]:
         else: by_name[k] = r
     def _p(x):                       # BitRock and friends write registry paths with
         return (x or "").lower().replace("/", "\\")   # forward slashes; compare normalized
+    launcher_by_name = set()         # programs whose launcher came from a shortcut carrying their own name
     for l in links:
         match = None
         for r in by_name.values():
@@ -310,7 +315,12 @@ def _installed_uncached(p: Prefix) -> list[Program]:
            or (r.install_dir and _p(l.exe).startswith(_p(r.install_dir).rstrip("\\") + "\\")):
                 match = r; break
         if match:
-            match.exe, match.args, match.workdir = l.exe, l.args, l.workdir
+            named = _norm(l.name) == _norm(match.name) or _bare(l.name) == _bare(match.name)
+            # A shortcut that is merely in the program's folder (a helper, a second tool) does
+            # not replace the launcher its own shortcut named.
+            if named or id(match) not in launcher_by_name:
+                match.exe, match.args, match.workdir = l.exe, l.args, l.workdir
+                if named: launcher_by_name.add(id(match))
             if "shortcut" not in match.sources: match.sources.append("shortcut")
         else: by_name[_norm(l.name)] = l
     for prog in by_name.values():
