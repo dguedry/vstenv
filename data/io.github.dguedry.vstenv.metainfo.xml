@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.239" date="2026-12-13">
+      <description>
+        <p>A link to the list of what works for other users (stagerig.org), in the menu and under Health</p>
+      </description>
+    </release>
     <release version="0.1.238" date="2026-12-13">
       <description>
         <p>Works?: choosing "Crashes while in use" offers to send the plugin's log too (shown first if you like; your name, folders, addresses and serials are taken out)</p>
