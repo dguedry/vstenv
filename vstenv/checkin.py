@@ -125,11 +125,36 @@ def _fallback_latest(timeout: float) -> str:
     except Exception: return ""
 
 
+REFRESH_SECONDS = 3600     # between the day's ask and the next day's, the repository's latest.json is read again this often
+
+
+def refresh_latest(timeout: float = 10, now=None) -> bool:
+    """Between daily asks, read the repository's latest.json again (it counts
+    nothing): a version released after the day's ask was otherwise not offered
+    until the next day (2026-12-13: asked while the site still said 0.1.231,
+    then three releases went unseen). True when it learned a newer version."""
+    if not enabled(): return False
+    now = now or time.time
+    s = _state()
+    try: last = float(s.get("latest_at", 0))
+    except (TypeError, ValueError): last = 0.0
+    if now() - last < REFRESH_SECONDS or not s.get("id"): return False
+    v = _fallback_latest(timeout)
+    s["latest_at"] = now()
+    newer = v[:1].isdigit() and is_newer(v, s.get("latest", ""))
+    if newer: s.update(latest=v, url=f"{OURS}releases/tag/v{v}")
+    try: paths.write_atomic(STATE, json.dumps(s))
+    except OSError: pass
+    return newer
+
+
 def check_in(timeout: float = 10) -> bool:
     """Ask, once a day: is there a newer version (kept for latest())? The ask is
     what counts this computer. True when the library counted it. Quiet on any
-    failure: a day that could not be sent is tried again at the next start."""
-    if not due(): return False
+    failure: a day that could not be sent is tried again at the next start.
+    Later the same day, the version is still looked up (refresh_latest)."""
+    if not due():
+        refresh_latest(timeout); return False
     from . import library
     s = _state()
     install = s.get("id", "")
@@ -140,7 +165,7 @@ def check_in(timeout: float = 10) -> bool:
     try: reply = library.request("GET", "/checkin?" + q, auth=False, timeout=timeout)
     except Exception: reply, answered = {}, False
     counted = bool(reply.get("counted"))
-    new = {"id": install, "day": _today() if answered else s.get("day", "")}
+    new = {"id": install, "day": _today() if answered else s.get("day", ""), "latest_at": time.time()}
     v = str(reply.get("version", "") or "")
     url = str(reply.get("url", "") or "")
     if not v[:1].isdigit():

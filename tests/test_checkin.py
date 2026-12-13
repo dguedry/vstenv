@@ -59,6 +59,23 @@ class CheckInTest(unittest.TestCase):
             self.assertFalse(checkin.check_in())
         self.assertEqual(self.calls, [])
 
+    def test_a_release_later_the_same_day_is_still_offered(self):
+        """2026-12-13: the day's ask heard 0.1.231 while the site was behind; 0.1.242
+        to 0.1.244 came out that afternoon and no banner showed until the next day."""
+        self.reply = {"ok": True, "counted": True, "version": "0.1.231",
+                      "url": "https://github.com/dguedry/vstenv/releases/tag/v0.1.231"}
+        checkin.check_in()
+        self.assertEqual(checkin.latest()[0], "0.1.231")
+        self.fallback = "0.1.244"
+        self.assertFalse(checkin.refresh_latest(), "not again within the hour")
+        with mock.patch.object(checkin.time, "time", return_value=__import__("time").time() + 3601):
+            self.assertFalse(checkin.check_in(), "the same day: not counted again")
+        self.assertEqual(len(self.calls), 1)
+        self.assertEqual(checkin.latest(), ("0.1.244", "https://github.com/dguedry/vstenv/releases/tag/v0.1.244"))
+        self.fallback = "0.1.200"            # an older answer never takes a version back
+        self.assertFalse(checkin.refresh_latest(now=lambda: 10 ** 12))
+        self.assertEqual(checkin.latest()[0], "0.1.244")
+
     def test_a_failed_day_is_tried_again(self):
         self.req.stop()
         with mock.patch.object(library, "request", side_effect=library.LibraryError("offline")):
