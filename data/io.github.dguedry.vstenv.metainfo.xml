@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.234" date="2026-12-13">
+      <description>
+        <p>Mastering The Mix can read the network adapters: Wine lacked the adapter list newer copy protection asks for (activation error 28)</p>
+      </description>
+    </release>
     <release version="0.1.233" date="2026-12-13">
       <description>
         <p>Nyasynth and other Rust plugins that draw with OpenGL no longer crash the DAW: Wine's new OpenGL path offered no sRGB display formats (issue #50)</p>
