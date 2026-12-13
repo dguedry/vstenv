@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.238" date="2026-12-13">
+      <description>
+        <p>Works?: choosing "Crashes while in use" offers to send the plugin's log too (shown first if you like; your name, folders, addresses and serials are taken out)</p>
+      </description>
+    </release>
     <release version="0.1.237" date="2026-12-13">
       <description>
         <p>The question about sharing which plugins work is asked once more, with its new wording, of everyone who has not turned sharing on</p>
