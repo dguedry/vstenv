@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.237" date="2026-12-13">
+      <description>
+        <p>The question about sharing which plugins work is asked once more, with its new wording, of everyone who has not turned sharing on</p>
+      </description>
+    </release>
     <release version="0.1.236" date="2026-12-13">
       <description>
         <p>Works?: an optional "email me when it's fixed" beside a "does not work" answer; the sharing question says it also shows us what to fix first</p>
