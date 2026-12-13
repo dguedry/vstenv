@@ -83,6 +83,7 @@ class TaskPage(Gtk.Box):
         if title: self.group.set_title(title)
 
 RESTART_WINE = "Restart Wine"     # Health → Repair; launchguard and doctor name it
+WORKS_URL = "https://stagerig.org/works.html"   # what other users share and say (compat.py sends it)
 CLOSE_HELPERS = "Close vendor helpers"   # Health → Repair; the notification and doctor name it
 
 def _row(title, subtitle, icon, cb, tooltip=None):
@@ -456,7 +457,7 @@ class Window(Adw.ApplicationWindow):
         m = Gio.Menu(); m.append("Re-run setup / repair", "app.setup"); m.append("Update the app menu", "app.menu")
         m.append(webview2.SOFTWARE_GL_LABEL, "app.softgl")
         m.append("Copy to another computer…", "app.copyto"); m.append("Copy from another computer…", "app.copyfrom")
-        m.append("Remove the environment…", "app.teardown"); m.append("Change Log", "app.changelog"); m.append("About", "app.about")
+        m.append("Remove the environment…", "app.teardown"); m.append("What works for other users", "app.works"); m.append("Change Log", "app.changelog"); m.append("About", "app.about")
         header.pack_end(Gtk.MenuButton(icon_name="open-menu-symbolic", menu_model=m))
         # Activity indicator: visible on every page while a task runs or a vendor
         # manager is open, so nothing the app does looks like a hang. Click → Progress.
@@ -1668,10 +1669,14 @@ class Window(Adw.ApplicationWindow):
         self.compat_switch.set_active(compat.enabled()); self.compat_switch.set_sensitive(checkin.enabled())
         self.compat_switch.connect("notify::active", lambda sw, *_: self.on_compat_switch()); g.add(self.compat_switch)
         g.add(_row("See what is shared", "The exact list the switch above sends.", "document-properties-symbolic", self.show_compat_preview))
+        g.add(_row("See what works for other users", "Opens the list on stagerig.org in your browser: the plugins and vendor apps other people run with "
+                   "VST Environment, and what they say about each.", "adw-external-link-symbolic", self.open_works_page))
         page.add(g)
         g = Adw.PreferencesGroup(title="Reporting a problem", description="If a check above cannot be fixed, send this with your report.")
         g.add(_row("Save a diagnostic report", "Writes a file to your home folder: this app's state and logs, with serials, licence tokens and your home path removed.", "document-save-symbolic", self.save_report))
         page.add(g); return page
+    def open_works_page(self):
+        Gtk.UriLauncher(uri=WORKS_URL).launch(self, None, None)
     def on_count_switch(self):
         checkin.set_enabled(self.count_switch.get_active())
         self.compat_switch.set_sensitive(checkin.enabled())          # the plugin report rides on the check
@@ -1971,7 +1976,7 @@ class App(Adw.Application):
         sg = Gio.SimpleAction.new_stateful("softgl", None, GLib.Variant.new_boolean(
             webview2.software_gl(wine.Prefix(paths.PREFIX, b) if b else None)))
         sg.connect("change-state", lambda act, val: self.win.set_software_gl(act, val.get_boolean())); self.add_action(sg)
-        for name, cb in (("setup", lambda *_: self.win.run_setup()), ("about", self.about), ("changelog", lambda *_: self.win.show_changelog()), ("teardown", lambda *_: self.win.remove_environment()),
+        for name, cb in (("setup", lambda *_: self.win.run_setup()), ("about", self.about), ("changelog", lambda *_: self.win.show_changelog()), ("works", lambda *_: self.win.open_works_page()), ("teardown", lambda *_: self.win.remove_environment()),
                          ("copyto", lambda *_: self.win.copy_to()), ("copyfrom", lambda *_: self.win.copy_from()),
                          ("menu", lambda *_: self.win.run_bg("Updating the app menu", lambda r: menu.sync(self.win.prefix, r)))):
             act = Gio.SimpleAction(name=name); act.connect("activate", cb); self.add_action(act)
