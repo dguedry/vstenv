@@ -806,7 +806,7 @@ class Window(Adw.ApplicationWindow):
         # Sample libraries in ~/Downloads (SINE's default folder): one clean-up and they are gone.
         self.dl_banner = Adw.Banner(revealed=False, button_label="Details"); box.append(self.dl_banner)
         self.dl_banner.connect("button-clicked", lambda *_: self.stack.set_visible_child_name("health"))
-        # Asked once (compat.should_ask): one line, two buttons, never again whatever the answer
+        # Asked once (compat.should_ask): one line, two buttons, not again until the question itself changes (compat.ASKED)
         self.share_strip = Gtk.Revealer(reveal_child=False)
         strip = Gtk.Box(spacing=12, margin_start=12, margin_end=12, margin_top=8, margin_bottom=8)
         strip.append(Gtk.Label(label="Share which of your plugins and apps work here? It shows others what works with VST Environment, "

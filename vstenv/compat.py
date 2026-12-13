@@ -43,7 +43,10 @@ RESEND_MINUTES = 11      # a changed report replaces the last one at most this o
 SETTLE = 600             # a plugin still loading this many seconds after its last try has not failed yet
 FORMATS = ("VST2", "VST3", "CLAP", "App")
 LAUNCHES = paths.DATA / "launches.json"          # {exe name: {"window": n, "exited": n, "timeout": n}}
-ASKED = paths.CONFIG / "compat-asked"            # present: the one-time question was shown
+# Present: the one-time question was shown. The name carries the question's number: when the wording
+# changes enough to ask again (2: it now says the answers also show us what to fix first, 0.1.237),
+# a new name asks once more everyone who has not turned sharing on; the old file is left alone.
+ASKED = paths.CONFIG / "compat-asked-2"
 VOTES = paths.CONFIG / "compat-votes.json"       # what this person said: {"VST3:name": {"verdict", "problem"}}
 ASK_AFTER = 3            # "Works?" is offered once a plugin loaded this many times (a DAW's scan loads it unused)
 APP_ASK_AFTER = 1        # a store app: opening it is already using it

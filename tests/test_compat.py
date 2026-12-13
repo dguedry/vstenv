@@ -51,7 +51,7 @@ class CompatTest(unittest.TestCase):
         ])
         self.patches = [mock.patch.object(compat, "ON", self.tmp / "config/compat-on"),
                         mock.patch.object(compat, "LAUNCHES", self.tmp / "data/launches.json"),
-                        mock.patch.object(compat, "ASKED", self.tmp / "config/compat-asked"),
+                        mock.patch.object(compat, "ASKED", self.tmp / "config/compat-asked-2"),
                         mock.patch.object(compat, "VOTES", self.tmp / "config/compat-votes.json"),
                         mock.patch.object(compat, "apps", lambda p, vendor_list=None, _real=compat.apps: _real(p, vendor_list or [])),
                         mock.patch.object(compat, "SENT", self.tmp / "data/compat-sent.json"),
@@ -227,7 +227,9 @@ class CompatTest(unittest.TestCase):
         self.assertTrue(compat.should_ask(self.p, self.logs))              # Good Synth loads
         compat.mark_asked()
         self.assertFalse(compat.should_ask(self.p, self.logs))             # never again
+        (compat.ASKED.parent / "compat-asked").write_text("x")             # the first question's marker does not count for the second
         compat.ASKED.unlink()
+        self.assertTrue(compat.should_ask(self.p, self.logs))
         compat.set_enabled(True)
         self.assertFalse(compat.should_ask(self.p, self.logs))             # already sharing
         compat.set_enabled(False); checkin.set_enabled(False)
