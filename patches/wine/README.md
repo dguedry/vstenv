@@ -1216,6 +1216,23 @@ Length 1.00 s → 4.09 s and 33 `WM_INPUT` for a 40-pixel drag; without the patc
 in the prefix, then count `msg=WM_INPUT` in the host log during a drag.
 Upstream: not filed; same check as every patch at a Wine bump.
 
+
+## winex11-zzzzzzz-stale-clip-window-<version>.patch
+
+A cursor clipping window that has gone no longer ends the program. The window
+is made by the desktop process and published on the desktop window
+(`__wine_x11_clip_window`); every thread keeps its id. After a partial Wine
+restart a second desktop process had set the property and exited, while the
+first kept running, so the property named a window that no longer existed.
+The first `XUnmapWindow`, `XMapWindow` or `XGrabPointer` on it raised
+`BadWindow`, which winex11 hands to Xlib's default handler, and the process
+exited: the UJAM App did, as it started an installer, and took the installer
+with it ("X Error of failed request: BadWindow ... X_UnmapWindow" in
+`logs/program-UJAM.log`, 2026-12-13). A `BadWindow` for this thread's clip
+window is now ignored: clipping does nothing until Wine restarts. Upstream
+master has the same code. Reproduce with a small program that sets the
+property to the id of no window while another Wine program keeps the session
+up, then calls `ClipCursor(rect)` and `ClipCursor(NULL)` from a new process.
 ## win32u-zz-egl-srgb-formats-<version>.patch (also changes winex11.so)
 
 Nyasynth (issue #50) crashed the DAW when it was added: `thread 'unnamed'

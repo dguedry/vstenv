@@ -1,0 +1,39 @@
+winex11: a cursor clipping window that has gone is not fatal
+
+The clipping window is created by the desktop process and published on the
+desktop window as __wine_x11_clip_window; every thread keeps the id. When
+the process that last set the property is gone (a second desktop process
+started and exited while the first kept running: seen 2026-12-13 after a
+partial Wine restart), the window no longer exists, and the first
+XUnmapWindow / XMapWindow / XGrabPointer on it raised BadWindow, which
+X11DRV's error handler passed to Xlib's default handler: the process
+exited. The UJAM App ended that way when it started an installer, and took
+the installer with it.
+
+A BadWindow for this thread's clip window is now ignored: clipping does
+nothing until Wine restarts, and the program keeps running.
+
+Reproduce: keep a Wine program open, SetPropW(GetDesktopWindow(),
+L"__wine_x11_clip_window", <id of no window>), then ClipCursor(rect) and
+ClipCursor(NULL) from a new process: "X Error of failed request: BadWindow
+... X_UnmapWindow" and exit 1 before, "survived" after.
+
+--- a/dlls/winex11.drv/x11drv_main.c	2026-12-13 17:41:14.552741751 -0600
++++ b/dlls/winex11.drv/x11drv_main.c	2026-12-13 17:41:14.553941411 -0600
+@@ -212,6 +212,16 @@
+     /* the clipboard display interacts with external windows, ignore all errors */
+     if (display == clipboard_display) return TRUE;
+ 
++    /* The cursor clipping window belongs to the desktop process, and every thread
++     * keeps its id. When that process is gone (the desktop was restarted, or a second
++     * one set the property and exited), the window is gone too: clipping then does
++     * nothing, rather than ending the process on its first unmap, map or grab. */
++    if (event->error_code == BadWindow)
++    {
++        struct x11drv_thread_data *data = x11drv_thread_data();
++        if (data && data->clip_window && event->resourceid == data->clip_window) return TRUE;
++    }
++
+     /* ignore a number of errors on gdi display caused by creating/destroying windows */
+     if (display == gdi_display)
+     {
