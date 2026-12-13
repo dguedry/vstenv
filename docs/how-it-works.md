@@ -374,6 +374,10 @@ Health lists every check behind these; when one fails it names the fix.
   built-in detection stays the default; a recipe narrows it for one named
   program or plugin. No recipe is needed for the vendor fixes in "What needs
   help": those are not settings.
+- **A program's Wine output is kept.** Each program started from the app,
+  its desktop entry or `vstenv run` writes Wine's output to
+  `logs/program-<exe>.log`; the launch before is kept as `.log.1`, so reopening
+  a program that crashed does not wipe what the crash said.
 - **A failed install ends in things to try, not a toast.** The installer's
   output is kept (`logs/install-<file>.log`) and every attempt is journaled
   (`logs/installs.jsonl`). When one fails, the app says what the exit code and

@@ -133,3 +133,22 @@ class WiringTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ProgramLogTest(unittest.TestCase):
+    """A program's Wine output is kept (the UJAM App closed itself mid-install,
+    2026-12-13, and nothing said why: the output went to /dev/null)."""
+    def test_each_launch_keeps_the_one_before(self):
+        import types
+        from vstenv import paths, programs
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(paths, "LOGS", Path(d)):
+            prog = types.SimpleNamespace(exe="C:\\Program Files\\UJAM\\UJAM\\UJAM.exe", name="UJAM")
+            first = programs.program_log(prog)
+            self.assertEqual(first.name, "program-UJAM.log")
+            first.write_text("wine: Unhandled page fault")
+            programs.program_log(prog)
+            self.assertEqual((Path(d) / "program-UJAM.log.1").read_text(), "wine: Unhandled page fault")
+
+    def test_run_passes_it_to_wine(self):
+        src = Path("vstenv/programs.py").read_text()
+        self.assertIn("log=program_log(prog)", src)

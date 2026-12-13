@@ -362,6 +362,22 @@ def watch_plugins(p: Prefix, proc, on_new, interval: float = 15.0, sleep=time.sl
             if now: on_new()
         else: pending = now
 
+def program_log(prog: Program) -> Path | None:
+    """Where this launch's Wine output goes: logs/program-<exe>.log, the launch
+    before kept as .log.1 (reopening after a crash must not wipe what the crash
+    said). Wine's "Unhandled exception" lines reach it even with WINEDEBUG=-all.
+    Until 2026-12-13 a program's output was dropped, and the UJAM App closing
+    itself mid-install left nothing to read. None when it cannot be written."""
+    from . import paths
+    name = re.sub(r"[^A-Za-z0-9._-]+", "_", (prog.exe or prog.name or "program").rsplit("\\", 1)[-1])
+    name = re.sub(r"\.exe$", "", name, flags=re.I)[:60] or "program"
+    log = paths.LOGS / f"program-{name}.log"
+    try:
+        log.parent.mkdir(parents=True, exist_ok=True)
+        if log.exists(): log.replace(log.with_name(log.name + ".1"))
+        return log
+    except OSError: return None
+
 def run(p: Prefix, prog: Program, reporter=None):
     """Start the program detached; returns the Popen (ends when the program exits)."""
     r = null_reporter(reporter)
@@ -400,7 +416,7 @@ def run(p: Prefix, prog: Program, reporter=None):
         if renv: env = {**(env or {}), **renv}; r.log("this program's settings: " + ", ".join(f"{k}={val}" for k, val in renv.items()))
     except Exception: pass                      # a setting that cannot be read never blocks a launch
     before = launchwait.running_pids(p, (prog.exe.rsplit("\\", 1)[-1],))   # already open: raised below if no new window
-    proc = p.spawn(argv, cwd=str(cwd) if cwd and cwd.is_dir() else None, env=env)
+    proc = p.spawn(argv, cwd=str(cwd) if cwd and cwd.is_dir() else None, env=env, log=program_log(prog))
     if v is not None and type(v).watch_program is not vendors.Vendor.watch_program:
         # this vendor observes the live program (Vendor.watch_program). Daemon
         # thread so the GUI can quit mid-run; proc.vstenv_watch lets the CLI
