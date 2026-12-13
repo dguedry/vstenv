@@ -90,8 +90,19 @@ class PluginWineTest(unittest.TestCase):
         prefix it detected from the plugin's location, the DAW's PATH otherwise."""
         env = {"HOME": str(self.home), "PATH": f"{self.hostbin}:/usr/bin:/bin", **extra}   # the launcher needs mkdir, tee, mkfifo
         if wineprefix is not None: env["WINEPREFIX"] = str(wineprefix)
-        cp = subprocess.run([str(self.launcher), "--version"], env=env, capture_output=True, text=True, timeout=30)
+        cp = self.launch([str(self.launcher), "--version"], env)
         return cp.returncode, cp.stdout.strip(), cp.stderr.strip()
+
+    def launch(self, argv, env):
+        """Run the launcher. Once the app has patched it, the host's stdout and stderr
+        go to the log file (Node.js in a plugin cannot open a pipe), so what the fake
+        wine printed is read back from there, without the "== time pid" headers."""
+        log = Path(env.get("XDG_DATA_HOME") or Path(env["HOME"]) / ".local/share") / "vstenv/logs/plugin-host.log"
+        before = log.stat().st_size if log.exists() else 0
+        cp = subprocess.run(argv, env=env, capture_output=True, text=True, timeout=30)
+        new = log.read_text()[before:] if log.exists() else ""
+        new = "\n".join(l for l in new.splitlines() if l and not l.startswith("== "))
+        return subprocess.CompletedProcess(argv, cp.returncode, (cp.stdout + new).strip(), (cp.stderr + new).strip())
 
     # ---- routing --------------------------------------------------------------------------
     def test_app_prefix_runs_app_wine(self):
@@ -129,12 +140,20 @@ class PluginWineTest(unittest.TestCase):
         rc, out, _ = self.run_host(self.prefix.path)
         self.assertTrue(out.startswith("host wine"), out); self.assertIn("fsync=unset", out)
 
-    def test_host_stderr_is_copied_to_the_log_and_still_reaches_the_daw(self):
+    def test_host_output_goes_to_the_log_file_itself(self):
+        """Not through a pipe: Node.js inside a plugin cannot open one as its stdout
+        or stderr under Wine ("EINVAL: invalid argument, uv_pipe_open"), and the
+        script that draws UJAM's VG Carbon died before drawing (#50)."""
+        src = yabridge._OUR_LOG
+        self.assertIn('exec >> "$_vstenv_log" 2>&1', src)
+        for gone in ("mkfifo", "tee ", "_vstenv_fifo"): self.assertNotIn(gone, src)
+
+    def test_host_stderr_is_copied_to_the_log(self):
         self.activate()
         _fake_wine(self.prefix.build.root / "bin/wine", "app wine")
         (self.prefix.build.root / "bin/wine").write_text('#!/bin/sh\necho "app wine prefix=$WINEPREFIX fsync=${WINEFSYNC-unset} args=$*"\necho "wine: Unhandled page fault on read access to 0000000000000010 at address 0000000105996612" >&2\n')
         rc, out, err = self.run_host(self.prefix.path)
-        self.assertEqual(rc, 0); self.assertIn("Unhandled page fault", err, "the DAW still sees the host's stderr")
+        self.assertEqual(rc, 0)
         log = self.home / ".local/share/vstenv/logs/plugin-host.log"
         self.assertTrue(log.exists(), "a copy lands in the app's log directory")
         text = log.read_text()
@@ -147,9 +166,9 @@ class PluginWineTest(unittest.TestCase):
         with mock.patch.object(yabridge, "PLUGIN_ENV_FILE", self.home / ".local/share/vstenv/plugin-host-env"):
             yabridge.write_plugin_env([("/x/VST3/Squash.vst3", yabridge.HIDE_WINE_VERSION)])
         env = {"HOME": str(self.home), "PATH": f"{self.hostbin}:/usr/bin:/bin", "WINEPREFIX": str(self.prefix.path)}
-        cp = subprocess.run([str(self.launcher), "VST3", "/x/VST3/Squash.vst3/Contents/x86_64-win/Squash.vst3"], env=env, capture_output=True, text=True)
+        cp = self.launch([str(self.launcher), "VST3", "/x/VST3/Squash.vst3/Contents/x86_64-win/Squash.vst3"], env)
         self.assertIn("hide=1", cp.stdout)
-        cp = subprocess.run([str(self.launcher), "VST3", "/x/VST3/TH-U.vst3"], env=env, capture_output=True, text=True)
+        cp = self.launch([str(self.launcher), "VST3", "/x/VST3/TH-U.vst3"], env)
         self.assertIn("hide=unset", cp.stdout)
 
     def test_a_plugins_variable_replaces_what_a_broader_rule_set(self):
@@ -162,9 +181,9 @@ class PluginWineTest(unittest.TestCase):
             yabridge.write_plugin_overrides([("/Steinberg/", "d3d11,dxgi=b")])
             yabridge.write_plugin_env([("/jamstix4.", "WINEDLLOVERRIDES=rtscom=d;d3d11,dxgi=d")])
         env = {"HOME": str(self.home), "PATH": f"{self.hostbin}:/usr/bin:/bin", "WINEPREFIX": str(self.prefix.path)}
-        cp = subprocess.run([str(self.launcher), "VST2", "/x/Steinberg/VstPlugins/jamstix4.dll"], env=env, capture_output=True, text=True)
+        cp = self.launch([str(self.launcher), "VST2", "/x/Steinberg/VstPlugins/jamstix4.dll"], env)
         self.assertIn("dll=rtscom=d;d3d11,dxgi=d ", cp.stdout)
-        cp = subprocess.run([str(self.launcher), "VST2", "/x/Steinberg/VstPlugins/Ozone 9.dll"], env=env, capture_output=True, text=True)
+        cp = self.launch([str(self.launcher), "VST2", "/x/Steinberg/VstPlugins/Ozone 9.dll"], env)
         self.assertIn("dll=d3d11,dxgi=b ", cp.stdout)
 
     def test_plugin_overrides_apply_to_matching_plugins_only(self):
@@ -174,11 +193,11 @@ class PluginWineTest(unittest.TestCase):
         rc, out, _ = self.run_host(self.prefix.path)      # "--version": no plugin path
         self.assertIn("dll=unset", out)
         env = {"HOME": str(self.home), "PATH": f"{self.hostbin}:/usr/bin:/bin", "WINEPREFIX": str(self.prefix.path)}
-        cp = subprocess.run([str(self.launcher), "VST3", "/x/Common Files/VST3/Steinberg/HALion Sonic.vst3"], env=env, capture_output=True, text=True, timeout=30)
+        cp = self.launch([str(self.launcher), "VST3", "/x/Common Files/VST3/Steinberg/HALion Sonic.vst3"], env)
         self.assertIn("dll=d3d11,dxgi=b", cp.stdout)
-        cp = subprocess.run([str(self.launcher), "VST3", "/x/Common Files/VST3/Kontakt 8.vst3"], env={**env, "WINEDLLOVERRIDES": "winemenubuilder.exe=d"}, capture_output=True, text=True, timeout=30)
+        cp = self.launch([str(self.launcher), "VST3", "/x/Common Files/VST3/Kontakt 8.vst3"], {**env, "WINEDLLOVERRIDES": "winemenubuilder.exe=d"})
         self.assertIn("dll=winemenubuilder.exe=d ", cp.stdout, "other plugins keep the DAW's overrides untouched"); self.assertNotIn("d3d11", cp.stdout)
-        cp = subprocess.run([str(self.launcher), "VST3", "/x/Steinberg/y.vst3"], env={**env, "WINEDLLOVERRIDES": "winemenubuilder.exe=d"}, capture_output=True, text=True, timeout=30)
+        cp = self.launch([str(self.launcher), "VST3", "/x/Steinberg/y.vst3"], {**env, "WINEDLLOVERRIDES": "winemenubuilder.exe=d"})
         self.assertIn("dll=winemenubuilder.exe=d;d3d11,dxgi=b", cp.stdout, "appended to what the DAW set")
 
     def test_host_is_quiet_unless_the_daw_asks_for_debug_output(self):

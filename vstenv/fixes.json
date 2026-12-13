@@ -76,6 +76,25 @@
       "fixed_in": "0.1.243",
       "issue": 50,
       "note": "The UJAM App said \"Could not connect to Installation Service\" and could not install plugins: its Install Service could not be set up under Wine. VST Environment now sets it up and starts it."
+    },
+    {
+      "names": [
+        "VG-CARBON",
+        "VG Carbon"
+      ],
+      "status": "fixed",
+      "fixed_in": "0.1.248",
+      "issue": 50,
+      "note": "The window stayed black. UJAM's plugins draw their interface with a small script that could not start under Wine (it could not write its output); the plugin host's output now goes where it can."
+    },
+    {
+      "names": [
+        "Finisher Micro"
+      ],
+      "status": "fixed",
+      "fixed_in": "0.1.248",
+      "issue": 50,
+      "note": "Expected to be fixed by the same change as VG Carbon (UJAM's interface script could not start); not yet confirmed."
     }
   ]
 }

@@ -428,8 +428,15 @@ fi
 
 # Wine prints its crash report ("Unhandled exception ... at address ...") on the
 # plugin host's stderr, which yabridge relays to the DAW's stderr, i.e. usually
-# nowhere the user can see. The launcher tees that stream into the app's log
-# directory (bounded), so a plugin crash always leaves a trace to read.
+# nowhere the user can see. The launcher sends the host's stdout and stderr to
+# the app's log directory (bounded), so a plugin crash always leaves a trace.
+#
+# Both go to the file itself, not through a pipe: Node.js inside a plugin
+# cannot open a pipe Wine was handed from Linux as its stdout or stderr
+# ("EINVAL: invalid argument, uv_pipe_open"), so the script that draws UJAM's
+# plugins (VG Carbon, Finisher Micro: #50) died at its first console.log and the
+# window stayed black. Until v0.1.248 stderr went through a fifo and tee, which
+# also handed it on to the DAW; a file is what Node opens without complaint.
 LAUNCHER_LOG_MARK = "# vstenv: keep a copy of the plugin host's stderr (Wine's crash report goes there)"
 _UPSTREAM_EXEC = 'exec "$WINELOADER" "$apppath" "$@"\n'
 _OUR_LOG = f'''{LAUNCHER_LOG_MARK}
@@ -437,15 +444,9 @@ _vstenv_logdir="${{XDG_DATA_HOME:-$HOME/.local/share}}/vstenv/logs"
 if [ -n "$HOME" ] && mkdir -p "$_vstenv_logdir" 2>/dev/null && [ -w "$_vstenv_logdir" ]; then
     _vstenv_log="$_vstenv_logdir/plugin-host.log"
     if [ -f "$_vstenv_log" ] && [ "$(wc -c 2>/dev/null < "$_vstenv_log" || echo 0)" -gt 4000000 ]; then mv -f "$_vstenv_log" "$_vstenv_log.1"; fi
-    _vstenv_fifo="$(mktemp -u "${{TMPDIR:-/tmp}}/vstenv-host.XXXXXX")"
-    if mkfifo -m 600 "$_vstenv_fifo" 2>/dev/null; then
-        printf '\\n== %s pid %s: %s\\n' "$(date '+%F %T')" "$$" "$*" >> "$_vstenv_log"
-        # Every Wine process the host starts inherits fd 2 (a first client brings up
-        # wineserver and the prefix services), so this tee lives until the last of
-        # them exits and their stderr lands here too; WINEDEBUG keeps that small.
-        tee -a "$_vstenv_log" < "$_vstenv_fifo" >&2 &
-        exec 2> "$_vstenv_fifo"
-        rm -f "$_vstenv_fifo"
+    if printf '\\n== %s pid %s: %s\\n' "$(date '+%F %T')" "$$" "$*" >> "$_vstenv_log" 2>/dev/null; then
+        # A regular file, not a pipe (Node.js in a plugin cannot open a pipe: see yabridge.py)
+        exec >> "$_vstenv_log" 2>&1
     fi
 fi
 {_UPSTREAM_EXEC}'''
