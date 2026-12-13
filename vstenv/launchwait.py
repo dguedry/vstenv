@@ -114,6 +114,7 @@ def hand_over_new_schemes(p, pids, checks=None, sleep=time.sleep) -> list[str]:
     return done
 
 SERVICE_CHECK_EVERY = 10          # seconds
+SERVICE_CHECK_SOON = (3, 120)     # every 3 s for the first two minutes: the UJAM App waits 8 s for its service
 SERVICE_CHECK_FOR = 30 * 60       # a program's first half hour
 
 def register_new_services(p, pids, every=SERVICE_CHECK_EVERY, limit=SERVICE_CHECK_FOR, sleep=time.sleep) -> list[str]:
@@ -123,7 +124,8 @@ def register_new_services(p, pids, every=SERVICE_CHECK_EVERY, limit=SERVICE_CHEC
     from . import winsw
     done, waited = [], 0
     while waited < limit:
-        sleep(every); waited += every
+        step = SERVICE_CHECK_SOON[0] if waited < SERVICE_CHECK_SOON[1] else every
+        sleep(step); waited += step
         if not pids(): break
         try: done += winsw.ensure(p, clean=False)
         except Exception: pass
