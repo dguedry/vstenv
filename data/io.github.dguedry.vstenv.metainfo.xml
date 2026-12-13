@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.247" date="2026-12-13">
+      <description>
+        <p>A search box on every tab: Install, Health and Progress filter their rows too</p>
+      </description>
+    </release>
     <release version="0.1.246" date="2026-12-13">
       <description>
         <p>A program's Wine output is kept in logs/program-&lt;exe&gt;.log (the launch before as .log.1)</p>
