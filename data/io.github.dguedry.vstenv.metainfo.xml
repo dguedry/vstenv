@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.249" date="2026-12-13">
+      <description>
+        <p>Wine: a program no longer closes when the shared cursor-clipping window has gone</p>
+      </description>
+    </release>
     <release version="0.1.248" date="2026-12-13">
       <description>
         <p>UJAM plugins draw (VG Carbon was black): the plugin host's output goes to its log file, not through a pipe (#50)</p>
