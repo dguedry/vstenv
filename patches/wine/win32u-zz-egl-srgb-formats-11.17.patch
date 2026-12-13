@@ -1,0 +1,115 @@
+win32u, winex11: offer sRGB-capable pixel formats on the EGL OpenGL backend.
+
+Wine 11.17 draws OpenGL through EGL on X11 by default, and its EGL format list
+marks every format as not sRGB-capable ("TODO: Support SRGB surfaces and enable
+the attribute").  wglChoosePixelFormatARB matches
+WGL_FRAMEBUFFER_SRGB_CAPABLE_ARB exactly, so a program that asks for an
+sRGB-capable format gets no format at all, and its context creation fails.
+
+baseview, the window library under most Rust audio plugins (nih-plug with egui,
+iced or vizia), asks for one by default (GlConfig::srgb = true) and panics:
+"Could not create OpenGL context: CreationFailed(())".  The panic ends the
+plugin host ("virtual_setup_exception stack overflow"), and the DAW reports a
+crash: Nyasynth, issue #50.
+
+Upstream fixed this after 11.17 the same way: one more alias per EGL config,
+double-buffered and sRGB-capable, whose window surface is made with
+EGL_GL_COLORSPACE_SRGB.  This is that change for 11.17.  The alias goes before
+the offscreen one, so the existing format numbers and what the other requests
+pick do not change.  If a display refuses the colorspace attribute the surface
+is made without it.
+
+Tested with a program that follows baseview's steps (temporary context,
+wglChoosePixelFormatARB with sRGB = 1, a 3.2 core context) on NVIDIA 580 and on
+Mesa llvmpipe: before, 0 formats and no context; after, a format, a context,
+and a 0.5 clear reads back 188 with GL_FRAMEBUFFER_SRGB on.  Requests with
+sRGB = 0 pick the same format as before (71 on NVIDIA, 54 on Mesa).
+
+--- a/dlls/win32u/opengl.c
++++ b/dlls/win32u/opengl.c
+@@ -1074,12 +1074,20 @@
+     return display_funcs.p_eglGetProcAddress( name );
+ }
+ 
+-/* list of flags with which each EGL config will be combined */
+-static const UINT pixel_format_flags[] =
++/* list of flags with which each EGL config will be combined.
++ * The sRGB entry is what a program gets when it asks for WGL_FRAMEBUFFER_SRGB_CAPABLE_ARB:
++ * without it no format matched and the request failed (the driver makes the window
++ * surface with an sRGB colorspace for these formats). */
++static const struct pixel_format_flags
+ {
+-    PFD_SUPPORT_GDI,
+-    PFD_DOUBLEBUFFER,
+-    0, /* offscreen */
++    UINT flags;
++    BOOL srgb;
++} pixel_format_flags[] =
++{
++    { .flags = PFD_SUPPORT_GDI, .srgb = FALSE },
++    { .flags = PFD_DOUBLEBUFFER, .srgb = FALSE },
++    { .flags = PFD_DOUBLEBUFFER, .srgb = TRUE },
++    { .flags = 0, /* offscreen */ .srgb = FALSE },
+ };
+ 
+ static UINT egldrv_init_pixel_formats( UINT *onscreen_count )
+@@ -1131,8 +1139,9 @@
+     return ARRAY_SIZE(pixel_format_flags) * count;
+ }
+ 
+-static BOOL describe_egl_config( EGLConfig config, struct wgl_pixel_format *fmt, UINT flags )
++static BOOL describe_egl_config( EGLConfig config, struct wgl_pixel_format *fmt, const struct pixel_format_flags *alias )
+ {
++    UINT flags = alias->flags;
+     const struct opengl_funcs *funcs = &display_funcs;
+     struct egl_platform *egl = &display_egl;
+     EGLint value, surface_type;
+@@ -1252,8 +1261,7 @@
+     fmt->bind_to_texture_rectangle_rgb = GL_TRUE;
+     fmt->bind_to_texture_rectangle_rgba = GL_TRUE;
+ 
+-    /* TODO: Support SRGB surfaces and enable the attribute */
+-    fmt->framebuffer_srgb_capable = GL_FALSE;
++    fmt->framebuffer_srgb_capable = alias->srgb;
+ 
+     fmt->float_components = GL_FALSE;
+ 
+@@ -1268,7 +1276,7 @@
+     int count = egl->config_count;
+ 
+     if (--format < 0 || format >= ARRAY_SIZE(pixel_format_flags) * count) return FALSE;
+-    return describe_egl_config( egl->configs[format % count], desc, pixel_format_flags[format / count] );
++    return describe_egl_config( egl->configs[format % count], desc, &pixel_format_flags[format / count] );
+ }
+ 
+ static void egldrv_init_extensions( struct opengl_funcs *funcs, BOOLEAN extensions[GL_EXTENSION_COUNT] )
+--- a/dlls/winex11.drv/opengl.c
++++ b/dlls/winex11.drv/opengl.c
+@@ -517,7 +517,9 @@
+ 
+ static BOOL x11drv_egl_surface_create( struct client_surface *client, int format, struct opengl_drawable **drawable )
+ {
++    static const EGLint srgb_attribs[] = { EGL_GL_COLORSPACE, EGL_GL_COLORSPACE_SRGB, EGL_NONE };
+     struct x11drv_client_surface *surface = impl_from_client_surface( client );
++    struct wgl_pixel_format desc;
+     struct gl_drawable *gl;
+ 
+     if (!(gl = opengl_drawable_create( sizeof(*gl), &x11drv_egl_surface_funcs, format, client ))) return FALSE;
+@@ -527,8 +529,15 @@
+     opengl_drawable_map_buffer( &gl->base, GL_FRONT_AND_BACK, GL_BACK );
+     if (gl->base.stereo) opengl_drawable_map_buffer( &gl->base, GL_FRONT_RIGHT, GL_BACK_RIGHT );
+ 
+-    if (!(gl->base.surface = funcs->p_eglCreateWindowSurface( egl->display, egl_config_for_format( format ),
+-                                                              (void *)surface->window, NULL )))
++    /* An sRGB-capable format gets a surface with an sRGB colorspace, so that GL_FRAMEBUFFER_SRGB
++     * does on it what the program asked the format for.  A display that refuses the attribute
++     * still gets a surface: a program that never turns the conversion on sees no difference. */
++    if (p_egl_describe_pixel_format( format, &desc ) && desc.framebuffer_srgb_capable)
++        gl->base.surface = funcs->p_eglCreateWindowSurface( egl->display, egl_config_for_format( format ),
++                                                            (void *)surface->window, srgb_attribs );
++    if (!gl->base.surface) gl->base.surface = funcs->p_eglCreateWindowSurface( egl->display, egl_config_for_format( format ),
++                                                                               (void *)surface->window, NULL );
++    if (!gl->base.surface)
+     {
+         opengl_drawable_release( &gl->base );
+         return FALSE;

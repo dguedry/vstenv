@@ -94,7 +94,7 @@ CPPFLAGS="-I$HERE/patches/wine/include" ./configure --enable-win64 --disable-tes
 # Every optional part the pinned winex11.so has; a missing -dev package would
 # silently drop one (XInput2 is the mouse, Xcursor the pointer themes).
 for FEATURE in SONAME_LIBXCURSOR SONAME_LIBXI SONAME_LIBXRANDR SONAME_LIBXRENDER SONAME_LIBXFIXES SONAME_LIBXINERAMA \
-               SONAME_LIBXCOMPOSITE SONAME_LIBXXF86VM SONAME_LIBVULKAN SONAME_LIBGL HAVE_X11_EXTENSIONS_XINPUT2_H \
+               SONAME_LIBXCOMPOSITE SONAME_LIBXXF86VM SONAME_LIBVULKAN SONAME_LIBGL SONAME_LIBEGL HAVE_X11_EXTENSIONS_XINPUT2_H \
                SONAME_LIBFREETYPE SONAME_LIBFONTCONFIG HAVE_LINUX_NTSYNC_H; do
     grep -q "^#define $FEATURE" include/config.h || { echo "winex11: $FEATURE not detected; install its -dev package" >&2; exit 1; }
 done

@@ -1191,3 +1191,40 @@ Length 1.00 s → 4.09 s and 33 `WM_INPUT` for a 40-pixel drag; without the patc
 `RelayInclude` = `user32.RegisterRawInputDevices;user32.ClipCursor;user32.SetCursorPos`
 in the prefix, then count `msg=WM_INPUT` in the host log during a drag.
 Upstream: not filed; same check as every patch at a Wine bump.
+
+## win32u-zz-egl-srgb-formats-<version>.patch (also changes winex11.so)
+
+Nyasynth (issue #50) crashed the DAW when it was added: `thread 'unnamed'
+panicked at 'Could not create OpenGL context: CreationFailed(())'` from
+baseview's `src/win/window.rs`, then `virtual_setup_exception stack overflow`.
+
+Wine 11.17 uses EGL for OpenGL on X11 by default, and its EGL pixel-format list
+marks every format as not sRGB-capable. `wglChoosePixelFormatARB` matches
+`WGL_FRAMEBUFFER_SRGB_CAPABLE_ARB` exactly, so asking for an sRGB-capable
+format returns no format, and the context cannot be made. baseview asks for
+one by default (`GlConfig::srgb = true`), so this is every Rust plugin whose
+window comes from baseview with OpenGL and the default settings (nih-plug with
+egui, iced, vizia), on every graphics card. The old GLX backend
+(`UseEGL=N`) has the opposite gap on NVIDIA, where every on-screen format is
+sRGB-capable and a request for sRGB = 0 matches nothing, so switching backends
+is not the fix.
+
+The patch is upstream's later change, cut down to 11.17: one more alias per EGL
+config that is double-buffered and sRGB-capable, and winex11 makes the window
+surface of such a format with `EGL_GL_COLORSPACE_SRGB` (without it, if the
+display refuses the attribute). The alias sits before the offscreen one, so
+existing format numbers stay.
+
+Tested with a small program that follows baseview's steps (temporary context,
+`wglChoosePixelFormatARB` with sRGB = 1, a 3.2 core context), on NVIDIA 580 and
+on Mesa llvmpipe (forced with `__EGL_VENDOR_LIBRARY_FILENAMES`), and on a bare
+Xvfb: 0 formats and no context before; a format, a context and a working
+conversion (a 0.5 clear reads back 188 with `GL_FRAMEBUFFER_SRGB` on) after.
+Requests with sRGB = 0 pick the same format as before. Not tested with Nyasynth
+itself. Upstream has this (master, `pixel_format_flags` with `.srgb`): drop the
+patch at the next Wine bump.
+
+The `libEGL warning: pci id for fd N: 10de:…, driver (null)` and `failed to
+create dri2 screen` lines in a host log are not this bug and not a fault: Wine
+lists every EGL device at start, and Mesa prints them for an NVIDIA card even
+when NVIDIA's own EGL is the one in use.
