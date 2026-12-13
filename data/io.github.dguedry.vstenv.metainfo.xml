@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.245" date="2026-12-13">
+      <description>
+        <p>Update check: a release later the same day is offered (latest.json is read again hourly between daily asks)</p>
+      </description>
+    </release>
     <release version="0.1.244" date="2026-12-13">
       <description>
         <p>While a program is open, new WinSW services are looked for every 3 s for its first two minutes (the UJAM App waits 8 s for its service)</p>
