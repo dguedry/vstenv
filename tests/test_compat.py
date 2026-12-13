@@ -282,6 +282,30 @@ class CompatTest(unittest.TestCase):
             self.assertNotIn("email", self.sent[-1][2])
             self.assertNotIn("notify", compat.my_vote("VST3", "Good Synth"))
 
+    def test_a_crash_answer_may_carry_the_plugins_own_log_scrubbed(self):
+        from unittest import mock
+        home = str(Path.home())
+        self.write_log("plugin-host.log", [
+            f"== {stamp(time.time() - 60)} pid 40: VST3 {self.bad} /run/user/1000/yabridge-Bad-x 39",
+            "another plugin's lines",
+            f"== {stamp(time.time() - 50)} pid 41: VST3 {self.good} /run/user/1000/yabridge-Good-x 40",
+            f"0024:err:seh:crash in {home}/thing for someone@example.org", "last line",
+            f"== {stamp(time.time() - 40)} pid 42: VST2 {self.vst2}", "the old delay's lines"])
+        log = compat.crash_log("VST3", "good synth", self.logs)
+        self.assertIn("err:seh:crash", log); self.assertTrue(log.rstrip().endswith("last line"))
+        self.assertNotIn("another plugin", log); self.assertNotIn("old delay", log)
+        self.assertNotIn(home, log); self.assertNotIn("someone@example.org", log)
+        self.assertEqual(compat.crash_log("App", "Native Access", self.logs), "")
+        self.assertEqual(compat.crash_log("VST3", "Never Loaded", self.logs), "")
+        checkin.STATE.parent.mkdir(parents=True, exist_ok=True)
+        checkin.STATE.write_text(json.dumps({"id": "c" * 32, "day": checkin._today()}))
+        compat.vote(self.p, "VST3", "Good Synth", "broken", "crash", log=log)
+        self.assertEqual(self.sent[-1][2]["log"], log)
+        compat.vote(self.p, "VST3", "Good Synth", "broken", "display", log=log)     # only with "crashes"
+        self.assertNotIn("log", self.sent[-1][2])
+        compat.vote(self.p, "VST3", "Good Synth", "broken", "crash")                # and only when the person said so
+        self.assertNotIn("log", self.sent[-1][2])
+
     def test_no_vote_without_the_count(self):
         checkin.set_enabled(False)
         self.assertFalse(compat.can_vote())

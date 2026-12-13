@@ -388,6 +388,40 @@ def can_vote() -> bool:
     return checkin.enabled()
 
 
+LOG_LIMIT = 60000        # characters of a plugin's log that go with a "crashes" answer: the end, where the crash is
+LOG_SECTIONS = 3         # its last few starts
+_SECTION = re.compile(r"^== \S+ \S+ pid \d+: (VST2|VST3|CLAP) (.+)$")
+
+def crash_log(fmt: str, name: str, log_dir: Path | None = None) -> str:
+    """What the plugin hosts wrote the last few times they loaded this plugin, with the person's
+    name, folders, e-mail addresses and serials removed (report.scrub): what a "crashes" answer
+    may carry, if the person says so. '' for a store app (it has no log of its own) or no log."""
+    if fmt not in ("VST2", "VST3", "CLAP"): return ""
+    log_dir = log_dir or paths.LOGS
+    sections: list[list[str]] = []
+    for f in LOGS:
+        try: fh = open(log_dir / f, encoding="utf-8", errors="replace")
+        except OSError: continue
+        with fh:
+            cur = None
+            for line in fh:
+                if line.startswith("== "):
+                    m = _SECTION.match(line.rstrip("\n"))
+                    cur = None
+                    if m and m.group(1) == fmt:
+                        path = re.sub(r" \S+ \d+$", "", m.group(2))       # "<plugin path> <socket> <host pid>"
+                        try: mine = _name(path, fmt).lower() == name.lower()
+                        except Exception: mine = False
+                        if mine:
+                            cur = [line]; sections.append(cur); del sections[:-LOG_SECTIONS]
+                    continue
+                if cur is not None and sum(map(len, cur)) < 4 * LOG_LIMIT: cur.append(line)
+    if not sections: return ""
+    from . import report
+    text = report.scrub("".join("".join(x) for x in sections))
+    text = "".join(c if c.isprintable() or c in "\n\t" else " " for c in text)
+    return text[-LOG_LIMIT:]
+
 NOTIFY_EMAIL = paths.CONFIG / "notify-email"     # the address last typed for "email me when it's fixed", to offer it again
 
 def notify_email() -> str:
@@ -398,7 +432,7 @@ def looks_like_email(text: str) -> bool:
     return bool(re.fullmatch(r"[^\s@<>\"',;]+@[^\s@<>\"',;]+\.[^\s@<>\"',;.]{2,}", text.strip())) and len(text.strip()) <= 254
 
 def vote(p, fmt: str, name: str, verdict: str, problem: str = "", note: str = "", vendor: str = "", version: str = "",
-         timeout: float = 20, log_dir: Path | None = None, email: str = ""):
+         timeout: float = 20, log_dir: Path | None = None, email: str = "", log: str = ""):
     """Send what the person says ('works', 'broken' with a problem, or 'none' to take it back).
     Raises RuntimeError with a sentence for the person when it cannot be sent."""
     if verdict not in ("works", "broken", "none"): raise ValueError(verdict)
@@ -420,6 +454,7 @@ def vote(p, fmt: str, name: str, verdict: str, problem: str = "", note: str = ""
     if verdict == "broken":
         body["problem"] = problem
         if problem == "other": body["note"] = " ".join(note.replace("/", " ").replace("\\", " ").split())[:200]
+        if problem == "crash" and log: body["log"] = log[-LOG_LIMIT:]      # crash_log(): only when the person said to send it
         email = email.strip()
         if email:        # "email me when it's fixed": kept by the library for that one mail, then deleted
             if not looks_like_email(email): raise RuntimeError("That does not look like an email address")

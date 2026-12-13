@@ -1707,13 +1707,13 @@ class Window(Adw.ApplicationWindow):
             box.append(Gtk.Label(label=said + fix["note"], xalign=0, wrap=True, max_width_chars=44, css_classes=[] if again else ["dim-label"]))
         mail = Gtk.Entry(placeholder_text="you@example.com", max_length=254, input_purpose=Gtk.InputPurpose.EMAIL,
                          text=compat.notify_email() if (mine or {}).get("notify") else "")
-        def send(verdict, problem="", note=""):
+        def send(verdict, problem="", note="", log=""):
             email = mail.get_text().strip() if verdict == "broken" else ""
             if email and not compat.looks_like_email(email):
-                mail.add_css_class("error"); mail.grab_focus(); return
-            pop.popdown()
+                stack.set_visible_child_name("ask"); mail.add_css_class("error"); mail.grab_focus(); return
+            pop.popdown(); stack.set_visible_child_name("ask")
             def work():
-                try: compat.vote(self.prefix, fmt, name, verdict, problem, note, email=email); err = None
+                try: compat.vote(self.prefix, fmt, name, verdict, problem, note, email=email, log=log); err = None
                 except Exception as e: err = str(e)
                 def done():
                     self.toast(err if err else "Thanks: your answer is shared, without your name. You will get one email when a fix is out." if email
@@ -1729,12 +1729,37 @@ class Window(Adw.ApplicationWindow):
         box.append(Gtk.Label(label="What is wrong?", xalign=0, css_classes=["dim-label"], margin_top=6))
         for key, text in compat.PROBLEMS.items():
             if key == "other": continue
-            bt = Gtk.Button(label=text, css_classes=["flat"]); bt.connect("clicked", lambda *_, k=key: send("broken", k)); box.append(bt)
+            bt = Gtk.Button(label=text, css_classes=["flat"]); box.append(bt)
+            bt.connect("clicked", (lambda *_: crashed()) if key == "crash" else (lambda *_, k=key: send("broken", k)))
         entry = Gtk.Entry(placeholder_text="Something else? Type, then Enter", max_length=200)
         entry.connect("activate", lambda e: send("broken", "other", e.get_text()) if e.get_text().strip() else None); box.append(entry)
         if mine is not None:
             back = Gtk.Button(label="Take back my answer", css_classes=["flat"], margin_top=6); back.connect("clicked", lambda *_: send("none")); box.append(back)
-        pop.set_child(box)
+        # "Crashes": a second step offers the plugin's log, which is what lets anyone find the cause.
+        # Nothing of it is sent unless the person says so here.
+        found = {"log": ""}
+        step = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, margin_start=10, margin_end=10, margin_top=10, margin_bottom=10)
+        step.append(Gtk.Label(label=f"Send {name}'s log too?", xalign=0, css_classes=["heading"]))
+        step.append(Gtk.Label(label="It shows what happened just before the crash, which is what we need to find the cause. "
+                                    "Your user name, folders, email addresses and serial numbers are taken out first.",
+                              xalign=0, wrap=True, max_width_chars=44))
+        with_log = Gtk.Button(label="Send with the log", css_classes=["suggested-action"])
+        with_log.connect("clicked", lambda *_: send("broken", "crash", log=found["log"])); step.append(with_log)
+        see = Gtk.Button(label="See the log first…", css_classes=["flat"])
+        see.connect("clicked", lambda *_: (pop.popdown(), self._show_text(f"{name}: the log that would be sent", found["log"],
+                                                                         confirm=lambda: send("broken", "crash", log=found["log"])))); step.append(see)
+        without = Gtk.Button(label="Send without it", css_classes=["flat"]); without.connect("clicked", lambda *_: send("broken", "crash")); step.append(without)
+        def crashed():
+            email = mail.get_text().strip()
+            if email and not compat.looks_like_email(email): mail.add_css_class("error"); mail.grab_focus(); return
+            try: found["log"] = compat.crash_log(fmt, name)
+            except Exception: found["log"] = ""
+            if found["log"]: stack.set_visible_child_name("log")
+            else: send("broken", "crash")                # a store app, or nothing logged: there is nothing to offer
+        stack = Gtk.Stack(vhomogeneous=False, hhomogeneous=True, interpolate_size=True)
+        stack.add_named(box, "ask"); stack.add_named(step, "log")
+        pop.connect("closed", lambda *_: stack.set_visible_child_name("ask"))
+        pop.set_child(stack)
         return b
     def _draw_store_votes(self):
         """A "Works?" button on every program's row on the Programs page and on each store app's
