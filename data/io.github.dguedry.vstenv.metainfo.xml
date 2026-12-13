@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.246" date="2026-12-13">
+      <description>
+        <p>A program's Wine output is kept in logs/program-&lt;exe&gt;.log (the launch before as .log.1)</p>
+      </description>
+    </release>
     <release version="0.1.245" date="2026-12-13">
       <description>
         <p>Update check: a release later the same day is offered (latest.json is read again hourly between daily asks)</p>
