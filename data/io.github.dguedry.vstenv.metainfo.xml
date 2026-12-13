@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.236" date="2026-12-13">
+      <description>
+        <p>Works?: an optional "email me when it's fixed" beside a "does not work" answer; the sharing question says it also shows us what to fix first</p>
+      </description>
+    </release>
     <release version="0.1.235" date="2026-12-13">
       <description>
         <p>The Works page and the Works? button know about the Mastering The Mix fix, so people who said it was broken are asked again</p>
