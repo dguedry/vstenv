@@ -133,17 +133,20 @@ class LaunchHintTest(unittest.TestCase):
         body = self.src[start:start + 1200]
         self.assertIn("host_exes", body)
 
-    def test_the_hint_names_the_menu_item_not_a_variable(self):
+    def test_the_hint_names_the_settings_not_a_variable(self):
         """Setup is run from the app; a Flatpak user has nowhere to type an
-        environment variable."""
+        environment variable. One program's own setting is named first, the
+        switch for every store app second."""
         start = self.src.index("def _webview2_hint")
-        body = self.src[start:start + 1400]
+        body = self.src[start:start + 1800]
         self.assertIn("SOFTWARE_GL_LABEL", body)
         self.assertNotIn("SOFTWARE_GL_ENV", body)
+        self.assertLess(body.index("browser_software_gl']"), body.index("SOFTWARE_GL_LABEL"))
 
-    def test_the_menu_has_the_toggle(self):
-        self.assertIn('"app.softgl"', self.src)
-        self.assertIn('new_stateful("softgl"', self.src)
+    def test_the_switch_is_under_health_not_in_the_menu(self):
+        self.assertNotIn('"app.softgl"', self.src)
+        start = self.src.index("def build_health")
+        self.assertIn("softgl_switch", self.src[start:start + 3500])
 
     def test_it_shows_once_per_session(self):
         start = self.src.index("def _webview2_hint")

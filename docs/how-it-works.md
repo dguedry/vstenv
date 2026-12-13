@@ -77,8 +77,8 @@ the program does and what the app does about it.
   half-drawn flicker the presentation flags fix: the window downloads its page
   and then stays blank, white turning black, taking no input. Reported on
   Fedora 44 with the niri compositor (Wayland/XWayland) on an AMD RX 9070 XT,
-  where software GL rendered it correctly. Switch on **Software rendering for
-  WebView2 apps** in the app's ☰ menu (or `vstenv webview2 software-gl on`)
+  where software GL rendered it correctly. Switch on **Health ▸ Repair ▸ Store app
+  windows stay blank on this computer** (or `vstenv webview2 software-gl on`)
   and start the app again: every WebView2 host gets
   `--use-gl=swiftshader --enable-unsafe-swiftshader --disable-gpu`, with no
   setup run needed. Off by default because it costs GPU rendering and these
@@ -419,11 +419,11 @@ Health lists every check behind these; when one fails it names the fix.
   scrubbed diagnostic report to attach to a bug.
 - **The ☰ menu** — *Re-run setup / repair* (the whole setup again, safe to
   repeat; it is how fixes from an update reach an existing prefix), *Update the
-  app menu* (desktop entries for the programs), *Software rendering for WebView2
-  apps* (a checkbox: on stacks where a WebView2 window never paints, see
-  "What needs help",
-  it switches those apps to software GL on the spot, no setup run needed; off
-  by default because it costs GPU rendering), and *About*.
+  app menu* (desktop entries for the programs), *What works for other users* (the list on
+  stagerig.org), and *About*. The switch for stacks where a WebView2 window
+  never paints is under Health ▸ Repair (see "What needs help"): it switches
+  those apps to software GL on the spot, no setup run needed; off by default
+  because it costs GPU rendering.
 
 Bridged plugins land in `~/.vst/yabridge`, `~/.vst3/yabridge` and
 `~/.clap/yabridge`; point your DAW there if it does not scan them already. They

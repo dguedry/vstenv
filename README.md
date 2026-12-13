@@ -201,8 +201,10 @@ StageRig on video:
 Known problems and what to do:
 
 - **A store app's window stays white or black** (on some graphics drivers):
-  switch on ☰ → **Software rendering for WebView2 apps**, then start the store
-  app again.
+  press **Troubleshoot** beside it on the Programs page and set **Software
+  rendering for its browser window** to On, then start it again. If several
+  store apps do it, switch on **Health ▸ Repair ▸ Store app windows stay blank
+  on this computer** instead.
 - **On GNOME, a program starts but its window never appears**, and then no
   other Windows window appears either: this is a GNOME problem the app can't
   fix. Log out and back in.

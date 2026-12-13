@@ -154,7 +154,7 @@ POLICY_KEY = r"HKLM\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserA
 SOFTWARE_GL_FLAGS = "--use-gl=swiftshader --enable-unsafe-swiftshader --disable-gpu"
 SOFTWARE_GL_ENV = "VSTENV_WEBVIEW2_SOFTWARE_GL"
 SETTINGS = "vstenv-webview2.json"          # in drive_c, like the DXVK marker
-SOFTWARE_GL_LABEL = "Software rendering for WebView2 apps"   # the menu item's name
+SOFTWARE_GL_LABEL = "Store app windows stay blank on this computer"   # the switch under Health ▸ Repair
 
 def _settings(p: Prefix | None) -> dict:
     if p is None: return {}

@@ -251,8 +251,8 @@ def run(p: wine.Prefix | None = None, on_check=None) -> list[Check]:
             c.append(Check("WebView2 software rendering", True,
                            f"on ({webview2.SOFTWARE_GL_LABEL} is switched on)" if on else
                            "off — if a WebView2 window never paints (white then black, no input), "
-                           f"switch on '{webview2.SOFTWARE_GL_LABEL}' in the app menu",
-                           fix="" if on else "vstenv webview2 software-gl on  (or the app menu)"))
+                           f"switch on Health \u25b8 Repair \u25b8 '{webview2.SOFTWARE_GL_LABEL}'",
+                           fix="" if on else "vstenv webview2 software-gl on  (or the switch under Health)"))
     rd = runtimedir.status()
     c.append(Check("other Wine builds can start (runtime folder is private)", rd["ok"],
                    f"{rd['path']} is mode {rd['mode']}" + ("" if rd["ours"] else ", owned by another user")

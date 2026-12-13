@@ -116,9 +116,9 @@ _HIDE_WINE_TEXT = {"auto": "What the app detected: on for Minimal Audio's plugin
 _DND_TEXT = {"auto": "Off. Dropping files onto plugins, and dragging sounds or MIDI out of them, already works in most DAWs.",
              "on": "Try it when files you drop onto the plugin never arrive. Known in REAPER: its own window catches the drop, and this hands it to the plugin instead.",
              "off": "The DAW's window keeps its own drag and drop."}
-_GL_TEXT = {"auto": "Hardware rendering with the full-frame presentation flags, unless the prefix-wide switch in the menu is on.",
+_GL_TEXT = {"auto": "Drawn by the graphics card, unless the switch for every store app under Health \u25b8 Repair is on.",
             "on": "The embedded browser draws in software. Try it when its window stays blank or black.",
-            "off": "Hardware rendering, whatever the prefix-wide switch says."}
+            "off": "Drawn by the graphics card, whatever the switch under Health says."}
 _HIDE_WINE_PROGRAM_TEXT = {"auto": "Off.",
                            "on": "Try it for a program whose panels or artwork stay empty (JUCE 8.0.13 or later). Never for iLok-protected programs: they stop working.",
                            "off": "The program can see it runs under Wine."}
@@ -453,9 +453,7 @@ class Window(Adw.ApplicationWindow):
         tv = Adw.ToolbarView(); self.toasts.set_child(tv)
         self.stack = Adw.ViewStack()
         header = Adw.HeaderBar(); switcher = Adw.ViewSwitcherTitle(stack=self.stack, title=TITLE); header.set_title_widget(switcher)
-        from . import webview2
         m = Gio.Menu(); m.append("Re-run setup / repair", "app.setup"); m.append("Update the app menu", "app.menu")
-        m.append(webview2.SOFTWARE_GL_LABEL, "app.softgl")
         m.append("Copy to another computer…", "app.copyto"); m.append("Copy from another computer…", "app.copyfrom")
         m.append("Remove the environment…", "app.teardown"); m.append("What works for other users", "app.works"); m.append("Change Log", "app.changelog"); m.append("About", "app.about")
         header.pack_end(Gtk.MenuButton(icon_name="open-menu-symbolic", menu_model=m))
@@ -1061,14 +1059,14 @@ class Window(Adw.ApplicationWindow):
             programs.watch_plugins(self.prefix, proc, lambda: ui(lambda: self.after_change(f"Bridging new plugins from {prog.name}", later="bridge")))
             ui(lambda: self.after_change(f"Bridging plugins after {prog.name}", later="bridge"))
         threading.Thread(target=watch, daemon=True).start()
-    def set_software_gl(self, action, on):
-        """The menu checkbox: switch software GL for WebView2 apps and rewrite
-        their flags now, so the next launch has them -- no setup run needed."""
+    def set_software_gl(self, on):
+        """Health ▸ Repair's switch: software GL for every WebView2 app, their
+        flags rewritten now, so the next launch has them -- no setup run needed."""
         from . import webview2
-        if self.prefix is None: self.toast("Run setup first"); return
+        if on == webview2.software_gl(self.prefix): return            # the switch being put back, or shown
+        if self.prefix is None: self.toast("Run setup first"); self.softgl_switch.set_active(False); return
         def work(r):
             done = webview2.set_software_gl(self.prefix, on, r)
-            ui(lambda: action.set_state(GLib.Variant.new_boolean(on)))
             if done: self.toast(webview2.restart_note(done), 8)
         self.run_bg(f"{webview2.SOFTWARE_GL_LABEL}: {'on' if on else 'off'}", work)
 
@@ -1144,10 +1142,14 @@ class Window(Adw.ApplicationWindow):
             if exe not in set(webview2.host_exes(self.prefix)): return
         except Exception:
             return
+        try:
+            if recipes.effective(self.prefix, "programs", exe)["browser_software_gl"][0] == "on": return
+        except Exception:
+            pass
         self._wv2_hinted = True
         GLib.timeout_add_seconds(12, lambda: (self.toast(
-            f"If its window stays blank, close it and switch on '{webview2.SOFTWARE_GL_LABEL}' "
-            "in the \u2630 menu, then open it again.", 12), False)[1])
+            f"If its window stays blank, close it, press Troubleshoot beside it and set '{recipes.KNOB_LABEL['browser_software_gl']}' to On. "
+            f"If several apps do it: Health \u25b8 Repair \u25b8 '{webview2.SOFTWARE_GL_LABEL}'.", 15), False)[1])
 
     def uninstall_program(self, prog):
         """Confirm first: the trash icon sits next to Run, and a mis-click here
@@ -1643,6 +1645,15 @@ class Window(Adw.ApplicationWindow):
         g.add(_row(CLOSE_HELPERS, "When a vendor’s update says a file is in use or access is denied. "
                    "Stops background helpers such as Arturia’s Software Center Agent; plugins in a DAW are left alone.",
                    "process-stop-symbolic", self.close_vendor_helpers))
+        from . import webview2
+        # For a computer whose graphics cannot paint any embedded browser window; one program alone has the same in its Troubleshoot window
+        self.softgl_switch = Adw.SwitchRow(title=webview2.SOFTWARE_GL_LABEL,
+                                           subtitle="Turn on when several vendor store apps open to a white or black window that takes no clicks. Their pages "
+                                                    "are then drawn without the graphics card: a little slower, but it works where the fast way does not. "
+                                                    "If only one app does it, use Troubleshoot beside it on the Programs page.")
+        b = wine.installed_build()      # self.prefix is set after the pages are built: read the setting from the prefix on disk
+        self.softgl_switch.set_active(webview2.software_gl(wine.Prefix(paths.PREFIX, b) if b else None))
+        self.softgl_switch.connect("notify::active", lambda sw, *_: self.set_software_gl(sw.get_active())); g.add(self.softgl_switch)
         page.add(g)
         g = Adw.PreferencesGroup(title="Audio", description="Programs already get sound through Wine's normal audio. WineASIO is an extra for programs "
                                  "that only use ASIO (Cubase) when you need less delay or more channels.")
@@ -1968,14 +1979,6 @@ class App(Adw.Application):
         # and .msi, so a double-clicked installer arrives here as a file to open
         # rather than being ignored.
         super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.HANDLES_OPEN)
-        # A checkbox in the menu: on some stacks a WebView2 window never paints
-        # without software GL (see webview2.SOFTWARE_GL_FLAGS). Setting, not
-        # setup -- flipping it rewrites the apps' flags right away.
-        from . import webview2
-        b = wine.installed_build()      # no window yet: read the setting from the prefix on disk
-        sg = Gio.SimpleAction.new_stateful("softgl", None, GLib.Variant.new_boolean(
-            webview2.software_gl(wine.Prefix(paths.PREFIX, b) if b else None)))
-        sg.connect("change-state", lambda act, val: self.win.set_software_gl(act, val.get_boolean())); self.add_action(sg)
         for name, cb in (("setup", lambda *_: self.win.run_setup()), ("about", self.about), ("changelog", lambda *_: self.win.show_changelog()), ("works", lambda *_: self.win.open_works_page()), ("teardown", lambda *_: self.win.remove_environment()),
                          ("copyto", lambda *_: self.win.copy_to()), ("copyfrom", lambda *_: self.win.copy_from()),
                          ("menu", lambda *_: self.win.run_bg("Updating the app menu", lambda r: menu.sync(self.win.prefix, r)))):
