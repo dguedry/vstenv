@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.232" date="2026-12-13">
+      <description>
+        <p>Roland Cloud Manager opens again: a login-time shortcut made Open start its background service instead of the Manager</p>
+      </description>
+    </release>
     <release version="0.1.231" date="2026-12-12">
       <description>
         <p>A step that overruns is really stopped; link types you already open with another program stay with it; the password for a copy over the network no longer shows in the process list (also: release.sh no longer causes a second release, a pip install ships the tab icons)</p>
