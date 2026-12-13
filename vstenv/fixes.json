@@ -3,6 +3,17 @@
   "fixes": [
     {
       "names": [
+        "Mastering The Mix Installer Manager"
+      ],
+      "formats": [
+        "App"
+      ],
+      "status": "fixed",
+      "fixed_in": "0.1.234",
+      "note": "Activation stopped with error 28, \"enable the network adapters\". Its copy protection asks Windows for a list of network adapters that Wine did not have; Wine now has it. Not yet confirmed with a real licence."
+    },
+    {
+      "names": [
         "Nyasynth"
       ],
       "status": "fixed",
