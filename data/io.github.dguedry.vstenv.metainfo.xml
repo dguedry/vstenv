@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.241" date="2026-12-13">
+      <description>
+        <p>fixes.json: Trash (iZotope's first Trash) listed under the Tahoma fix, not yet confirmed</p>
+      </description>
+    </release>
     <release version="0.1.240" date="2026-12-13">
       <description>
         <p>The switch for blank store app windows moved from the menu to Health &gt; Repair and says what it is for; the blank-window hint names the app's own Troubleshoot setting first</p>
