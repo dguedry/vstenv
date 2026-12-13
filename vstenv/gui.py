@@ -809,7 +809,8 @@ class Window(Adw.ApplicationWindow):
         # Asked once (compat.should_ask): one line, two buttons, never again whatever the answer
         self.share_strip = Gtk.Revealer(reveal_child=False)
         strip = Gtk.Box(spacing=12, margin_start=12, margin_end=12, margin_top=8, margin_bottom=8)
-        strip.append(Gtk.Label(label="Your plugins and apps work here. Want to help others see which ones work with VST Environment?",
+        strip.append(Gtk.Label(label="Share which of your plugins and apps work here? It shows others what works with VST Environment, "
+                                     "and shows us which ones to look into and fix first.",
                                wrap=True, xalign=0, hexpand=True))
         b = Gtk.Button(label="Share…", css_classes=["suggested-action"], valign=Gtk.Align.CENTER)
         b.connect("clicked", lambda *_: (self.share_strip.set_reveal_child(False), self.show_compat_preview(ask=True))); strip.append(b)
@@ -1661,8 +1662,9 @@ class Window(Adw.ApplicationWindow):
         self.count_switch.set_active(checkin.enabled())
         self.count_switch.connect("notify::active", lambda sw, *_: self.on_count_switch()); g.add(self.count_switch)
         self.compat_switch = Adw.SwitchRow(title="Share which plugins and apps work",
-                                           subtitle="Helps others see which Windows plugins and vendor apps work with VST Environment. Sends each one's "
-                                                    "name, maker, version and whether it works, never its folder. Off until you turn it on.")
+                                           subtitle="Helps others see which Windows plugins and vendor apps work with VST Environment, and tells us which "
+                                                    "ones to look into and fix first. Sends each one's name, maker, version and whether it works, "
+                                                    "never its folder. Off until you turn it on.")
         self.compat_switch.set_active(compat.enabled()); self.compat_switch.set_sensitive(checkin.enabled())
         self.compat_switch.connect("notify::active", lambda sw, *_: self.on_compat_switch()); g.add(self.compat_switch)
         g.add(_row("See what is shared", "The exact list the switch above sends.", "document-properties-symbolic", self.show_compat_preview))
@@ -1703,18 +1705,28 @@ class Window(Adw.ApplicationWindow):
             said = (f"You said it did not work. A fix came in version {fix['fixed_in']}: " if again
                     else f"Fixed in version {fix['fixed_in']}: " if fix["status"] == "fixed" else "Known problem: ")
             box.append(Gtk.Label(label=said + fix["note"], xalign=0, wrap=True, max_width_chars=44, css_classes=[] if again else ["dim-label"]))
+        mail = Gtk.Entry(placeholder_text="you@example.com", max_length=254, input_purpose=Gtk.InputPurpose.EMAIL,
+                         text=compat.notify_email() if (mine or {}).get("notify") else "")
         def send(verdict, problem="", note=""):
+            email = mail.get_text().strip() if verdict == "broken" else ""
+            if email and not compat.looks_like_email(email):
+                mail.add_css_class("error"); mail.grab_focus(); return
             pop.popdown()
             def work():
-                try: compat.vote(self.prefix, fmt, name, verdict, problem, note); err = None
+                try: compat.vote(self.prefix, fmt, name, verdict, problem, note, email=email); err = None
                 except Exception as e: err = str(e)
                 def done():
-                    self.toast(err if err else "Thanks: your answer is shared, without your name." if verdict != "none" else "Your answer is taken back.")
+                    self.toast(err if err else "Thanks: your answer is shared, without your name. You will get one email when a fix is out." if email
+                               else "Thanks: your answer is shared, without your name." if verdict != "none" else "Your answer is taken back.")
                     if not err: self.refresh_plugins(cached=True); self._draw_store_votes()
                 ui(done)
             threading.Thread(target=work, daemon=True).start()
         yes = Gtk.Button(label="Yes, it works", css_classes=["suggested-action"]); yes.connect("clicked", lambda *_: send("works")); box.append(yes)
-        box.append(Gtk.Label(label="No:", xalign=0, css_classes=["dim-label"], margin_top=6))
+        # Optional, before the reasons because choosing one sends the answer: one mail when a fix for it is released.
+        box.append(Gtk.Label(label="No. Email me when it's fixed (optional):", xalign=0, css_classes=["dim-label"], margin_top=6))
+        mail.connect("changed", lambda e: e.remove_css_class("error")); box.append(mail)
+        box.append(Gtk.Label(label="Used for that one email, then deleted.", xalign=0, css_classes=["dim-label", "caption"]))
+        box.append(Gtk.Label(label="What is wrong?", xalign=0, css_classes=["dim-label"], margin_top=6))
         for key, text in compat.PROBLEMS.items():
             if key == "other": continue
             bt = Gtk.Button(label=text, css_classes=["flat"]); bt.connect("clicked", lambda *_, k=key: send("broken", k)); box.append(bt)

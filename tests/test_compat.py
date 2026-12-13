@@ -265,6 +265,21 @@ class CompatTest(unittest.TestCase):
         compat.vote(self.p, "VST3", "Good Synth", "none")
         self.assertIsNone(compat.my_vote("VST3", "Good Synth"))
 
+    def test_an_address_goes_only_with_does_not_work(self):
+        from unittest import mock
+        checkin.STATE.parent.mkdir(parents=True, exist_ok=True)
+        checkin.STATE.write_text(json.dumps({"id": "c" * 32, "day": checkin._today()}))
+        with mock.patch.object(compat, "NOTIFY_EMAIL", self.tmp / "notify-email"):
+            with self.assertRaises(RuntimeError): compat.vote(self.p, "VST3", "Good Synth", "broken", "crash", email="not an address")
+            self.assertEqual(self.sent, [])
+            compat.vote(self.p, "VST3", "Good Synth", "broken", "crash", email=" me@example.org ")
+            self.assertEqual(self.sent[-1][2]["email"], "me@example.org")
+            self.assertTrue(compat.my_vote("VST3", "Good Synth")["notify"])
+            self.assertEqual(compat.notify_email(), "me@example.org")       # offered again next time
+            compat.vote(self.p, "VST3", "Good Synth", "works", email="me@example.org")
+            self.assertNotIn("email", self.sent[-1][2])
+            self.assertNotIn("notify", compat.my_vote("VST3", "Good Synth"))
+
     def test_no_vote_without_the_count(self):
         checkin.set_enabled(False)
         self.assertFalse(compat.can_vote())

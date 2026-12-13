@@ -385,8 +385,17 @@ def can_vote() -> bool:
     return checkin.enabled()
 
 
+NOTIFY_EMAIL = paths.CONFIG / "notify-email"     # the address last typed for "email me when it's fixed", to offer it again
+
+def notify_email() -> str:
+    try: return NOTIFY_EMAIL.read_text().strip()[:254]
+    except OSError: return ""
+
+def looks_like_email(text: str) -> bool:
+    return bool(re.fullmatch(r"[^\s@<>\"',;]+@[^\s@<>\"',;]+\.[^\s@<>\"',;.]{2,}", text.strip())) and len(text.strip()) <= 254
+
 def vote(p, fmt: str, name: str, verdict: str, problem: str = "", note: str = "", vendor: str = "", version: str = "",
-         timeout: float = 20, log_dir: Path | None = None):
+         timeout: float = 20, log_dir: Path | None = None, email: str = ""):
     """Send what the person says ('works', 'broken' with a problem, or 'none' to take it back).
     Raises RuntimeError with a sentence for the person when it cannot be sent."""
     if verdict not in ("works", "broken", "none"): raise ValueError(verdict)
@@ -408,12 +417,19 @@ def vote(p, fmt: str, name: str, verdict: str, problem: str = "", note: str = ""
     if verdict == "broken":
         body["problem"] = problem
         if problem == "other": body["note"] = " ".join(note.replace("/", " ").replace("\\", " ").split())[:200]
+        email = email.strip()
+        if email:        # "email me when it's fixed": kept by the library for that one mail, then deleted
+            if not looks_like_email(email): raise RuntimeError("That does not look like an email address")
+            body["email"] = email
     from . import library
     try: library.request("POST", "/compat/vote", body, auth=False, timeout=timeout)
     except Exception as e: raise RuntimeError(str(e)) from None
     d = _votes(); k = f"{fmt}:{name.lower()}"
     if verdict == "none": d.pop(k, None)
-    else: d[k] = {"verdict": verdict, "problem": body.get("problem", ""), "v": __version__}
+    else: d[k] = {"verdict": verdict, "problem": body.get("problem", ""), "v": __version__, **({"notify": True} if body.get("email") else {})}
+    if body.get("email"):
+        try: paths.write_atomic(NOTIFY_EMAIL, body["email"] + "\n", mode=0o600)
+        except OSError: pass
     try:
         VOTES.parent.mkdir(parents=True, exist_ok=True)
         paths.write_atomic(VOTES, json.dumps(d))
