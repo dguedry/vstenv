@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.242" date="2026-12-13">
+      <description>
+        <p>Works?: the plugin's log is offered with every "does not work" reason, not only "Crashes while in use" (a window that never opens says why in it)</p>
+      </description>
+    </release>
     <release version="0.1.241" date="2026-12-13">
       <description>
         <p>fixes.json: Trash (iZotope's first Trash) listed under the Tahoma fix, not yet confirmed</p>
