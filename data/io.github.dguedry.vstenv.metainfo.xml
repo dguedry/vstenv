@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.235" date="2026-12-13">
+      <description>
+        <p>The Works page and the Works? button know about the Mastering The Mix fix, so people who said it was broken are asked again</p>
+      </description>
+    </release>
     <release version="0.1.234" date="2026-12-13">
       <description>
         <p>Mastering The Mix can read the network adapters: Wine lacked the adapter list newer copy protection asks for (activation error 28)</p>
