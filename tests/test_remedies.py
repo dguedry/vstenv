@@ -46,6 +46,11 @@ class MenuTest(unittest.TestCase):
         opts = remedies.options("qtifw", 1, "Unknown exception caught.")
         self.assertEqual(opts[0][0], "disable_netprofm")
 
+    def test_an_msi_is_never_installed_as_a_program(self):
+        self.assertNotIn("as_program", [o[0] for o in remedies.options("msi")])
+        self.assertEqual(remedies.fitting("Hub.MSI", {"as_program": "on", "winver": "win8"}), {"winver": "win8"})
+        self.assertEqual(remedies.fitting("Hub.exe", {"as_program": "on"}), {"as_program": "on"})
+
     def test_every_remedy_is_within_the_installs_knobs(self):
         for rid, lab, when, settings in remedies.REMEDIES:
             self.assertTrue(lab and when)

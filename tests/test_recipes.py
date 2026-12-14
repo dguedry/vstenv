@@ -350,7 +350,9 @@ class OfferedRecipesTest(unittest.TestCase):
         {"id": "c3", "kind": "plugins", "name": "S.vst3", "settings": {"rendering": "gdi"}, "helped": 1, "failed": 4, "uploaderName": "Cy D."},
         {"id": "d4", "kind": "plugins", "name": "S.vst3", "settings": {"command": "rm -rf", "rendering": "bogus"}, "helped": 50, "failed": 0, "uploaderName": "Ev L."},
         {"id": "e5", "kind": "installs", "name": "Setup_*.exe", "settings": {"winver": "win8"}, "helped": 3, "failed": 0, "uploaderName": "Fi G."},
-        {"id": "f6", "kind": "elsewhere", "name": "x", "settings": {"rendering": "wine"}, "helped": 3, "failed": 0}]}
+        {"id": "f6", "kind": "elsewhere", "name": "x", "settings": {"rendering": "wine"}, "helped": 3, "failed": 0},
+        {"id": "g7", "kind": "installs", "name": "Hub-Windows.msi", "settings": {"as_program": "on"}, "helped": 1, "failed": 0, "uploaderName": "Gu H."},
+        {"id": "h8", "kind": "installs", "name": "Other.msi", "settings": {"as_program": "on", "silent": "on"}, "helped": 1, "failed": 0}]}
 
     def _fetched(self, tmp):
         f = Path(tmp) / "dl" / "recipes.json"
@@ -367,6 +369,13 @@ class OfferedRecipesTest(unittest.TestCase):
                 self.assertEqual(got[0], {"rendering": "wine", "id": "b2", "helped": 9, "failed": 1, "by": "Bo C."})
                 self.assertEqual(recipes.offered_all("installs", "setup_2.1.exe")[0]["winver"], "win8")
                 self.assertEqual(recipes.offered_all("plugins", "Other.vst3"), [])
+
+    def test_an_msi_is_never_offered_as_a_program(self):
+        # An .msi copied into Program Files installs nothing; such a recipe is not offered, and what else it sets still is.
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.object(recipes, "FETCHED", self._fetched(tmp)):
+                self.assertEqual(recipes.offered_all("installs", "Hub-Windows.msi"), [])
+                self.assertEqual(recipes.offered_settings("installs", "Other.msi"), {"silent": "on"})
 
     def test_the_person_picks_one_and_nothing_else_changes(self):
         with tempfile.TemporaryDirectory() as tmp:

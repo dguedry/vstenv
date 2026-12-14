@@ -190,6 +190,9 @@ def offered_all(kind: str, name: str) -> list[dict]:
     for e in found:
         if not isinstance(e, dict) or not e.get("id"): continue
         settings = {k: v for k, v in e.items() if k in KNOBS[kind] and v in KNOBS[kind][k] and v != "auto"}
+        if kind == "installs":
+            from . import remedies
+            settings = remedies.fitting(name, settings)        # a shared recipe that cannot help this file is not offered
         if settings: out.append({**settings, **{k: e[k] for k in ("id", "helped", "failed", "by", "why") if k in e}})
     return out
 

@@ -108,6 +108,16 @@ REMEDIES = (
 )
 
 
+def fitting(file_name: str, settings: dict) -> dict:
+    """The settings without any that cannot help this file. A Windows Installer
+    package (.msi) is never the program itself, so 'install it as a program'
+    would only copy the package into Program Files and install nothing (a
+    shared recipe did exactly that for Mercurial Tones Hub)."""
+    out = dict(settings or {})
+    if str(file_name).lower().endswith(".msi"): out.pop("as_program", None)
+    return out
+
+
 def remedy(rid: str) -> dict:
     return next(r[3] for r in REMEDIES if r[0] == rid)
 
@@ -126,6 +136,7 @@ def options(tech: str, exit_code: int | None = None, log_text: str = "") -> list
     out = []
     for rid, lab, when, settings in REMEDIES:
         if rid == "silent" and tech not in SILENT_ARGS: continue
+        if rid == "as_program" and tech == "msi": continue        # a package is never the program: see fitting()
         out.append((rid, lab, when, settings, rid in hints))
     out.sort(key=lambda o: not o[4])
     return out

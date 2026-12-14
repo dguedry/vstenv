@@ -648,7 +648,9 @@ def install(p: Prefix, installer: Path, reporter=None, remedy: dict | None = Non
     if remedy is None:
         try: remedy, who = recipes.install_settings(p, installer.name)
         except Exception: remedy = None
-    remedy = dict(remedy or {})
+    fit = remedies.fitting(installer.name, remedy or {})
+    if fit != dict(remedy or {}): r.log("an .msi is a setup, never the program itself: it runs as a setup")
+    remedy = fit
     if tech == "burn" and (remedy or {}).get("as_program") != "on":
         # A WiX bundle's packages run .NET steps (inside rundll32) that the
         # prefix cannot run without a .NET runtime, and that ask it which
