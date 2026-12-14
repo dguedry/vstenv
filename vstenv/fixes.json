@@ -3,6 +3,17 @@
   "fixes": [
     {
       "names": [
+        "eLicenser Control",
+        "eLicenser Control Center"
+      ],
+      "formats": [
+        "App"
+      ],
+      "status": "known",
+      "note": "Steinberg's USB-eLicenser key is not read yet. With work in progress on Wine's USB support, the licences on a key can be read, but eLicenser Control Center then closes itself, so it is not fixed yet. Steinberg closed the eLicenser service in May 2025; programs that use the newer Steinberg Licensing work."
+    },
+    {
+      "names": [
         "Mastering The Mix Installer Manager"
       ],
       "formats": [
