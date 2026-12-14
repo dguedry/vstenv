@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.250" date="2026-12-14">
+      <description>
+        <p>Known problem: eLicenser USB keys are not read yet</p>
+      </description>
+    </release>
     <release version="0.1.249" date="2026-12-13">
       <description>
         <p>Wine: a program no longer closes when the shared cursor-clipping window has gone</p>
