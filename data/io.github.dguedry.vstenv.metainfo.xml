@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.253" date="2026-12-14">
+      <description>
+        <p>Works?: a "does not work" answer for a plugin goes with its log</p>
+      </description>
+    </release>
     <release version="0.1.252" date="2026-12-14">
       <description>
         <p>A recipe the library marks as built into a version is no longer offered on that version or later</p>
