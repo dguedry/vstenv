@@ -1827,7 +1827,7 @@ class Window(Adw.ApplicationWindow):
         entry.connect("activate", lambda e: offer_log("other", e.get_text()) if e.get_text().strip() else None); box.append(entry)
         if mine is not None:
             back = Gtk.Button(label="Take back my answer", css_classes=["flat"], margin_top=6); back.connect("clicked", lambda *_: send("none")); box.append(back)
-        # Any "does not work" for a plugin goes with its log: without it nobody can find the cause (a crash,
+        # Any "does not work" for a plugin or program goes with its log: without it nobody can find the cause (a crash,
         # or a window that never opens: an OpenGL error, the plugin's own panic). A second step says so; the
         # person can read it first, or not answer, but not ask for help without it. Nothing is sent until they say.
         found = {"log": "", "problem": "", "note": ""}
@@ -1847,11 +1847,16 @@ class Window(Adw.ApplicationWindow):
             email = mail.get_text().strip()
             if email and not compat.looks_like_email(email): mail.add_css_class("error"); mail.grab_focus(); return
             found.update(problem=problem, note=note)
-            try: found["log"] = compat.crash_log(fmt, name)
+            exe = None
+            if fmt == "App":                              # a program row's exe, or a store app's launcher
+                exe = (getattr(self, "_prog_vote_exes", {}) or {}).get(name)
+                sp = (getattr(self, "_store_prog", {}) or {}).get(name)
+                if not exe and sp is not None: exe = sp.exe
+            try: found["log"] = compat.crash_log(fmt, name, exe=exe)
             except Exception: found["log"] = ""
             if not found["log"]: sent(); return             # a store app, or nothing logged: there is nothing to offer
             why.set_label(("It shows what happened just before the crash." if problem == "crash" else
-                           "It shows what the plugin did when it last ran, which is often where the reason is.")
+                           f"It shows what the {'program' if fmt == 'App' else 'plugin'} did when it last ran, which is often where the reason is.")
                           + " Without it we cannot find the cause, so it is sent with every \"does not work\".")
             stack.set_visible_child_name("log")
         stack = Gtk.Stack(vhomogeneous=False, hhomogeneous=True, interpolate_size=True)

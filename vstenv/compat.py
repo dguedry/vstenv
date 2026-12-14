@@ -392,12 +392,24 @@ LOG_LIMIT = 60000        # characters of a plugin's log that may go with a "does
 LOG_SECTIONS = 3         # its last few starts
 _SECTION = re.compile(r"^== \S+ \S+ pid \d+: (VST2|VST3|CLAP) (.+)$")
 
-def crash_log(fmt: str, name: str, log_dir: Path | None = None) -> str:
+def crash_log(fmt: str, name: str, log_dir: Path | None = None, exe: str | None = None) -> str:
     """What the plugin hosts wrote the last few times they loaded this plugin, with the person's
     name, folders, e-mail addresses and serials removed (report.scrub): what a "does not work" answer
-    may carry, if the person says so. '' for a store app (it has no log of its own) or no log."""
-    if fmt not in ("VST2", "VST3", "CLAP"): return ""
+    may carry, if the person says so. For a program ("App"), what Wine wrote the last two times it was
+    started from `exe` (programs.program_log). '' when there is no log."""
     log_dir = log_dir or paths.LOGS
+    if fmt == "App":
+        if not exe: return ""
+        from . import programs
+        base = programs.program_log_name(exe); parts = []
+        for f in (base + ".1", base):                    # the launch before, then the last one
+            try: parts.append(f"== {f}\n" + (log_dir / f).read_text(encoding="utf-8", errors="replace")[-LOG_LIMIT:])
+            except OSError: continue
+        if not parts: return ""
+        from . import report
+        text = report.scrub("".join(parts))
+        return "".join(c if c.isprintable() or c in "\n\t" else " " for c in text)[-LOG_LIMIT:]
+    if fmt not in ("VST2", "VST3", "CLAP"): return ""
     sections: list[list[str]] = []
     for f in LOGS:
         try: fh = open(log_dir / f, encoding="utf-8", errors="replace")

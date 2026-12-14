@@ -296,6 +296,13 @@ class CompatTest(unittest.TestCase):
         self.assertNotIn("another plugin", log); self.assertNotIn("old delay", log)
         self.assertNotIn(home, log); self.assertNotIn("someone@example.org", log)
         self.assertEqual(compat.crash_log("App", "Native Access", self.logs), "")
+        # A program's answer carries what Wine wrote the last two times it was started.
+        (self.logs / "program-RX_Editor.log.1").write_text("the launch before\n")
+        (self.logs / "program-RX_Editor.log").write_text(f"0024:err:mmdevapi:no device for {home}\nlast app line\n")
+        app = compat.crash_log("App", "iZotope RX 12 Audio Editor", self.logs, exe="C:\\Program Files\\iZotope\\RX Editor.exe")
+        self.assertLess(app.index("the launch before"), app.index("err:mmdevapi"))
+        self.assertTrue(app.rstrip().endswith("last app line")); self.assertNotIn(home, app)
+        self.assertEqual(compat.crash_log("App", "Other", self.logs, exe="Other.exe"), "")
         self.assertEqual(compat.crash_log("VST3", "Never Loaded", self.logs), "")
         checkin.STATE.parent.mkdir(parents=True, exist_ok=True)
         checkin.STATE.write_text(json.dumps({"id": "c" * 32, "day": checkin._today()}))

@@ -362,6 +362,12 @@ def watch_plugins(p: Prefix, proc, on_new, interval: float = 15.0, sleep=time.sl
             if now: on_new()
         else: pending = now
 
+def program_log_name(exe: str | None) -> str:
+    """logs/<this> for a program started from exe (a Windows path or a bare file name)."""
+    name = re.sub(r"[^A-Za-z0-9._-]+", "_", (exe or "program").rsplit("\\", 1)[-1])
+    name = re.sub(r"\.exe$", "", name, flags=re.I)[:60] or "program"
+    return f"program-{name}.log"
+
 def program_log(prog: Program) -> Path | None:
     """Where this launch's Wine output goes: logs/program-<exe>.log, the launch
     before kept as .log.1 (reopening after a crash must not wipe what the crash
@@ -369,9 +375,7 @@ def program_log(prog: Program) -> Path | None:
     Until 2026-12-13 a program's output was dropped, and the UJAM App closing
     itself mid-install left nothing to read. None when it cannot be written."""
     from . import paths
-    name = re.sub(r"[^A-Za-z0-9._-]+", "_", (prog.exe or prog.name or "program").rsplit("\\", 1)[-1])
-    name = re.sub(r"\.exe$", "", name, flags=re.I)[:60] or "program"
-    log = paths.LOGS / f"program-{name}.log"
+    log = paths.LOGS / program_log_name(prog.exe or prog.name)
     try:
         log.parent.mkdir(parents=True, exist_ok=True)
         if log.exists(): log.replace(log.with_name(log.name + ".1"))
