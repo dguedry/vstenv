@@ -263,14 +263,16 @@ def update(reporter=None, timeout=10) -> bool:
         return False
 
 
-def update_if_stale(max_age: float = FETCH_EVERY) -> bool:
+def update_if_stale(max_age: float = FETCH_EVERY, reporter=None) -> bool:
     """update(), unless the fetched copy is younger than `max_age` seconds:
     what the app calls at launch, so a shared recipe is offered within a day."""
     import time
     try:
-        if time.time() - FETCHED.stat().st_mtime < max_age: return False
+        if time.time() - FETCHED.stat().st_mtime < max_age:
+            if reporter is not None: reporter.step("Recipe table"); reporter.skip("fetched a few minutes ago")
+            return False
     except OSError: pass
-    return update()
+    return update(reporter)
 
 
 # --- the user's choices ---------------------------------------------------------------------

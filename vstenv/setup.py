@@ -1,11 +1,13 @@
 """Setting the environment up and keeping it consistent: the core steps, then
 every vendor module's own, in one idempotent pass."""
+import time
 from pathlib import Path
 from . import paths, runtime, dxvk, yabridge, menu, urlschemes, vendors, tools, winefixes, wineasio, shim, dcomp, desktopfix, webview2, programs, runtimedir, recipes, filemanager, desktoplinks, winsw
 from .progress import null_reporter
 from .wine import Prefix
 
 def _guarded(r, title, fn):
+    t0 = time.monotonic()
     try: fn()
     except Exception as e:
         r.step(title); r.fail(str(e)[:100])
@@ -14,18 +16,30 @@ def _guarded(r, title, fn):
         # "timed out" (wine.py, lingering.py).
         note = getattr(e, "vstenv_lingering", "")
         if note: r.log(note)
+    finally:
+        dt = time.monotonic() - t0
+        if dt >= 2: r.log(f"({title}: {dt:.0f} s)")      # what a slow pass spent its time on
+
+def _timed(r, title, fn):
+    """fn() (errors pass through), saying how long it took when that was long."""
+    t0 = time.monotonic()
+    try: return fn()
+    finally:
+        dt = time.monotonic() - t0
+        if dt >= 2: r.log(f"({title}: {dt:.0f} s)")
 
 def prepare(p: Prefix, reporter=None):
     """Everything that does not need a vendor's manager: prefix, fonts, C runtime,
     patched Wine DLLs, DXVK, yabridge, then each vendor's own prerequisites. Safe to re-run."""
     r = null_reporter(reporter)
     _guarded(r, "7-Zip", lambda: tools.ensure(r))
-    p.create(r); p.declare_wine(r); p.refresh_builtins(r); runtime.install(p, r)
+    _timed(r, "Wine prefix", lambda: p.create(r)); _timed(r, "Wine version", lambda: p.declare_wine(r))
+    _timed(r, "Wine's own DLLs", lambda: p.refresh_builtins(r)); _timed(r, "C runtime", lambda: runtime.install(p, r))
     _guarded(r, "Wine fixes (patched DLLs)", lambda: winefixes.install(p.build, r))   # dcomp for Steinberg; needs the release asset
     _guarded(r, "Windows Runtime classes", lambda: winefixes.register_classes(p, r))   # classes a fix adds (Calendar: Cubase Pro, #48)
     _guarded(r, "WineASIO", lambda: wineasio.refresh(p, r))   # opt-in: only an existing registration is kept current
     _guarded(r, "Installing DXVK", lambda: dxvk.install(p, r))     # skipped without a hardware Vulkan driver
-    p.wait_idle()
+    _timed(r, "Waiting for Wine to settle", p.wait_idle)
     _guarded(r, "Installing yabridge", lambda: yabridge.install(r))
     _guarded(r, "The vstenv command", lambda: shim.install(r))      # Flatpak only: ~/.local/bin/vstenv
     _guarded(r, "nilinux leftovers", lambda: yabridge.remove_nilinux_leftovers(r))
@@ -37,7 +51,8 @@ def prepare(p: Prefix, reporter=None):
     for v in vendors.all():
         _guarded(r, f"{v.name}: preparing", lambda v=v: v.prepare(p, r))
     # Recipes last: a person's choice, or a merged recipe, wins over detection.
-    _guarded(r, "Recipe table", lambda: recipes.update(r))
+    # The app fetches the table as it starts, alongside this pass: not twice in a row (4-6 s each)
+    _guarded(r, "Recipe table", lambda: recipes.update_if_stale(600, r))
     _guarded(r, "Recipes", lambda: recipes.apply_all(p, r))
     _guarded(r, "URL handlers", lambda: urlschemes.register_all(p, r))
     _guarded(r, "File manager entries", lambda: filemanager.apply(r))   # right-click "Install with VST Environment"

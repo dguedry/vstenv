@@ -1,6 +1,6 @@
 """GTK4 / libadwaita front end. Thin: every action calls the package."""
 import os
-import os, subprocess, sys, threading, time, traceback
+import os, re, subprocess, sys, threading, time, traceback
 from pathlib import Path
 import gi
 gi.require_version("Gtk", "4.0"); gi.require_version("Adw", "1")
@@ -813,12 +813,16 @@ class Window(Adw.ApplicationWindow):
             ui(lambda: self.toasts.add_toast(t)); return
         self.busy = True; self._busy_title = title; self.task.reset(title); self.task_page.set_visible(True); self.stack.set_visible_child_name("task")
         self.task.start(); self.activity("task", f"Working… {title}")
+        # Kept on disk (logs/task-<title>.log, the one before as .1): "it was stuck" can be read afterwards
+        slug = re.sub(r"[^A-Za-z0-9]+", "-", title).strip("-").lower()[:50] or "task"
+        self.task.reporter.record_to(paths.LOGS / f"task-{slug}.log"); self.task.reporter._record(title)
         def worker():
             err = None
             try: result = fn(self.task.reporter)
             except Exception as e:
                 err = e; result = None
                 for line in traceback.format_exc().rstrip().splitlines(): self.task.reporter.log(line)
+            self.task.reporter._record(f"error: {err}" if err else "done"); self.task.reporter.stop_recording()
             def finish():
                 self.busy = False; self._busy_title = None; self.task.stop(); self.activity("task", None)
                 if err:

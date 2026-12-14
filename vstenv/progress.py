@@ -23,21 +23,45 @@ class Reporter:
     def __init__(self):
         self.steps: list[Step] = []
         self._current: Step | None = None
+        self._file = None; self._t0 = 0.0
+
+    # -- a record on disk: every step and line, with the time since the start, so a slow
+    # pass can be read afterwards (the Progress page is gone once the app is closed)
+    def record_to(self, path):
+        self.stop_recording()
+        try:
+            from pathlib import Path
+            path = Path(path); path.parent.mkdir(parents=True, exist_ok=True)
+            if path.exists(): path.replace(path.with_name(path.name + ".1"))     # the run before stays readable
+            self._file = open(path, "w", encoding="utf-8", buffering=1); self._t0 = time.monotonic()
+            self._file.write(time.strftime("== %Y-%m-%d %H:%M:%S\n"))
+        except OSError: self._file = None
+    def stop_recording(self):
+        f, self._file = self._file, None
+        if f is not None:
+            try: f.write(f"{time.monotonic() - self._t0:7.1f}s  == end\n"); f.close()
+            except OSError: pass
+    def _record(self, text):
+        if self._file is None: return
+        try: self._file.write(f"{time.monotonic() - self._t0:7.1f}s  {text}\n")
+        except (OSError, ValueError): self._file = None
 
     # -- steps ---------------------------------------------------------------
     def step(self, name: str) -> Step:
         s = Step(name); self.steps.append(s); self._current = s
-        self.on_step(s); return s
+        self._record(f"... {name}"); self.on_step(s); return s
     def ok(self, detail=""):   self._end(OK, detail)
     def skip(self, detail=""): self._end(SKIP, detail)
     def fail(self, detail=""): self._end(FAIL, detail)
     def _end(self, status, detail):
         if self._current is None: return
         self._current.status, self._current.detail, self._current.ended = status, detail, time.time()
+        c = self._current
+        self._record(f"{status:4} {c.name} ({c.ended - c.started:.1f} s)" + (f": {detail}" if detail else ""))
         self.on_step(self._current); self._current = None
 
     # -- free-form output ----------------------------------------------------
-    def log(self, line: str): self.on_log(line)
+    def log(self, line: str): self._record("     " + line); self.on_log(line)
     def progress(self, done: int, total: int | None, label: str = ""): self.on_progress(done, total, label)
 
     # -- hooks (override) ----------------------------------------------------
