@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.251" date="2026-12-14">
+      <description>
+        <p>An .msi is never installed as a program: the remedy is not offered for one, a shared recipe that only did that is not offered, and one already recorded runs the setup</p>
+      </description>
+    </release>
     <release version="0.1.250" date="2026-12-14">
       <description>
         <p>Known problem: eLicenser USB keys are not read yet</p>
