@@ -1827,12 +1827,12 @@ class Window(Adw.ApplicationWindow):
         entry.connect("activate", lambda e: offer_log("other", e.get_text()) if e.get_text().strip() else None); box.append(entry)
         if mine is not None:
             back = Gtk.Button(label="Take back my answer", css_classes=["flat"], margin_top=6); back.connect("clicked", lambda *_: send("none")); box.append(back)
-        # Any "does not work": a second step offers the plugin's log, which is what lets anyone find the cause
-        # (a crash, or a window that never opens: an OpenGL error, the plugin's own panic). Nothing of it is sent
-        # unless the person says so here.
+        # Any "does not work" for a plugin goes with its log: without it nobody can find the cause (a crash,
+        # or a window that never opens: an OpenGL error, the plugin's own panic). A second step says so; the
+        # person can read it first, or not answer, but not ask for help without it. Nothing is sent until they say.
         found = {"log": "", "problem": "", "note": ""}
         step = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, margin_start=10, margin_end=10, margin_top=10, margin_bottom=10)
-        step.append(Gtk.Label(label=f"Send {name}'s log too?", xalign=0, css_classes=["heading"]))
+        step.append(Gtk.Label(label=f"Your answer goes with {name}'s log", xalign=0, css_classes=["heading"]))
         why = Gtk.Label(xalign=0, wrap=True, max_width_chars=44); step.append(why)
         step.append(Gtk.Label(label="Your user name, folders, email addresses and serial numbers are taken out first.",
                               xalign=0, wrap=True, max_width_chars=44))
@@ -1842,7 +1842,7 @@ class Window(Adw.ApplicationWindow):
         see = Gtk.Button(label="See the log first…", css_classes=["flat"])
         see.connect("clicked", lambda *_: (pop.popdown(), self._show_text(f"{name}: the log that would be sent", found["log"],
                                                                          confirm=lambda: sent(found["log"])))); step.append(see)
-        without = Gtk.Button(label="Send without it", css_classes=["flat"]); without.connect("clicked", lambda *_: sent()); step.append(without)
+        cancel = Gtk.Button(label="Cancel", css_classes=["flat"]); cancel.connect("clicked", lambda *_: stack.set_visible_child_name("ask")); step.append(cancel)
         def offer_log(problem, note=""):
             email = mail.get_text().strip()
             if email and not compat.looks_like_email(email): mail.add_css_class("error"); mail.grab_focus(); return
@@ -1850,8 +1850,9 @@ class Window(Adw.ApplicationWindow):
             try: found["log"] = compat.crash_log(fmt, name)
             except Exception: found["log"] = ""
             if not found["log"]: sent(); return             # a store app, or nothing logged: there is nothing to offer
-            why.set_label("It shows what happened just before the crash, which is what we need to find the cause." if problem == "crash" else
-                          "It shows what the plugin did when it last ran, which is often where the reason is.")
+            why.set_label(("It shows what happened just before the crash." if problem == "crash" else
+                           "It shows what the plugin did when it last ran, which is often where the reason is.")
+                          + " Without it we cannot find the cause, so it is sent with every \"does not work\".")
             stack.set_visible_child_name("log")
         stack = Gtk.Stack(vhomogeneous=False, hhomogeneous=True, interpolate_size=True)
         stack.add_named(box, "ask"); stack.add_named(step, "log")
