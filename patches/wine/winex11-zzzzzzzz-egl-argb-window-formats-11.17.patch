@@ -1,0 +1,76 @@
+winex11: let 32-bit visuals draw to windows when no other format has alpha.
+
+On Xwayland, NVIDIA's EGL gives every config that has alpha bits a 32-bit
+visual, never the screen's 24-bit one.  winex11 forbids drawing to windows with
+a format whose visual depth is not the screen depth, so on that display no
+window format has any alpha: a program that asks for alpha bits gets no format
+from wglChoosePixelFormatARB, and wined3d's search for its backbuffer format
+fails ("Trying to locate a compatible pixel format because an exact match
+failed") and draws without alpha.
+
+baseview, the window library under most Rust audio plugins, asks for 8 alpha
+bits by default and panics when no format matches: Nyasynth still crashed the
+DAW on Ubuntu Studio 26.04 (KDE Plasma, Wayland) with an RTX 3060 after the
+sRGB fix (issue #50).  MIDI Mutator's missing text came with the same wined3d
+message.
+
+Such a format is allowed to draw to windows only when the display has no
+alpha format at the screen depth, which is decided once.  On Xorg (NVIDIA or
+Mesa) there are such formats and nothing changes.  The
+32-bit client window is a child of the toplevel, which keeps the screen depth,
+so it is shown opaque even where a program leaves alpha at 0.
+
+Tested on NVIDIA 580 under Xwayland (weston, headless GL renderer) with a
+program that follows baseview's steps: 0 formats before; a format, a 3.2 core
+context and working sRGB conversion after.  A window cleared with alpha 0 is
+shown solid.  A d3d9 device on wined3d with an A8R8G8B8 backbuffer no longer
+logs the failed match.  On Mesa (Xvfb) the format list and the choices are the
+same as before.  Upstream (master, 2026-12-13) still has the depth check.
+
+--- a/dlls/winex11.drv/opengl.c
++++ b/dlls/winex11.drv/opengl.c
+@@ -499,12 +499,43 @@
+     }
+ }
+ 
++/* Whether formats with a 32-bit visual may draw to windows: only when no format with alpha can
++ * draw to a window at the screen depth.  NVIDIA on Xwayland gives every config with alpha a
++ * 32-bit visual, so a program that asks for alpha bits (as every Rust plugin on baseview does)
++ * found no window format at all.  Elsewhere, Xorg and Mesa offer alpha at the screen depth too,
++ * and nothing changes.  The 32-bit window is a child of the toplevel, which stays at the screen
++ * depth, so it is still shown opaque. */
++static BOOL egl_argb_window_formats(void)
++{
++    static int allow = -1;
++    EGLint i, type, alpha;
++    XVisualInfo template, *visuals;
++    int count;
++
++    if (allow != -1) return allow;
++    allow = 1;
++    for (i = 0; i < egl->config_count && allow; i++)
++    {
++        funcs->p_eglGetConfigAttrib( egl->display, egl->configs[i], EGL_SURFACE_TYPE, &type );
++        funcs->p_eglGetConfigAttrib( egl->display, egl->configs[i], EGL_ALPHA_SIZE, &alpha );
++        if (!(type & EGL_WINDOW_BIT) || !alpha) continue;
++        memset( &template, 0, sizeof(template) );
++        funcs->p_eglGetConfigAttrib( egl->display, egl->configs[i], EGL_NATIVE_VISUAL_ID, (EGLint *)&template.visualid );
++        if (!(visuals = XGetVisualInfo( gdi_display, VisualIDMask, &template, &count ))) continue;
++        if (visuals->depth == default_visual.depth) allow = 0;
++        XFree( visuals );
++    }
++    TRACE( "32-bit window formats %s\n", allow ? "allowed" : "not needed" );
++    return allow;
++}
++
+ static BOOL x11drv_egl_describe_pixel_format( int format, struct wgl_pixel_format *pf )
+ {
+     XVisualInfo visual;
+ 
+     if (!p_egl_describe_pixel_format( format, pf )) return FALSE;
+-    if (!visual_from_pixel_format( format, &visual ) || visual.depth != default_visual.depth)
++    if (!visual_from_pixel_format( format, &visual ) ||
++        (visual.depth != default_visual.depth && !(visual.depth == 32 && egl_argb_window_formats())))
+     {
+         /* Forbid drawing to windows with formats whose depth does not match the screen depth
+          * so that we can copy child windows on-screen using XCopyArea().

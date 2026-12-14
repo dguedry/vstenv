@@ -1270,6 +1270,36 @@ create dri2 screen` lines in a host log are not this bug and not a fault: Wine
 lists every EGL device at start, and Mesa prints them for an NVIDIA card even
 when NVIDIA's own EGL is the one in use.
 
+## winex11-zzzzzzzz-egl-argb-window-formats-<version>.patch
+
+Nyasynth (issue #50) still crashed the DAW after the sRGB fix above, with the
+same `Could not create OpenGL context: CreationFailed(())` panic, on Ubuntu
+Studio 26.04 (KDE Plasma, so a Wayland session) with an RTX 3060.
+
+On Xwayland, NVIDIA's EGL gives every config with alpha bits a 32-bit visual
+and none the screen's 24-bit one (`eglinfo -p x11` on the Xwayland display:
+alpha-8 configs have visual 0x65, depth 32). winex11 lets only screen-depth
+visuals draw to windows, so no window format had alpha at all. baseview asks
+for 8 alpha bits by default, gets no format and panics; wined3d's backbuffer
+search logs `Trying to locate a compatible pixel format because an exact match
+failed` and draws without alpha (MIDI Mutator's missing text came with that
+line). NVIDIA refuses a 32-bit config on a 24-bit window (`EGL_BAD_CONFIG`),
+so the window has to be 32-bit.
+
+The patch lets 32-bit visuals draw to windows only when the display has no
+alpha format at screen depth (decided once from the EGL configs). On Xorg
+(NVIDIA or Mesa) there are such formats and nothing changes: same list, same
+choices. The 32-bit GL window is a child of the toplevel, which keeps the screen
+depth, so a program that leaves alpha at 0 is still shown opaque.
+
+Reproduce without a Wayland session: `weston --backend=headless --renderer=gl
+--xwayland --socket=<name>` with a private `XDG_RUNTIME_DIR` gives an Xwayland
+display on NVIDIA. Tested there with a program that follows baseview's steps
+(0 formats before; a format, a 3.2 core context and sRGB conversion after), a
+window cleared with alpha 0 (shown solid), and a d3d9 device on wined3d with an
+A8R8G8B8 backbuffer (the failed-match line is gone). Upstream (master,
+2026-12-13) still has the depth check; check again at the next Wine bump.
+
 ## wbemprox-msft-netadapter-<version>.patch
 
 Mastering The Mix's Installer Manager (a Works? vote, 2026-12-13) would not

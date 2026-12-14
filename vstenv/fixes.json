@@ -28,9 +28,22 @@
         "Nyasynth"
       ],
       "status": "fixed",
-      "fixed_in": "0.1.233",
+      "fixed_in": "0.1.254",
       "issue": 50,
-      "note": "Adding it crashed the DAW. Plugins built on the Rust \"baseview\" window library ask for a kind of display format (sRGB) that Wine's new OpenGL path did not offer; it now does."
+      "note": "Adding it crashed the DAW. Plugins built on the Rust \"baseview\" window library ask for a display format Wine did not offer: one with sRGB (fixed in 0.1.233), and, in a Wayland session with an NVIDIA card, one with an alpha channel (fixed in 0.1.254). Not yet confirmed on the computer that reported it."
+    },
+    {
+      "names": [
+        "ZTEKNO MIDI Mutator",
+        "MIDI Mutator"
+      ],
+      "formats": [
+        "VST3"
+      ],
+      "status": "fixed",
+      "fixed_in": "0.1.254",
+      "issue": 50,
+      "note": "Its text was missing in a Wayland session with an NVIDIA card. Expected to be fixed by the same change as Nyasynth: Wine found no display format with an alpha channel there, which drawing its text needs. Not yet confirmed."
     },
     {
       "names": [
