@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.254" date="2026-12-14">
+      <description>
+        <p>Nyasynth and other OpenGL plugins work in a Wayland session with NVIDIA: Wine had no window format with alpha there (issue #50)</p>
+      </description>
+    </release>
     <release version="0.1.253" date="2026-12-14">
       <description>
         <p>Works?: a "does not work" answer for a plugin goes with its log</p>
