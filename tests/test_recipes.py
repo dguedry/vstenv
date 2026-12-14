@@ -352,7 +352,8 @@ class OfferedRecipesTest(unittest.TestCase):
         {"id": "e5", "kind": "installs", "name": "Setup_*.exe", "settings": {"winver": "win8"}, "helped": 3, "failed": 0, "uploaderName": "Fi G."},
         {"id": "f6", "kind": "elsewhere", "name": "x", "settings": {"rendering": "wine"}, "helped": 3, "failed": 0},
         {"id": "g7", "kind": "installs", "name": "Hub-Windows.msi", "settings": {"as_program": "on"}, "helped": 1, "failed": 0, "uploaderName": "Gu H."},
-        {"id": "h8", "kind": "installs", "name": "Other.msi", "settings": {"as_program": "on", "silent": "on"}, "helped": 1, "failed": 0}]}
+        {"id": "h8", "kind": "installs", "name": "Other.msi", "settings": {"as_program": "on", "silent": "on"}, "helped": 1, "failed": 0},
+        {"id": "i9", "kind": "programs", "name": "Built.exe", "settings": {"rendering": "wine"}, "helped": 4, "failed": 0, "absorbedIn": "0.1.300"}]}
 
     def _fetched(self, tmp):
         f = Path(tmp) / "dl" / "recipes.json"
@@ -376,6 +377,24 @@ class OfferedRecipesTest(unittest.TestCase):
             with mock.patch.object(recipes, "FETCHED", self._fetched(tmp)):
                 self.assertEqual(recipes.offered_all("installs", "Hub-Windows.msi"), [])
                 self.assertEqual(recipes.offered_settings("installs", "Other.msi"), {"silent": "on"})
+
+    def test_a_recipe_built_into_this_version_is_no_longer_offered(self):
+        # Recipes are short-term fixes: the library marks one with the version that built it in.
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.object(recipes, "FETCHED", self._fetched(tmp)):
+                with mock.patch.object(recipes, "__version__", "0.1.299"):
+                    self.assertEqual([e["id"] for e in recipes.offered_all("programs", "Built.exe")], ["i9"])
+                for v in ("0.1.300", "0.2"):
+                    with mock.patch.object(recipes, "__version__", v):
+                        self.assertEqual(recipes.offered_all("programs", "Built.exe"), [])
+        with tempfile.TemporaryDirectory() as tmp:      # the table's one recipe carries the mark too
+            f = _table(tmp, {"programs": {"X.exe": {"rendering": "wine", "id": "r1", "helped": 2, "failed": 0, "absorbed_in": "0.1.10"}}})
+            with mock.patch.object(recipes, "FETCHED", f), mock.patch.object(recipes, "OFFERED_ALL", Path(tmp) / "none.json"):
+                self.assertEqual(recipes.offered_all("programs", "X.exe"), [])
+        for mark in ("", "soon", None, 3):              # a mark that is not a version changes nothing
+            self.assertFalse(recipes.built_in({"absorbed_in": mark}, "9.9.9"))
+        self.assertTrue(recipes.built_in({"absorbed_in": "v1.2"}, "1.2.0"))
+        self.assertFalse(recipes.built_in({"absorbed_in": "1.10"}, "1.9"))
 
     def test_the_person_picks_one_and_nothing_else_changes(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -37,7 +37,7 @@ import platform
 import urllib.parse
 from pathlib import Path
 
-from . import paths
+from . import paths, __version__
 from .progress import null_reporter
 from .wine import Prefix
 
@@ -91,7 +91,8 @@ FETCH_EVERY = 86400.0                               # how old the fetched copy m
 ISSUES_URL = "https://github.com/dguedry/vstenv/issues/new"
 # What a table entry may carry beside its settings: the symptom, who shared
 # it, the library's id (to vote on it) and how many it helped or did not.
-EXTRAS = ("why", "confirmed", "id", "by", "helped", "failed")
+# absorbed_in: the version whose own fix makes the recipe unneeded (the library's mark).
+EXTRAS = ("why", "confirmed", "id", "by", "helped", "failed", "absorbed_in")
 
 WINVER_MARK = "vstenv-recipe-version"                # beside the per-exe Version this module wrote
 DPI_AWARE = "WINE_DPI_AWARENESS=2"                  # per monitor (patches/wine: user32-dpi-awareness-env)
@@ -160,7 +161,8 @@ def _fetch_all(library, timeout=10):
     out = {k: {} for k in KINDS}
     for r in data.get("recipes", []) if isinstance(data, dict) else []:
         if not isinstance(r, dict) or r.get("kind") not in KINDS or not isinstance(r.get("name"), str) or not isinstance(r.get("settings"), dict): continue
-        entry = dict(r["settings"]); entry.update(id=r.get("id"), helped=r.get("helped"), failed=r.get("failed"), by=r.get("uploaderName"), why=r.get("why") or None)
+        entry = dict(r["settings"]); entry.update(id=r.get("id"), helped=r.get("helped"), failed=r.get("failed"), by=r.get("uploaderName"), why=r.get("why") or None,
+                                                  absorbed_in=r.get("absorbedIn") or None)
         kept = _clean({r["kind"]: {r["name"]: {k: v for k, v in entry.items() if v is not None}}})[r["kind"]].get(r["name"])
         if not kept or not kept.get("id") or int(kept.get("failed", 0)) > int(kept.get("helped", 0)): continue
         out[r["kind"]].setdefault(r["name"], []).append(kept)
@@ -168,6 +170,24 @@ def _fetch_all(library, timeout=10):
         for entries in out[kind].values(): entries.sort(key=lambda e: int(e.get("failed", 0)) - int(e.get("helped", 0)))
     _offered_all_path().parent.mkdir(parents=True, exist_ok=True)
     _offered_all_path().write_text(json.dumps(out, indent=1))
+
+
+def built_in(entry: dict, version: str | None = None) -> bool:
+    """Whether this version of the app already has the recipe's fix: the library
+    marks a recipe absorbed_in the version that built it in. Recipes are
+    short-term fixes; on that version or later one is no longer offered."""
+    mark = entry.get("absorbed_in") if isinstance(entry, dict) else None
+    if not isinstance(mark, str) or not mark.strip(): return False
+    def nums(v):
+        out = []
+        for part in str(v).strip().lstrip("vV").split("."):
+            if not part.isdigit(): return None
+            out.append(int(part))
+        return out or None
+    have, need = nums(version or __version__), nums(mark)
+    if have is None or need is None: return False
+    n = max(len(have), len(need))
+    return have + [0] * (n - len(have)) >= need + [0] * (n - len(need))
 
 
 def offered_all(kind: str, name: str) -> list[dict]:
@@ -188,7 +208,7 @@ def offered_all(kind: str, name: str) -> list[dict]:
     if not found: found = pick(offered().get(kind, {}), lambda e: [e])       # only the table was fetched: its one recipe
     out = []
     for e in found:
-        if not isinstance(e, dict) or not e.get("id"): continue
+        if not isinstance(e, dict) or not e.get("id") or built_in(e): continue
         settings = {k: v for k, v in e.items() if k in KNOBS[kind] and v in KNOBS[kind][k] and v != "auto"}
         if kind == "installs":
             from . import remedies
