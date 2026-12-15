@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.262" date="2026-12-15">
+      <description>
+        <p>OpenGL windows no longer close at once on Wayland with NVIDIA (Arturia, Grind, Nyasynth)</p>
+      </description>
+    </release>
     <release version="0.1.261" date="2026-12-15">
       <description>
         <p>Works?: every "does not work" carries the log files the program or plugin writes itself</p>
