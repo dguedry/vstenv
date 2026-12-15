@@ -302,6 +302,27 @@ class MergeSlashStyleTest(unittest.TestCase):
             self.assertEqual(set(out), {"Komplete Kontrol", "Native Instruments Komplete Kontrol Driver"})
             self.assertTrue(out["Komplete Kontrol"].uninstall.startswith("cmd.exe")); self.assertEqual(out["Komplete Kontrol"].exe, exe)
 
+    def test_a_registry_record_with_a_version_in_its_name_is_the_vendors_program(self):
+        # Native Access 3.27 writes "Native Access 3.27.1" as its uninstall entry: the list showed two rows
+        import tempfile, types
+        from unittest import mock
+        from vstenv.wine import Prefix, WineBuild
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Prefix(Path(tmp) / "prefix", WineBuild(Path(tmp) / "wine"))
+            (p.drive_c / "users/me").mkdir(parents=True)
+            exe = r"C:\Program Files\Native Instruments\Native Access\Native Access.exe"
+            reg = programs.Program(name="Native Access 3.27.1", version="3.27.1", exe=exe, uninstall=f'"{exe[:-17]}Uninstall Native Access.exe" /currentuser', sources=["registry"])
+            other = programs.Program(name="Synth 2.0", exe=r"C:\Program Files\Synth\Synth.exe", sources=["registry"])
+            ni = types.SimpleNamespace(name="Native Instruments", programs=lambda p: [programs.Program(name="Native Access", exe=exe, sources=["vendor"])])
+            with mock.patch.object(programs, "registry_programs", return_value=[reg, other]), \
+                 mock.patch.object(programs, "shortcut_programs", return_value=[]), \
+                 mock.patch("vstenv.vendors.all", return_value=[ni]):
+                out = {x.name: x for x in programs.installed(p, fresh=True)}
+            self.assertEqual(set(out), {"Native Access", "Synth 2.0"})
+            self.assertIn("Uninstall Native Access", out["Native Access"].uninstall)
+        self.assertEqual(programs._unversioned("Native Access 3.27.1"), "Native Access")
+        self.assertEqual(programs._unversioned("Kontakt 8"), "Kontakt 8")
+
     def test_installaware_removal_counts_as_an_uninstaller(self):
         self.assertTrue(programs.UNINSTALLER_PROC.search(r'C:\ProgramData\{268F}\Komplete Kontrol Setup PC.exe REMOVE=TRUE MODIFY=FALSE'))
         self.assertFalse(programs.UNINSTALLER_PROC.search(r'C:\Program Files\Native Instruments\Komplete Kontrol\Komplete Kontrol.exe'))

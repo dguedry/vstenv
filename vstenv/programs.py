@@ -218,6 +218,10 @@ def _win_parent(win_path: str) -> str:
 # --- merge -----------------------------------------------------------------------------------
 def _norm(s: str) -> str: return re.sub(r"[^a-z0-9]", "", s.lower())
 
+def _unversioned(s: str) -> str:
+    """A name without a trailing version: "Native Access 3.27.1" -> "Native Access"."""
+    return re.sub(r"\s+(?:version\s+)?v?\d+(\.\d+)+\s*$", "", s, flags=re.I) or s
+
 def _bare(s: str) -> str:
     """Name without a leading vendor name ("Native Instruments Dirt" -> "dirt"), normalised."""
     from . import vendors
@@ -292,7 +296,14 @@ def _installed_uncached(p: Prefix) -> list[Program]:
     links = shortcut_programs(p)
     by_name: dict[str, Program] = {}
     def _same(a, b):                 # "Komplete Kontrol" (vendor) is "Native Instruments Komplete Kontrol" (registry)
-        return _norm(a.name) == _norm(b.name) or _bare(a.name) == _bare(b.name)
+        if _norm(a.name) == _norm(b.name) or _bare(a.name) == _bare(b.name): return True
+        # "Native Access 3.27.1" (an electron-builder uninstall entry names its version) is
+        # "Native Access": the list showed both after an update (2026-12-14)
+        if _norm(_unversioned(a.name)) == _norm(_unversioned(b.name)): return True
+        # A vendor's program and a registry record that start the same exe are one program
+        if ("registry" in a.sources) != ("registry" in b.sources) and a.exe and b.exe and \
+           a.exe.replace("/", "\\").lower() == b.exe.replace("/", "\\").lower(): return True
+        return False
     for r in regs:
         k = _norm(r.name)
         if k not in by_name: k = next((n for n, c in by_name.items() if _same(c, r)), k)
@@ -308,12 +319,17 @@ def _installed_uncached(p: Prefix) -> list[Program]:
         return (x or "").lower().replace("/", "\\")   # forward slashes; compare normalized
     launcher_by_name = set()         # programs whose launcher came from a shortcut carrying their own name
     for l in links:
-        match = None
+        # The best owner: its name, then its exe, then the deepest folder holding the exe. The
+        # first folder match used to win, so "C:\\Program Files\\KORG" (Software Pass) took the
+        # TRITON shortcut from "C:\\Program Files\\KORG\\TRITON" and started TRITON (2026-12-14).
+        match, best = None, -1
         for r in by_name.values():
             if _norm(l.name) == _norm(r.name) or _bare(l.name) == _bare(r.name) \
-           or (r.exe and _p(l.exe) == _p(r.exe)) \
-           or (r.install_dir and _p(l.exe).startswith(_p(r.install_dir).rstrip("\\") + "\\")):
-                match = r; break
+               or _norm(_unversioned(l.name)) == _norm(_unversioned(r.name)): score = 10**6
+            elif r.exe and _p(l.exe) == _p(r.exe): score = 10**5
+            elif r.install_dir and _p(l.exe).startswith(_p(r.install_dir).rstrip("\\") + "\\"): score = len(_p(r.install_dir).rstrip("\\"))
+            else: continue
+            if score > best: match, best = r, score
         if match:
             named = _norm(l.name) == _norm(match.name) or _bare(l.name) == _bare(match.name)
             # A shortcut that is merely in the program's folder (a helper, a second tool) does
