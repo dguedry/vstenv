@@ -12,6 +12,7 @@ from vstenv.vendors.ni import NativeInstruments
 class FakePrefix:
     def __init__(self, root: Path):
         self.path = root / "prefix"
+        self.drive_c = self.path / "drive_c"
         self.public_docs = self.path / "drive_c/users/Public/Documents"
         self.user_dir = self.path / f"drive_c/users/{getpass.getuser()}"
     def processes(self): return [(10, "C:\\Temp\\Kontakt 8 Setup PC.exe /s"), (11, "C:\\windows\\syswow64\\msiexec.exe -Embedding 12")]
@@ -61,6 +62,25 @@ class InstallStoryTest(unittest.TestCase):
         self.assertLess(full.index("== App Native Access"), full.index("Native Instruments: installs"))
         self.assertLess(full.index("Native Instruments: installs"), full.index("== its own log"))
         self.assertLessEqual(len(full), compat.LOG_LIMIT)
+
+    def test_any_program_sends_the_log_files_it_writes_itself(self):
+        import os, time
+        asc = self.p.path / "drive_c/ProgramData/ArturiaSC/Arturia Software Center"; asc.mkdir(parents=True)
+        (asc / "ASC_Agent_1.log").write_text("old line\n" * 2000 + "install of Pigments failed: 0x80070005\n")
+        cookies = self.p.user_dir / "AppData/Roaming/Arturia/Session Storage"; cookies.mkdir(parents=True)
+        (cookies / "000003.log").write_text("browser database")
+        other = self.p.path / "drive_c/ProgramData/SomeoneElse"; other.mkdir(parents=True); (other / "x.log").write_text("not theirs")
+        exe = "C:\\Program Files (x86)\\Arturia\\Arturia Software Center\\Arturia Software Center.exe"
+        text = compat.own_log_files(self.p, "App", "Arturia Software Center", exe, self.logs)
+        self.assertIn("ASC_Agent_1.log", text); self.assertIn("0x80070005", text)
+        self.assertNotIn("browser database", text); self.assertNotIn("not theirs", text)
+        self.assertLessEqual(len(text), compat.OWN_FILES_LIMIT + 10)
+        # nothing written this month: still its newest, whose date tells when it last wrote
+        old = time.time() - 90 * 86400; os.utime(asc / "ASC_Agent_1.log", (old, old))
+        self.assertIn("ASC_Agent_1.log", compat.own_log_files(self.p, "App", "Arturia Software Center", exe, self.logs))
+        # NI's rescue logs do not go with another vendor's answer
+        with mock.patch.object(vendors, "all", return_value=[NativeInstruments()]):
+            self.assertEqual(compat.install_story(self.p, "App", "Arturia Software Center", exe, self.logs), "")
 
 
 if __name__ == "__main__":

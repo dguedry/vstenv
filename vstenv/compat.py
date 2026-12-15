@@ -560,19 +560,94 @@ def install_story(p, fmt: str, name: str, exe: str | None = None, log_dir: Path 
     for pat in INSTALL_TASKS:
         for f in log_dir.glob(pat + ".log"):
             if f not in seen: seen.add(f); tasks.append(f)
-    for f in sorted(tasks, key=lambda f: f.stat().st_mtime)[-4:]:
+    # vstenv's own task logs and setup traces go only with the vendor they are about
+    mention = {x.lower() for v in vs for x in (v.name, v.manager_name or "") if x} | {name.lower()}
+    story = "\n".join(out).lower()
+    kept = []
+    for f in sorted(tasks, key=lambda f: f.stat().st_mtime):
         try: t = f.read_text(errors="replace")
         except OSError: continue
+        # what the task was about: its title and its install lines, not the handlers and fixes every pass re-applies
+        lines = t.splitlines()
+        low = "\n".join(lines[:3] + [l for l in lines if "install" in l.lower() and not re.search(r"handler|callback", l)]).lower()
+        if any(m in low for m in mention) or (re.search(r"setup pc\.exe|staged installer", low) and "native instruments" in mention):
+            kept.append((f, t))
+    for f, t in kept[-4:]:
         # the start holds what was stopped, re-run and deployed; the end, how it finished
         if len(t) > 3000: t = t[:2400].rsplit("\n", 1)[0] + "\n...\n" + "\n".join(t.splitlines()[-3:])
         out.append(f"== vstenv {f.name}\n" + t)
     for f in sorted(log_dir.glob("*-failed-trace.log"), key=lambda f: f.stat().st_mtime)[-2:]:   # installaware.keep_trace_tail
+        if f.name[:-len("-failed-trace.log")].lower() not in story + "\n".join(t for _, t in kept).lower(): continue
         try: out.append(f"== vstenv {f.name}\n" + _tail_lines(f.read_text(errors="replace"), 6000))
         except OSError: continue
     if not out: return ""
     from . import report
     text = report.scrub("\n".join(out))
     return _tail_lines("".join(c if c.isprintable() or c in "\n\t" else " " for c in text), STORY_LIMIT) + "\n"
+
+OWN_FILES_LIMIT = 12000   # characters of the logs a program or plugin writes itself (own_log_files)
+_GENERIC = {"program", "files", "common", "vst3", "vst2", "vst", "clap", "vstplugins", "plugins", "plugin", "steinberg",
+            "audio", "software", "music", "sound", "studio", "users", "public", "documents", "appdata", "local",
+            "roaming", "programdata", "windows", "system32", "drive_c", "bit", "x86", "x64", "the", "free", "editor"}
+_LOG_FILE = re.compile(r"(\.log|log[^/\\]*\.txt|\.log\.txt)$", re.I)
+_SKIP_DIRS = re.compile(r"ebwebview|webview2|cache|crashpad|gpucache|code cache|service worker|blob_storage|indexeddb|"
+                        r"session storage|local storage|leveldb|_cookies", re.I)
+
+def _vendor_words(fmt: str, name: str, exe: str | None, log_dir: Path) -> set[str]:
+    """Folder names that likely belong to this item's maker: the folders on its path below
+    Program Files / the plugin folders, and the first word of its name."""
+    parts: list[str] = []
+    if exe: parts += re.split(r"[\\/]", exe)[:-1]
+    if fmt in ("VST2", "VST3", "CLAP"):
+        for path in _seen(log_dir):
+            try:
+                if _name(path, fmt).lower() == name.lower(): parts += Path(path).parts[:-1]; break
+            except Exception: continue
+    first = name.split()[0] if name.split() else ""
+    words = {x.lower() for x in parts[-4:] + [first] if len(x) >= 4}
+    return {w for w in words if w not in _GENERIC and not re.fullmatch(r"[a-z]:|.*\.(vst3|dll|clap|exe)", w)}
+
+def own_log_files(p, fmt: str, name: str, exe: str | None = None, log_dir: Path | None = None) -> str:
+    """The log files the program, plugin or its maker's helper apps write themselves (Arturia's
+    Software Center in ProgramData, iZotope's Product Portal beside its exe, a plugin's own
+    logs folder): the newest few, their ends. Found by the maker's folder names under the places
+    Windows software keeps logs, so it works for any vendor without a list."""
+    if p is None: return ""
+    log_dir = log_dir or paths.LOGS
+    words = _vendor_words(fmt, name, exe, log_dir)
+    if not words: return ""
+    d = p.drive_c; roots = [d / "ProgramData", d / "Program Files", d / "Program Files (x86)", p.public_docs]
+    try: roots += [p.user_dir / "AppData/Roaming", p.user_dir / "AppData/Local", p.user_dir / "Documents"]
+    except Exception: pass
+    import os, time
+    cutoff = time.time() - 30 * 86400; found = []; visited = 0
+    for root in roots:
+        try: kids = [k for k in root.iterdir() if k.is_dir() and any(w in k.name.lower() for w in words)]
+        except OSError: continue
+        for top in kids:
+            for dirpath, dirs, files in os.walk(top):
+                depth = len(Path(dirpath).relative_to(top).parts)
+                dirs[:] = [] if depth >= 4 else [x for x in dirs if not _SKIP_DIRS.search(x)]
+                visited += len(files)
+                for f in files:
+                    if _LOG_FILE.search(f) and not re.fullmatch(r"\d+\.log", f):     # numbered .log: a browser's database
+                        fp = Path(dirpath) / f
+                        try: st = fp.stat()
+                        except OSError: continue
+                        if st.st_size: found.append((st.st_mtime, fp))
+                if visited > 20000: break
+    if not found: return ""
+    found.sort(); recent = [x for x in found if x[0] >= cutoff]
+    out = []
+    for mtime, fp in (recent[-4:] or found[-1:]):            # nothing this month: its newest, whose date says when it last wrote
+        try:
+            with open(fp, "rb") as fh:
+                size = fh.seek(0, 2); fh.seek(max(0, size - 3000)); t = fh.read().decode("utf-8", "replace")
+        except OSError: continue
+        out.append(f"-- {fp.relative_to(p.drive_c)} ({time.strftime('%Y-%m-%d %H:%M', time.localtime(mtime))})\n" + t.split("\n", 1)[-1])
+    from . import report
+    text = report.scrub("== log files it writes itself (newest last)\n" + "\n".join(out))
+    return _tail_lines("".join(c if c.isprintable() or c in "\n\t" else " " for c in text), OWN_FILES_LIMIT) + "\n"
 
 def problem_log(p, fmt: str, name: str, exe: str | None = None, log_dir: Path | None = None) -> str:
     """What a "does not work" answer carries: problem_context(), how its installs went when it
@@ -582,6 +657,9 @@ def problem_log(p, fmt: str, name: str, exe: str | None = None, log_dir: Path | 
     try: story = install_story(p, fmt, name, exe, log_dir)
     except Exception as e: story = f"(install story unavailable: {str(e)[:100]})\n"
     if story: head += "\n" + story
+    try: files = own_log_files(p, fmt, name, exe, log_dir)
+    except Exception as e: files = f"(its log files unavailable: {str(e)[:100]})\n"
+    if files: head += "\n" + files
     try: own = crash_log(fmt, name, log_dir, exe=exe)
     except Exception: own = ""
     if fmt == "App" and not own and _vendors_of(p, fmt, name, exe):
