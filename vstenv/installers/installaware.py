@@ -115,7 +115,7 @@ def install(p: Prefix, setup: Path, reporter=None, keep_trace=False) -> dict:
         t0 = time.time()
         rc, stalled = run_watched(p, exe, trace, r)
         roots, regkeys = parse_trace(trace)
-        installed_ok = (not stalled) and rc == 0 and (any(p.reg_query(_split_key(k)[0]).get(_split_key(k)[1]) for k in regkeys) if regkeys else True)
+        installed_ok = (not stalled) and rc in SUCCESS_CODES and (any(p.reg_query(_split_key(k)[0]).get(_split_key(k)[1]) for k in regkeys) if regkeys else True)
         if installed_ok:
             r.ok(f"installer succeeded ({time.time()-t0:.0f}s)")
             if not keep_trace: trace.unlink(missing_ok=True)
@@ -196,6 +196,11 @@ def staged_installs(p: Prefix, find_download: FindDownload | None = None) -> lis
         out.append(StagedInstall(name, d, exes[0], msis[0], find_download(p, name) if find_download else None))
     return out
 
+# Exit codes NI's InstallAware setups end a good install with: Native Access
+# recorded 100 (Super 8, FM8, Kontakt 8 with the msi fix) and 110 (Komplete
+# Kontrol) as installed. The registry check after it stays the real test.
+SUCCESS_CODES = (0, 100, 110)
+
 SETUP_HINT = "Setup PC.exe"     # what a running setup's command line contains
 MSI_HINT = "msiexec"            # the MSI service the stub hands the actual copying to
 
@@ -268,7 +273,7 @@ def _finish_from_staged(p: Prefix, st: StagedInstall, r) -> dict:
     r.step(f"Re-running staged installer: {st.exe.name}")
     rc, stalled = run_watched(p, st.exe, trace, r)     # the staged stub can stall exactly like the original did
     roots, regkeys = parse_trace(trace)
-    if not stalled and rc == 0 and regkeys and any(p.reg_query(_split_key(k)[0]).get(_split_key(k)[1]) for k in regkeys):
+    if not stalled and rc in SUCCESS_CODES and regkeys and any(p.reg_query(_split_key(k)[0]).get(_split_key(k)[1]) for k in regkeys):
         r.ok("installer succeeded"); trace.unlink(missing_ok=True)
         return {"name": st.name, "method": "installer", "regkeys": regkeys}
     r.fail(("installer stopped making progress" if stalled else f"installer exit {rc}") + "; deploying the staged payload")

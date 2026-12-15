@@ -9,6 +9,10 @@ an hour in `install_app`, which users reasonably read as "hangs indefinitely".
 A second form spins instead: the inner setup burns half a core in a request
 loop against wineserver, again writing nothing, forever (Kontakt 8 8.13.1,
 2026-09-25). So CPU time is not evidence of progress; bytes written are.
+(The cause, found 2026-12-14: Wine's msi read a table back garbled after the
+setup's commit, the worker thread crashed, and the main thread polls for it;
+patches/wine msi-commit-reencodes-all-tables fixes it. This watch stays as the
+safety net for whatever stalls next.)
 
 A third form writes while getting nowhere (Absynth 5 5.3.4, 2026-10-13): the
 setup loops on an unimplemented call and Wine logs a FIXME every time round,

@@ -119,6 +119,18 @@
       "fixed_in": "0.1.248",
       "issue": 50,
       "note": "Expected to be fixed by the same change as VG Carbon (UJAM's interface script could not start); not yet confirmed."
+    },
+    {
+      "names": [
+        "Kontakt 8",
+        "Absynth 5"
+      ],
+      "formats": [
+        "App"
+      ],
+      "status": "fixed",
+      "fixed_in": "0.1.259",
+      "note": "Installing or updating through Native Access stopped half-way and Native Access said it failed. Wine's installer code garbled part of the setup's own database once it grew past 65,535 text entries; vstenv's Wine fixes now include a corrected msi.dll."
     }
   ]
 }

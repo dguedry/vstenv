@@ -1,0 +1,58 @@
+--- a/dlls/msi/table.c	2026-12-14 21:01:51.042095459 -0600
++++ b/dlls/msi/table.c	2026-12-14 21:01:51.043833438 -0600
+@@ -2921,6 +2921,31 @@
+     return ERROR_SUCCESS;
+ }
+ 
++static void load_all_tables( MSIDATABASE *db )
++{
++    MSITABLE *tables, *table;
++    WCHAR **names;
++    UINT i, count;
++
++    if (get_table( db, L"_Tables", &tables ) != ERROR_SUCCESS) return;
++    get_table( db, L"_Columns", &table );
++
++    count = tables->row_count;
++    if (!(names = calloc( count, sizeof(*names) ))) return;
++    for (i = 0; i < count; i++)
++    {
++        const WCHAR *name = msi_string_lookup( db->strings, read_table_int( tables->data, i, 0, LONG_STR_BYTES ), NULL );
++        if (name) names[i] = wcsdup( name );
++    }
++    for (i = 0; i < count; i++)
++    {
++        if (names[i] && get_table( db, names[i], &table ) != ERROR_SUCCESS)
++            WARN("failed to load table %s\n", debugstr_w(names[i]));
++        free( names[i] );
++    }
++    free( names );
++}
++
+ UINT MSI_CommitTables( MSIDATABASE *db )
+ {
+     UINT r, bytes_per_strref;
+@@ -2936,6 +2961,14 @@
+         return r;
+     }
+ 
++    /* The string pool records how wide a string reference is in every table
++     * stream: 2 bytes, or 3 once the pool holds more than 0xffff strings. When
++     * this commit changes the width, the tables never loaded in this session
++     * would keep their old encoding under the new pool, and read back as
++     * garbage. Load them all so each is saved again in the new width. */
++    if (bytes_per_strref != db->bytes_per_strref)
++        load_all_tables( db );
++
+     LIST_FOR_EACH_ENTRY( table, &db->tables, MSITABLE, entry )
+     {
+         r = save_table( db, table, bytes_per_strref );
+@@ -2947,6 +2980,8 @@
+         }
+     }
+ 
++    db->bytes_per_strref = bytes_per_strref;
++
+     hr = IStorage_Commit( db->storage, 0 );
+     if (FAILED( hr ))
+     {

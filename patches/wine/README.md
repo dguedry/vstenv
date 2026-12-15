@@ -940,6 +940,36 @@ the unmodified bundle (`LicenseSupport.exe /quiet`: "Apply complete, result:
 ones exited 0x583 there. Not tested: the bundle's own window, iLok License
 Manager 6 signing in, a USB iLok.
 
+## msi-commit-reencodes-all-tables (Native Instruments setups stop half-way)
+
+`msi-commit-reencodes-all-tables-11.17.patch` fixes `MSI_CommitTables`. An MSI
+table stream stores each string as an index into the string pool, 2 bytes wide,
+or 3 once the pool holds more than 0xffff strings; the pool's header carries
+the width for every table. Wine saved a new width with the pool but saved
+only the tables loaded in that session, so the others kept 2-byte indexes
+under a pool that now said 3.
+
+NI's InstallAware setups (Kontakt 8 8.13.1 and 8.15.2, Absynth 5 5.3.4) open
+their MSI, update every Component row (16,743 in Kontakt 8), commit, and open
+the committed copy as the package. The updates take the pool from 57,155 to
+85,733 strings; FeatureComponents was never loaded, and its 16,743 4-byte rows
+(66,972 bytes) happen to divide into 6-byte ones too, so `load_table`'s check
+for a mismatched width did not catch it. Its rows read back as indexes like
+15205608, `msi_string_lookup` returned NULL, and
+`iterate_load_featurecomponents` passed NULL to `wcscmp`. The setup catches the
+access violation in its worker thread, which ends; the main thread then polls
+for a result that never comes, at full CPU, for ever. Native Access sees exit
+code 1 when vstenv's stall watcher kills it.
+
+When a commit changes the width, every table named in `_Tables` is now loaded
+first, so each one is saved again in the new width, and the database remembers
+the width it last wrote. Measured in an overlay copy of a real prefix with the
+Kontakt 8 8.15.2 setup: stock msi.dll crashed at the same query every run (the
+same feature, F875FC1FD) and spun; with the patch the setup finished in 140 s
+with exit code 100, which Native Access records as success (as it did for
+Super 8 and FM8). The setups are 32-bit, so msi.dll is built for both
+bitnesses (`I386_MODULES`). Not upstream in Wine as of 2026-12-14.
+
 ## server-new-thread-not-realtime-<version>.patch (ships bin/wineserver)
 
 Issue #41: with twelve SINE Player instances, bursts of xruns and the whole
