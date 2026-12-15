@@ -303,6 +303,12 @@ class CompatTest(unittest.TestCase):
         self.assertLess(app.index("the launch before"), app.index("err:mmdevapi"))
         self.assertTrue(app.rstrip().endswith("last app line")); self.assertNotIn(home, app)
         self.assertEqual(compat.crash_log("App", "Other", self.logs, exe="Other.exe"), "")
+        # Every "does not work" carries the setup facts first, then the item's own log, within the limit
+        full = compat.problem_log(None, "App", "iZotope RX 12 Audio Editor", exe="C:\\Program Files\\iZotope\\RX Editor.exe", log_dir=self.logs)
+        self.assertTrue(full.startswith("== App iZotope RX 12 Audio Editor")); self.assertIn("vstenv", full)
+        self.assertTrue(full.rstrip().endswith("last app line")); self.assertLessEqual(len(full), compat.LOG_LIMIT)
+        none = compat.problem_log(None, "App", "Other", exe="Other.exe", log_dir=self.logs)
+        self.assertIn("no log of its own", none)
         self.assertEqual(compat.crash_log("VST3", "Never Loaded", self.logs), "")
         checkin.STATE.parent.mkdir(parents=True, exist_ok=True)
         checkin.STATE.write_text(json.dumps({"id": "c" * 32, "day": checkin._today()}))

@@ -434,6 +434,110 @@ def crash_log(fmt: str, name: str, log_dir: Path | None = None, exe: str | None 
     text = "".join(c if c.isprintable() or c in "\n\t" else " " for c in text)
     return text[-LOG_LIMIT:]
 
+CONTEXT_LIMIT = 8000      # characters of the setup facts at the head of a "does not work" log; the item's own log gets the rest
+
+def _tail_lines(text: str, limit: int) -> str:
+    return text if len(text) <= limit else "...\n" + text[-limit:].split("\n", 1)[-1]
+
+def problem_context(p, fmt: str, name: str, exe: str | None = None, log_dir: Path | None = None) -> str:
+    """The facts every "does not work" needs, so nobody has to ask for them: versions, the Wine
+    fixes in place, graphics, audio, the session, what was changed for this item, related
+    installs, and what the last update pass could not do. No Wine call: Wine may be what is
+    stuck, and the answer must not wait on it."""
+    import os, platform
+    from . import host, wine as wine_mod
+    log_dir = log_dir or paths.LOGS
+    out = []; w = out.append
+    def fact(label, fn):
+        try: w(f"{label:<14}{fn()}")
+        except Exception as e: w(f"{label:<14}(unknown: {str(e)[:60]})")
+    w(f"== {fmt} {name}" + (f" ({exe.rsplit(chr(92), 1)[-1]})" if exe else ""))
+    fact("vstenv", lambda: f"{__version__}{' (Flatpak)' if host.in_flatpak() else ''}")
+    def distro():
+        osr = dict(l.split("=", 1) for l in Path("/etc/os-release").read_text(errors="replace").splitlines() if "=" in l)
+        return osr.get("PRETTY_NAME", "?").strip('"')
+    fact("system", lambda: f"{distro()}, kernel {platform.release()}")
+    fact("session", lambda: f"{os.environ.get('XDG_SESSION_TYPE', '?')} / {os.environ.get('XDG_CURRENT_DESKTOP', '?')}"
+                            + (" (Wayland display present)" if os.environ.get("WAYLAND_DISPLAY") else ""))
+    def gpu():
+        from . import dxvk
+        devs = dxvk.vulkan_devices()
+        names = "; ".join(f"{d['name']} ({d['type'].replace('PHYSICAL_DEVICE_TYPE_', '').lower()})" for d in devs) or dxvk.vulkan_ok()[1]
+        try: names += "; NVIDIA driver " + re.search(r"Kernel Module(?: for x86_64)?\s+([\d.]+)", Path("/proc/driver/nvidia/version").read_text()).group(1)
+        except (OSError, AttributeError): pass
+        return names
+    fact("graphics", gpu)
+    fact("audio", lambda: (host.sh("pactl info 2>/dev/null | grep -E '^Server (Name|Version)' | cut -d: -f2- | tr '\\n' ' '", timeout=5).strip() or "pactl gave nothing"))
+    fact("ntsync", lambda: "yes" if Path("/dev/ntsync").exists() else "no")
+    b = wine_mod.installed_build()
+    fact("wine", lambda: (str(b.root.name) if b else "not provisioned"))
+    def fixes():
+        from . import winefixes
+        m = winefixes.marker(b) or {}; st = winefixes.status(b)
+        return (f"release {m.get('release', '?')}, installed {m.get('installed', '?')}"
+                + (f"; NOT in place: {', '.join(st['missing'])}" if st["missing"] else "")
+                + (f"; rejected: {', '.join(m.get('rejected') or {})}" if m.get("rejected") else ""))
+    if b is not None: fact("wine fixes", fixes)
+    def dx():
+        from . import dxvk
+        m = dxvk.marker(p) or {}
+        return f"{m.get('version') or 'not installed'}" + ("" if dxvk.complete(p) else " (incomplete)")
+    if p is not None: fact("dxvk", dx)
+    def yab():
+        from . import yabridge
+        return yabridge.installed() or "not installed"
+    fact("yabridge", yab)
+    # What a person or a recipe changed for this item, and what they tried
+    try:
+        from . import recipes
+        low = name.lower(); keys = {low}
+        if exe: keys.add(exe.rsplit("\\", 1)[-1].lower())
+        mine = {k: {n: v for n, v in d.items() if any(x in n.lower() for x in keys)} for k, d in recipes.choices(p).items()} if p is not None else {}
+        mine = {k: d for k, d in mine.items() if d}
+        if mine: w("settings      " + json.dumps(mine)[:600])
+        tried = recipes._read_tried(p) if p is not None else {}
+        hits = {n: v for n, v in (tried or {}).items() if any(x in str(n).lower() for x in keys)}
+        if hits: w("tried         " + json.dumps(hits)[:800])
+    except Exception: pass
+    # Installs that look like this item's (vstenv's own install journal): which installer, its exit, the log's end
+    try:
+        words = {x for x in re.findall(r"[a-z0-9]{4,}", name.lower())} - {"audio", "editor", "plugin", "version", "free"}
+        lines = (log_dir / "installs.jsonl").read_text(errors="replace").splitlines()[-200:]
+        seen = []
+        for line in reversed(lines):
+            try: e = json.loads(line)
+            except ValueError: continue
+            f = str(e.get("file", "")).lower()
+            if words and any(x in f for x in words): seen.append(e)
+            if len(seen) >= 3: break
+        for e in reversed(seen):
+            w(f"install       {e.get('time')} {e.get('file')} ({e.get('tech')}) exit {e.get('exit')}"
+              + (f", diagnosis {e.get('diagnosis')}" if e.get("diagnosis") else ""))
+            lf = e.get("log")
+            if lf and seen and e is seen[0]:
+                try: w(_tail_lines((log_dir / Path(lf).name).read_text(errors="replace"), 1500))
+                except OSError: pass
+    except OSError: pass
+    # The last update pass: only what failed or was slow
+    try:
+        task = log_dir / "task-applying-this-update-s-fixes.log"
+        bad = [l for l in task.read_text(errors="replace").splitlines() if " fail " in l or re.search(r": \d{2,} s\)$", l)]
+        if bad: w("last update pass:"); out.extend(bad[-15:])
+    except OSError: pass
+    from . import report
+    return _tail_lines(report.scrub("\n".join(out)), CONTEXT_LIMIT) + "\n"
+
+def problem_log(p, fmt: str, name: str, exe: str | None = None, log_dir: Path | None = None) -> str:
+    """What a "does not work" answer carries: problem_context(), then the item's own log
+    (crash_log), within what the library keeps (LOG_LIMIT)."""
+    head = problem_context(p, fmt, name, exe, log_dir)
+    try: own = crash_log(fmt, name, log_dir, exe=exe)
+    except Exception: own = ""
+    if fmt == "App" and not own:
+        own = "(no log of its own: it was not started from VST Environment's Run button since 2026-12-13)\n"
+    room = LOG_LIMIT - len(head) - 50
+    return head + "\n== its own log\n" + _tail_lines(own, room)
+
 NOTIFY_EMAIL = paths.CONFIG / "notify-email"     # the address last typed for "email me when it's fixed", to offer it again
 
 def notify_email() -> str:

@@ -1856,13 +1856,21 @@ class Window(Adw.ApplicationWindow):
                 exe = (getattr(self, "_prog_vote_exes", {}) or {}).get(name)
                 sp = (getattr(self, "_store_prog", {}) or {}).get(name)
                 if not exe and sp is not None: exe = sp.exe
-            try: found["log"] = compat.crash_log(fmt, name, exe=exe)
-            except Exception: found["log"] = ""
-            if not found["log"]: sent(); return             # a store app, or nothing logged: there is nothing to offer
-            why.set_label(("It shows what happened just before the crash." if problem == "crash" else
-                           f"It shows what the {'program' if fmt == 'App' else 'plugin'} did when it last ran, which is often where the reason is.")
-                          + " Without it we cannot find the cause, so it is sent with every \"does not work\".")
+            why.set_label(("It shows what happened just before the crash" if problem == "crash" else
+                           f"It shows what the {'program' if fmt == 'App' else 'plugin'} did when it last ran")
+                          + ", and the versions of Wine, graphics and sound on this computer. Without it we cannot "
+                          "find the cause, so it is sent with every \"does not work\".")
+            with_log.set_sensitive(False); see.set_sensitive(False); with_log.set_label("Gathering the log…")
             stack.set_visible_child_name("log")
+            prefix = self.prefix
+            def gather():                                 # off the main loop: it reads files and asks a few programs
+                try: text = compat.problem_log(prefix, fmt, name, exe=exe)
+                except Exception as e: text = f"(the log could not be gathered: {e})"
+                def show():
+                    found["log"] = text
+                    with_log.set_label("Send with the log"); with_log.set_sensitive(True); see.set_sensitive(True)
+                ui(show)
+            threading.Thread(target=gather, daemon=True).start()
         stack = Gtk.Stack(vhomogeneous=False, hhomogeneous=True, interpolate_size=True)
         stack.add_named(box, "ask"); stack.add_named(step, "log")
         pop.connect("closed", lambda *_: stack.set_visible_child_name("ask"))
