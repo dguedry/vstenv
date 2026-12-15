@@ -159,7 +159,8 @@ the program does and what the app does about it.
   from the bundles. Waves ties licences to a network card's address, and Wine
   also lists Docker's and VPNs' virtual ones, whose addresses change; the app
   shows Waves the real cards only. A WaveShell silently leaves out a plugin
-  with no licence on this computer; Health says which ones.
+  with no licence on this computer; the app says which ones when Central
+  closes, and Health lists them.
 - **UJAM (UJAM App).** The app installs plugins through its Install Service,
   which it sets up with WinSW, a service wrapper that cannot register a service
   under Wine; the app then said "Could not connect to Installation Service".
@@ -425,7 +426,9 @@ Health lists every check behind these; when one fails it names the fix.
   Software Center), which have no shortcut because they must be launched from the
   app so their fixes apply. While a program runs, from the app or its menu
   entry, plugins it installs are bridged as they appear (within about half a
-  minute), not only after it closes.
+  minute), not only after it closes. Opening a store app first shows a note to
+  close it when done, which finishes its installs and bridges what is left;
+  from a menu entry the note is a desktop notification.
 - **Install** — per vendor: open the manager, get it from the vendor, install or
   update it from a downloaded installer, and (NI, IK) install a product from its
   own installer when the manager cannot. Plus "Install Windows software…" for

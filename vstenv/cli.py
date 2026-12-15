@@ -391,6 +391,9 @@ def cmd_run(a):
         # A desktop-menu launch. Stay with the program, quietly: it may install
         # plugins through a service of its own while it is open (Softube
         # Central), and they are bridged as they appear, then once more at exit.
+        from . import storenotice, host
+        if storenotice.is_store(prog) and storenotice.wanted(prog.name):
+            host.notify(storenotice.heading(prog.name), storenotice.body(prog.name, from_menu=True))
         _join_window_watch(proc)
         programs.watch_plugins(p, proc, lambda: setup.after_change(p, r))
         setup.after_change(p, r)

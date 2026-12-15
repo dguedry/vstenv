@@ -42,6 +42,7 @@ SCHEME = "waves-central"
 _PLUGIN_DIR = re.compile(r"^Plug-Ins(?: V(\d+))?$", re.I)
 # "L2.bundle was rejected due to [No licenese found]" (their spelling)
 _REJECTED_LINE = re.compile(r"^(.+?)\.bundle was rejected due to \[(.*?)\]", re.M)
+_EMPTY_LICENCES = re.compile(r"<Licenses>\s*</Licenses>|<Licenses\s*/>")
 _NO_LICENCE = re.compile(r"no licen", re.I)
 
 
@@ -122,7 +123,32 @@ class Waves(Vendor):
         except OSError: pass
         return out
 
+    def _bundles(self, p) -> list[str]:
+        return sorted({b.stem for root in PLUGIN_ROOTS for d in (p.drive_c / root).glob("Plug-Ins*")
+                       if _PLUGIN_DIR.match(d.name) for b in d.glob("*.bundle")}, key=str.lower)
+
+    def no_licences(self, p) -> bool:
+        """Waves' own licence files for this computer exist and every one is empty. Central
+        writes one as soon as somebody signs in; a plugin can be installed without activating
+        it, and then nothing says so (L2, 2026-12-15)."""
+        base = p.drive_c / LICENCES
+        try:
+            device = (base / "LastAcceptableMACAddress.txt").read_text(errors="replace").strip()
+            texts = [f.read_text(errors="replace") for f in base.glob(f"*_{device}.wle")] if re.fullmatch(r"[0-9A-Fa-f]{12}", device) else []
+        except OSError: return False
+        return bool(texts) and all(_EMPTY_LICENCES.search(t) for t in texts)
+
+    def closing_note(self, p):
+        names = self.unlicensed(p)
+        if not names: return None
+        one = len(names) == 1; some = ", ".join(names[:5]) + (f" and {len(names) - 5} more" if len(names) > 5 else "")
+        return (f"{some} still {'needs its licence' if one else 'need their licences'}",
+                f"{'It is' if one else 'They are'} installed, but not activated on this computer, so your DAW will not list {'it' if one else 'them'}.\n\n"
+                f"Open {MANAGER} again, go to its Licenses page and activate {'it' if one else 'them'} on this computer. "
+                f"Then close {MANAGER} and rescan plugins in your DAW.")
+
     def unlicensed(self, p) -> list[str]:
+        if self.no_licences(p): return self._bundles(p)
         return sorted(n for n, why in self.rejected(p).items() if _NO_LICENCE.search(why))
 
     # -- what is installed ---------------------------------------------------------------

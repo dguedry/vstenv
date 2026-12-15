@@ -205,6 +205,10 @@ class Vendor:
         return []
     def after_install(self, p: "Prefix", r: "Reporter | None" = None):
         """After anything was installed or removed (e.g. register libraries)."""
+    def closing_note(self, p: "Prefix") -> tuple[str, str] | None:
+        """(heading, text) for the person once the manager has closed and its plugins are
+        bridged, when something is still theirs to do (a licence to activate)."""
+        return None
     def product_notes(self, p: "Prefix") -> list[Note]:
         """Compatibility notes for this vendor's products and programs, kept next
         to the fixes they describe. Matched by name (see Note)."""

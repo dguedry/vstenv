@@ -5,7 +5,7 @@ from pathlib import Path
 import gi
 gi.require_version("Gtk", "4.0"); gi.require_version("Adw", "1")
 from gi.repository import Adw, GLib, Gtk, Gio, Gdk, Pango
-from . import __version__, APP_ID, APP_NAME, selfupdate, paths, wine, yabridge, doctor, programs, setup, vendors, menu, runtime, dcomp, unmanaged, recipes, webview2, plugfiles, library, downloadslib, checkin, compat
+from . import __version__, APP_ID, APP_NAME, selfupdate, paths, wine, yabridge, doctor, programs, setup, vendors, menu, runtime, dcomp, unmanaged, recipes, webview2, plugfiles, library, downloadslib, checkin, compat, storenotice
 from .progress import Reporter, OK, FAIL, SKIP, RUN
 from .filtering import Filter
 
@@ -1142,7 +1142,9 @@ class Window(Adw.ApplicationWindow):
     def run_program(self, prog):
         v = vendors.for_program(prog)
         if v is not None and v.is_manager_program(prog): return self.open_manager(v)
-        self._launch(prog.name, lambda: programs.run(self.prefix, prog), lambda proc: self._program_started(prog, proc))
+        go = lambda: self._launch(prog.name, lambda: programs.run(self.prefix, prog), lambda proc: self._program_started(prog, proc))
+        if storenotice.is_store(prog): self.store_notice(prog.name, go)
+        else: go()
     def _program_started(self, prog, proc):
         exe = (prog.exe or "").rsplit("\\", 1)[-1]
         self.wait_cursor_until_window((exe,), prog.name)
@@ -1157,6 +1159,18 @@ class Window(Adw.ApplicationWindow):
             programs.watch_plugins(self.prefix, proc, lambda: ui(lambda: self.after_change(f"Bridging new plugins from {prog.name}", later="bridge")))
             ui(lambda: self.after_change(f"Bridging plugins after {prog.name}", later="bridge"))
         threading.Thread(target=watch, daemon=True).start()
+    def store_notice(self, name, go):
+        """Before a store app opens (its window would cover this one): close it when done."""
+        if not storenotice.wanted(name): go(); return
+        d = Adw.AlertDialog(heading=storenotice.heading(name), body=storenotice.body(name))
+        again = Gtk.CheckButton(label="Don't show this again", halign=Gtk.Align.CENTER); d.set_extra_child(again)
+        d.add_response("cancel", "Cancel"); d.add_response("open", f"Open {name}")
+        d.set_response_appearance("open", Adw.ResponseAppearance.SUGGESTED); d.set_default_response("open"); d.set_close_response("cancel")
+        def picked(_d, r):
+            if r != "open": return
+            if again.get_active(): storenotice.hide()
+            go()
+        d.connect("response", picked); d.present(self)
     def set_software_gl(self, on):
         """Health ▸ Repair's switch: software GL for every WebView2 app, their
         flags rewritten now, so the next launch has them -- no setup run needed."""
@@ -1630,7 +1644,7 @@ class Window(Adw.ApplicationWindow):
             if not v.manager_installed(self.prefix): raise RuntimeError(f"{v.manager_name} is not installed yet — get it from {v.name} and pick the installer here")
             seen["before"] = launchwait.running_pids(self.prefix, v.manager_exe_names())
             return v.launch_manager(self.prefix)
-        self._launch(v.manager_name, launch, lambda proc: self._manager_started(v, proc, seen["before"]))
+        self.store_notice(v.manager_name, lambda: self._launch(v.manager_name, launch, lambda proc: self._manager_started(v, proc, seen["before"])))
     def _manager_started(self, v, proc, before):
         from . import launchwait
         launchwait.watch_and_resync(self.prefix, v.manager_exe_names(), before=before, on_outcome=lambda _o: ui(self._draw_store_votes))
@@ -1677,8 +1691,18 @@ class Window(Adw.ApplicationWindow):
             # a second copy hands over to the one already open and exits within seconds
             if ended - t0 < 15: self.toast(f"{v.manager_name} is already open"); return
             ui(lambda: self.run_bg(f"Finishing up after {v.manager_name}", lambda r: (v.finish_installs(self.prefix, r, since=t0), setup.after_change(self.prefix, r)),
-                                   later=f"finish:{v.id}"))
+                                   lambda _res, err: err or self.after_store(v), later=f"finish:{v.id}"))
         threading.Thread(target=watch, daemon=True).start()
+    def after_store(self, v):
+        """A store app closed and its plugins are bridged: say what the person still has to do, if anything."""
+        def look():
+            try: said = v.closing_note(self.prefix)
+            except Exception: said = None
+            if not said: return
+            def show():
+                d = Adw.AlertDialog(heading=said[0], body=said[1]); d.add_response("ok", "OK"); d.present(self)
+            ui(show)
+        threading.Thread(target=look, daemon=True).start()
     def pick_file(self, title, cb, downloads=False):
         d = Gtk.FileDialog(title=title)
         dl = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DOWNLOAD)

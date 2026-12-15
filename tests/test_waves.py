@@ -80,6 +80,20 @@ class WavesTest(unittest.TestCase):
             self.assertEqual(self.v.unlicensed(p), [])
             self.assertIsNone(self.v.products(p)[0].licensed)
 
+    def test_a_signed_in_computer_without_activations_is_named_at_once(self):
+        """L2, 2026-12-15: installed but never activated, and only a DAW scan could tell."""
+        with tempfile.TemporaryDirectory() as tmp:
+            p = self._prefix(tmp); (p.drive_c / "Program Files (x86)/Waves/Plug-Ins V11/L2.bundle").mkdir(parents=True)
+            self.assertIsNone(self.v.closing_note(p))                       # nobody signed in: nothing known
+            lic = p.drive_c / "ProgramData/Waves Audio/Licenses"; lic.mkdir(parents=True)
+            (lic / "LastAcceptableMACAddress.txt").write_text("A8A159000001")
+            f = lic / "user_A8A159000001.wle"; f.write_text("<LicenseFile>\r\n<Licenses>\r\n</Licenses>\r\n</LicenseFile>")
+            (lic / "user_020000000001.wle").write_text("<Licenses><License>x</License></Licenses>")    # another computer's
+            self.assertEqual(self.v.unlicensed(p), ["L2"])
+            head, text = self.v.closing_note(p); self.assertIn("L2", head); self.assertIn("Licenses page", text)
+            f.write_text("<Licenses>\r\n<License>x</License>\r\n</Licenses>")
+            self.assertEqual(self.v.unlicensed(p), []); self.assertIsNone(self.v.closing_note(p))
+
     def test_everything_of_waves_sees_the_same_network_cards(self):
         """Central, its sign-in link and the plugins: one left out would pick another computer id."""
         with tempfile.TemporaryDirectory() as tmp, mock.patch("vstenv.programs.installed", return_value=[CENTRAL]):
