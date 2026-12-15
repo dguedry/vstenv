@@ -238,6 +238,10 @@ on Windows:
 | Roland | Roland Cloud Manager | |
 | Rayzoon | Jamstix 4 Manager | |
 
+Waves Central is on the Install tab too. It installs and opens, but signing in and
+installing Waves plugins haven't been tested yet. If you use Waves, please
+[tell us how it goes](https://github.com/dguedry/vstenv/issues).
+
 **Vendors with plain installers.** Download the Windows installer and install
 it from the **Install** tab: FabFilter, Soundtoys, Valhalla DSP and Xfer Records
 work as they are, and so do most plugins that install this way. Plugins
