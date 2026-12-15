@@ -377,6 +377,18 @@ the destination. The same line is in
 d2d1 rework that this does not take. Only the 64-bit `d2d1` is rebuilt. It applies to
 every program, but only changes a draw when the program asked for copy mode.
 
+## propsys-bluetooth-le-properties-<version>.patch
+
+Waves' Nx plugins start a helper, WavesHeadTracker, which looks for the Nx sensor
+over Bluetooth LE with `DeviceInformation.CreateWatcher`, asking for the property
+`System.Devices.Aep.Bluetooth.Le.IsConnectable`. Wine has the watcher, but
+`propsys` has a short list of property names and that one was not on it, so the
+whole call failed. The helper carried on without a watcher and crashed on it
+when it was closed ("Program Error"). The patch adds the documented Bluetooth and
+association-endpoint names that were missing, with the keys Wine's own
+`propkey.h` already has. Nothing more is found than before; the search just starts.
+Only the 64-bit `propsys` is rebuilt. Wine master (2026-12-15) lacks them too.
+
 ## sensapi-isnetworkalive-last-error-<version>.patch
 
 KORG Software Pass opened on "No Internet Connection" with the network working.

@@ -25,6 +25,18 @@
     },
     {
       "names": [
+        "Nx Ocean Way Nashville Stereo",
+        "Nx Ocean Way Nashville"
+      ],
+      "formats": [
+        "VST3"
+      ],
+      "status": "fixed",
+      "fixed_in": "0.1.270",
+      "note": "Its head tracker helper (WavesHeadTracker) crashed with a \"Program Error\" when you closed it. It closes cleanly now."
+    },
+    {
+      "names": [
         "FluxCenter-64-bit",
         "FluxCenter",
         "Flux Center"
