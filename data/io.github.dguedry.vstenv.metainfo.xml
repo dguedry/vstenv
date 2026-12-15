@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.257" date="2026-12-15">
+      <description>
+        <p>Works?: every "does not work" answer carries the setup facts with the item's own log</p>
+      </description>
+    </release>
     <release version="0.1.256" date="2026-12-15">
       <description>
         <p>Each task's progress is kept in logs/task-&lt;name&gt;.log, with how long each step took</p>
