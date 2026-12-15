@@ -1386,3 +1386,28 @@ Tested with the query from a small COM client (`IWbemServices::ExecQuery`): 0
 rows on stock 11.17, the Ethernet and Wi-Fi adapters with the patch. Not
 upstream (checked master 2026-12-13); file the evidence, not the patch. 64-bit
 only: the programs that asked are 64-bit.
+
+## winex11-zzzzzzzzzz-owned-fullscreen-popup-unmanaged-<version>.patch
+
+Komplete Kontrol's menus flashed and closed again, this time with the VST3 in
+StageRig (2026-12-15). The standalone program was fixed in November with the
+per-program `Managed=N` setting (`vstenv/unmanaged.py`), but Wine's per-program
+settings go by executable and the plugin runs in `yabridge-host.exe`.
+
+Watching `_NET_ACTIVE_WINDOW` and new top-level windows on the desktop while
+the user clicked showed the same thing as in November, twelve times in a row: a
+1920x1080 `PopupMenuWindow` (`_NET_WM_WINDOW_TYPE_DIALOG`,
+`_NET_WM_STATE_FULLSCREEN`, transient for the plugin's Wine window) appears,
+the window manager activates it, activation snaps back to the host 60 ms later
+and the window is gone.
+
+`is_window_managed()` manages a full-screen `WS_POPUP`. The patch leaves one
+unmanaged when it has an owner and no caption or thick frame, before the
+"activated windows are managed" rule, so every program that draws menus this
+way is covered, as a plugin or not. A full-screen window with no owner (a game)
+is managed as before.
+
+Test: a mingw program that shows a full-screen `WS_POPUP` owned by its main
+window (or with no owner, "game"), on Xvfb with metacity. Before: the owned
+popup is managed and becomes `_NET_ACTIVE_WINDOW`. After: it is
+override-redirect and not activated; the unowned one is unchanged.

@@ -1,0 +1,38 @@
+winex11: don't hand owned full-screen popups to the window manager.
+
+Komplete Kontrol 2.9.6 draws each dropdown menu inside a WS_POPUP window that
+covers the whole screen and belongs to its main window. winex11 manages
+full-screen popups, so the window manager gets a 1920x1080 transient
+_NET_WM_WINDOW_TYPE_DIALOG with _NET_WM_STATE_FULLSCREEN, activates it, the
+owner loses the activation and Komplete Kontrol closes the menu 50-100 ms
+after it appears. Watched on the user's desktop (Cinnamon) with the Komplete
+Kontrol VST3 in StageRig: twelve menus in a row, each activated and gone.
+
+The standalone program was fixed with the per-program Managed=N setting
+(vstenv/unmanaged.py), but Wine's per-program settings go by executable, and
+the plugin runs in yabridge-host.exe with every other plugin.
+
+A full-screen popup without caption or thick frame that has an owner is now
+left unmanaged, as Windows menus and tooltips are. A full-screen window without
+an owner (a game) is managed as before.
+
+Tested on Xvfb with metacity: an owned full-screen popup was managed and
+activated before; after, it is override-redirect and not activated. An unowned
+one is managed and activated, as before.
+
+--- a/dlls/winex11.drv/window.c
++++ b/dlls/winex11.drv/window.c
+@@ -444,6 +444,13 @@
+     /* child windows are not managed */
+     style = NtUserGetWindowLongW( hwnd, GWL_STYLE );
+     if ((style & (WS_CHILD|WS_POPUP)) == WS_CHILD) return FALSE;
++    /* a full-screen popup without caption or frame that belongs to another window is an
++     * overlay drawn over the whole screen (Komplete Kontrol draws its dropdown menus in one):
++     * handed to the window manager, it is activated as a dialog, its owner loses the
++     * activation and the program closes the menu at once */
++    if (fullscreen && (style & WS_POPUP) && (style & WS_CAPTION) != WS_CAPTION &&
++        !(style & WS_THICKFRAME) && NtUserGetWindowRelative( hwnd, GW_OWNER ))
++        return FALSE;
+     /* activated windows are managed */
+     if (!(swp_flags & (SWP_NOACTIVATE|SWP_HIDEWINDOW))) return TRUE;
+     if (hwnd == get_active_window()) return TRUE;

@@ -14,6 +14,17 @@
     },
     {
       "names": [
+        "Komplete Kontrol"
+      ],
+      "formats": [
+        "VST3"
+      ],
+      "status": "fixed",
+      "fixed_in": "0.1.263",
+      "note": "As a plugin, its menus appeared outside its window and closed at once. They are full-screen windows that the desktop treated as dialogs and activated, so Komplete Kontrol closed them. Wine now keeps the desktop away from such windows for plugins too (the standalone program was fixed in November)."
+    },
+    {
+      "names": [
         "Mastering The Mix Installer Manager"
       ],
       "formats": [
