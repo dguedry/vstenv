@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.267" date="2026-12-15">
+      <description>
+        <p>New plugins are bridged whoever started the store app; Waves sees the real network card</p>
+      </description>
+    </release>
     <release version="0.1.266" date="2026-12-15">
       <description>
         <p>Waves Central is on the Install tab with the other store apps</p>
