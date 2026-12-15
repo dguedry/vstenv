@@ -47,7 +47,7 @@ FIXES = {"dcomp.dll": "DirectComposition (Steinberg's VSTGUI: HALion Sonic 7, Cu
          "advapi32.dll": "credential attributes (Steinberg's License Engine keeps its sign-in)",
          "ole32.dll": "drag-drop teardown survives a stale target (WebView2 apps crashed at startup)",
          "hidparse.sys": "HID controls with hundreds of usages reach Windows programs (Komplete Kontrol S-series MK1 keyboards)",
-         "iphlpapi.dll": "listing the network adapters is cheap (KORG's TRITON lists them thousands of times as it starts: a minute, now seconds)",
+         "iphlpapi.dll": "listing the network adapters is cheap (KORG's TRITON lists them thousands of times as it starts: a minute, now seconds); Waves sees only the real network cards, so its licences stay with this computer",
          "x86_64-unix/nsiproxy.so": "the adapter list holds only interfaces that exist (it grew with every container or VPN interface since Wine started)",
          "sechost.dll": "a service's failure actions can be read (WiX installers read them before setting their own: iLok License Support 6 stopped there)",
          "i386-windows/sechost.dll": "the same, for 32-bit installer steps",

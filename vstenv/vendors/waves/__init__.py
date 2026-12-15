@@ -7,27 +7,42 @@ Wine's placeholder said nothing. The app's own PowerShell stand-in answers
 (tools/psshim), for the whole prefix, so Central needs nothing at launch and
 gets a desktop menu entry like any program (menu_entry).
 
-Seen working: the setup, and Central opening to its licence agreement (17.1.8).
-Not tried yet: signing in, activating, and installing plugins. The sign-in
-link it registers (waves-central://) is picked up by the generic handler for
-schemes a program registers itself (urlschemes.program_schemes).
+Waves ties a licence to a network adapter's address, and keeps the one it picked
+for as long as that adapter exists. Wine lists every interface Linux has, so on
+a computer with Docker it picked a container's bridge or veth pair, and another
+one when that was gone: four different "computers" in one afternoon. Central, its
+licence engine and the plugins are therefore shown the real network cards only
+(WINE_PHYSICAL_ADAPTERS, patches/wine: iphlpapi-physical-adapters). All of them
+must agree, so the sign-in link's handler is declared here with it too.
 
 Waves plugins are not separate VST files: Central puts one .bundle per plugin
-under "Waves/Plug-Ins V<n>", and a single WaveShell in the standard VST3 and
-VST2 folders presents them all. So the inventory reads the bundles.
+under "Program Files (x86)/Waves/Plug-Ins V<n>", and one WaveShell per version,
+in the standard VST3 and VST2 folders, presents them all. A WaveShell leaves out
+every plugin that has no licence on this computer and says nothing: the DAW just
+does not list it. It does write the reason down when a folder for that exists
+(Diagnostics/rejected_plugins), so prepare() makes the folder and Health reads it.
+
+Seen working (17.1.8, 2026-12-15): setup, sign-in, downloading and installing L2
+V11, its WaveShell bridged and scanning. Not seen yet: a licensed plugin in a DAW.
 """
 from __future__ import annotations
 
 import re
 from pathlib import Path
 
-from .. import Vendor, Product, Note, Check
+from .. import Vendor, Product, Note, Check, UrlScheme
 from ...wine import Prefix
 
 MANAGER = "Waves Central"
 MANAGER_EXE = "Waves Central.exe"
 PLUGIN_ROOTS = (Path("Program Files (x86)/Waves"), Path("Program Files/Waves"))
+REJECTED = "AppData/Roaming/Waves Audio/Preferences/Diagnostics/rejected_plugins"
+LICENCES = Path("ProgramData/Waves Audio/Licenses")
+SCHEME = "waves-central"
 _PLUGIN_DIR = re.compile(r"^Plug-Ins(?: V(\d+))?$", re.I)
+# "L2.bundle was rejected due to [No licenese found]" (their spelling)
+_REJECTED_LINE = re.compile(r"^(.+?)\.bundle was rejected due to \[(.*?)\]", re.M)
+_NO_LICENCE = re.compile(r"no licen", re.I)
 
 
 class Waves(Vendor):
@@ -72,11 +87,50 @@ class Waves(Vendor):
                                "and install it from the Install tab")
         return programs.run(p, m, r)
 
+    # -- which computer this is (see the module docstring) -------------------------------------
+    def launch_env(self, p, prog):
+        from ... import yabridge
+        return dict([yabridge.PHYSICAL_ADAPTERS.split("=")])
+
+    def plugin_host_env(self, p):
+        from ... import yabridge
+        return [("/WaveShell", yabridge.PHYSICAL_ADAPTERS)]
+
+    def url_schemes(self, p):
+        from ... import yabridge
+        m = self._manager(p)
+        if m is None or not m.exe: return []
+        return [UrlScheme(SCHEME, f"{MANAGER} link handler",
+                          lambda p, exe=m.exe: ["env", yabridge.PHYSICAL_ADAPTERS, str(p.build.wine), str(p.to_host(exe))])]
+
+    def prepare(self, p, r=None):
+        """The folder a WaveShell needs to say which plugins it left out, and why."""
+        if self.manager_installed(p): (p.user_dir / REJECTED).mkdir(parents=True, exist_ok=True)
+
+    def after_install(self, p, r=None): self.prepare(p, r)
+
+    def rejected(self, p) -> dict[str, str]:
+        """{plugin: Waves' own reason} from the last time a DAW looked. Nothing once the
+        licences have changed since: the list is written by the next scan."""
+        out = {}
+        try:
+            files = [f for f in (p.user_dir / REJECTED).iterdir() if f.is_file()]
+            licences = max((f.stat().st_mtime for f in (p.drive_c / LICENCES).glob("*.wle")), default=0)
+            for f in files:
+                if f.stat().st_mtime < licences: continue
+                for m in _REJECTED_LINE.finditer(f.read_text(errors="replace")): out[m.group(1)] = m.group(2).strip()
+        except OSError: pass
+        return out
+
+    def unlicensed(self, p) -> list[str]:
+        return sorted(n for n, why in self.rejected(p).items() if _NO_LICENCE.search(why))
+
     # -- what is installed ---------------------------------------------------------------
     def products(self, p):
         """One product per plugin bundle, its newest major version: Central keeps
-        the older "Plug-Ins V<n>" folders beside the new one. No licence state:
-        Waves does not expose it in a form read here."""
+        the older "Plug-Ins V<n>" folders beside the new one. Licence state only where
+        the WaveShell said there is none."""
+        without = {n.lower() for n in self.unlicensed(p)}
         best: dict[str, tuple[int, str, Path]] = {}
         for root in PLUGIN_ROOTS:
             base = p.drive_c / root
@@ -89,7 +143,8 @@ class Waves(Vendor):
                 for b in d.glob("*.bundle"):
                     key = b.stem.lower()
                     if key not in best or ver > best[key][0]: best[key] = (ver, b.stem, d)
-        return [Product(name=n, vendor=self.id, kind="Plugin", version=f"V{v}" if v else "", install_dir=p.to_win(d))
+        return [Product(name=n, vendor=self.id, kind="Plugin", version=f"V{v}" if v else "", install_dir=p.to_win(d),
+                        licensed=False if n.lower() in without else None)
                 for _k, (v, n, d) in sorted(best.items())]
 
     def logs(self, p):
@@ -97,15 +152,20 @@ class Waves(Vendor):
 
     def product_notes(self, p):
         return [Note(MANAGER, "patched",
-                     "It would not start without an answer from Windows' PowerShell; this app's PowerShell gives it one. "
-                     "It installs and opens. Signing in, activating licences and installing plugins have not been "
-                     "tested yet: please tell us how it goes with the Works? button.")]
+                     "It asks Windows' PowerShell for its version before it starts; this app's PowerShell answers. "
+                     "Signing in and installing plugins work. A DAW lists a Waves plugin only when its licence is on "
+                     "this computer: check the Licenses page in Waves Central, then rescan plugins in the DAW.")]
 
     # -- health ---------------------------------------------------------------------------
     def checks(self, p):
         m = self._manager(p)
-        return [Check(f"{MANAGER} installed", m is not None, (m.version if m else "") or "",
-                      fix=f"get it from {self.download_page}, then: vstenv manager waves install <file>")]
+        c = [Check(f"{MANAGER} installed", m is not None, (m.version if m else "") or "",
+                   fix=f"get it from {self.download_page}, then: vstenv manager waves install <file>")]
+        if without := self.unlicensed(p):
+            c.append(Check("Waves plugins licensed", False,
+                           f"installed, but with no licence on this computer, so a DAW does not list them: {', '.join(without)}",
+                           fix=f"open {MANAGER}, activate them on this computer on its Licenses page, then rescan in the DAW"))
+        return c
 
 
 VENDOR = Waves()

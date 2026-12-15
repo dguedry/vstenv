@@ -156,7 +156,10 @@ the program does and what the app does about it.
   starts and refused to open when Wine's placeholder gave no answer; the app's
   PowerShell replacement answers 5.1. Waves plugins are bundles that one
   WaveShell in the standard VST folders presents, so the products list is read
-  from the bundles.
+  from the bundles. Waves ties licences to a network card's address, and Wine
+  also lists Docker's and VPNs' virtual ones, whose addresses change; the app
+  shows Waves the real cards only. A WaveShell silently leaves out a plugin
+  with no licence on this computer; Health says which ones.
 - **UJAM (UJAM App).** The app installs plugins through its Install Service,
   which it sets up with WinSW, a service wrapper that cannot register a service
   under Wine; the app then said "Could not connect to Installation Service".
@@ -278,7 +281,7 @@ through yabridge, including [StageRig](https://github.com/dguedry/stagerig).
 | Spitfire Audio (no module: plain Windows installer) | Spitfire Audio app 3.4 | Reaches and holds its Sign In page and browses normally: the patched dxgi/wined3d/win32u give it real DXGI composition swapchains (ported from giang17/wine) that present straight into its window, where Wine's hidden-window emulation deadlocked. Draws through the same patched dcomp.dll + Wine Direct3D as any JUCE 8 program |
 | Audio Modeling | Software Center 1.x (WebView2) | Signs in, downloads products, TRY videos play; its own install attempts fail under Wine (mis-quoted installer arguments), so the app rescues each download and finishes it unattended, announced by a desktop notification (nine SWAM products installed and bridged this way) |
 | Minimal Audio | Minimal Hub 1.1.11 (Tauri + WebView2) | Installed as a program from its download; signs in and shows the account's library, drawn through software rendering (solid black without it); installs Squash 1.4 through its PowerShell-driven install script (carried out by the app's PowerShell replacement), bridged as VST3 and VST2. Squash 1.4 in Reaper shows its interface and its Get Started and Log In screens (it was an empty gray card before); signing in and using it not yet verified |
-| Waves | Waves Central 17.1.8 | Installs and opens to its licence agreement; signing in, activating and installing plugins not yet verified |
+| Waves | Waves Central 17.1.8 | Installs, signs in, downloads and installs L2 (V11); its WaveShell is bridged and scans. A licensed plugin in a DAW not yet verified |
 | KORG (no module: plain Windows program) | KORG Software Pass 1.3.16 (JUCE), TRITON 1.4.7 | Opened on "No Internet Connection" until the patched `sensapi.dll` (Wine's `IsNetworkAlive` left a stale last error); signs in through the browser, the `kchub://` callback reaching it through the handler made for any scheme a program registers; installs TRITON as VST3, VST2 and standalone. TRITON loads in StageRig (about 20 s to load) and its standalone plays |
 | Rayzoon (no module: plain Windows program) | Jamstix 4 Manager 1.3.0, run from the Install tab | Opens and draws correctly through its GDI+ canvas (a 32-bit FireMonkey program: it needed the 32-bit DXVK DLLs to start and the FireMonkey override to draw); downloads and installs Jamstix 4 and audioM8 as 64-bit VST2, bridged when the Manager closes. The plugin's editor opens embedded in Reaper and takes clicks, in both of Jamstix's modes; playing a song and hearing audio not yet verified |
 | Orchestral Tools (no module: plain Windows installer) | SINE Player (JUCE + WebView2) | Installs and bridges; sign-in works against Orchestral Tools' servers; the Store browses and the tips video plays; a web tab's page sticks over the native views until a restart |

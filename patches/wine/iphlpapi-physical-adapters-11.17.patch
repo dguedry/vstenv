@@ -1,0 +1,61 @@
+--- a/dlls/iphlpapi/iphlpapi_main.c
++++ b/dlls/iphlpapi/iphlpapi_main.c
+@@ -1328,6 +1328,50 @@
+     return err;
+ }
+ 
++/* An interface with hardware behind it. The kernel links /sys/class/net/<name>/device
++ * for those alone: a container's bridge or veth pair, a VPN or a tap has none. */
++static BOOL adapter_is_physical( const IP_ADAPTER_ADDRESSES *aa )
++{
++    WCHAR path[MAX_PATH];
++
++    if (aa->IfType == IF_TYPE_SOFTWARE_LOOPBACK || !aa->PhysicalAddressLength) return FALSE;
++    swprintf( path, ARRAY_SIZE(path), L"\\\\?\\unix\\sys\\class\\net\\%s\\device", aa->FriendlyName );
++    return GetFileAttributesW( path ) != INVALID_FILE_ATTRIBUTES;
++}
++
++/* WINE_PHYSICAL_ADAPTERS=1 lists only the computer's own network cards to a process.
++ *
++ * A licence bound to this computer is often bound to an adapter's address. Where Docker
++ * or a VPN runs, most of the list is virtual adapters whose addresses change when they are
++ * made again, and a licence bound to one of those is lost with it. Opt-in, by process:
++ * activations other programs already made depend on the list they saw. A card whose address
++ * was assigned rather than built in (a randomized wifi address) is left out when there is
++ * another one; with no card at all, the list stays as it is. */
++static ULONG filter_physical_adapters( IP_ADAPTER_ADDRESSES **list, ULONG count )
++{
++    ULONG i, found = 0, builtin = 0, kept = 0;
++    WCHAR value[2];
++    BOOL *physical;
++
++    if (GetEnvironmentVariableW( L"WINE_PHYSICAL_ADAPTERS", value, ARRAY_SIZE(value) ) != 1 || value[0] != '1')
++        return count;
++    if (!(physical = calloc( count, sizeof(*physical) ))) return count;
++    for (i = 0; i < count; i++)
++    {
++        if (!(physical[i] = adapter_is_physical( list[i] ))) continue;
++        found++;
++        if (!(list[i]->PhysicalAddress[0] & 0x02)) builtin++;
++    }
++    if (found)
++    {
++        for (i = 0; i < count; i++)
++            if (physical[i] && (!builtin || !(list[i]->PhysicalAddress[0] & 0x02))) list[kept++] = list[i];
++        count = kept;
++    }
++    free( physical );
++    return count;
++}
++
+ ULONG WINAPI DECLSPEC_HOTPATCH GetAdaptersAddresses( ULONG family, ULONG flags, void *reserved,
+                                                      IP_ADAPTER_ADDRESSES *aa, ULONG *size )
+ {
+@@ -1352,6 +1396,7 @@
+         if (!(sorted = adapters_addresses_sort( info, count ))) err = ERROR_OUTOFMEMORY;
+         else
+         {
++            count = filter_physical_adapters( sorted, count );
+             adapters_addresses_copy( aa, sorted, count );
+             free( sorted );
+         }

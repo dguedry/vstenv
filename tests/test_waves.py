@@ -58,6 +58,38 @@ class WavesTest(unittest.TestCase):
                 (root / d).mkdir(parents=True)
             self.assertEqual([(x.name, x.version) for x in self.v.products(p)], [("CLA-76", "V16"), ("L2", "V16")])
 
+    def _scan_left_out(self, p, text, licence_newer=False):
+        import os
+        self.v.prepare(p)
+        d = next(p.user_dir.rglob("rejected_plugins")); (d / "rejected_plugins.txt").write_text(text)
+        lic = p.drive_c / "ProgramData/Waves Audio/Licenses"; lic.mkdir(parents=True, exist_ok=True)
+        f = lic / "x.wle"; f.write_text("x"); t = (d / "rejected_plugins.txt").stat().st_mtime + (60 if licence_newer else -60)
+        os.utime(f, (t, t))
+
+    def test_a_plugin_without_a_licence_is_named_until_licences_change(self):
+        line = "L2.bundle was rejected due to [No licenese found]\r\nC1.bundle was rejected due to [Bad version]\r\n"
+        with tempfile.TemporaryDirectory() as tmp, mock.patch("vstenv.programs.installed", return_value=[CENTRAL]):
+            p = self._prefix(tmp); (p.drive_c / "users/me").mkdir(parents=True)
+            (p.drive_c / "Program Files (x86)/Waves/Plug-Ins V11/L2.bundle").mkdir(parents=True)
+            self.assertEqual(len(self.v.checks(p)), 1)
+            self._scan_left_out(p, line)
+            self.assertEqual(self.v.unlicensed(p), ["L2"])
+            self.assertIs(self.v.products(p)[0].licensed, False)
+            c = self.v.checks(p)[-1]; self.assertFalse(c.ok); self.assertIn("L2", c.detail)
+            self._scan_left_out(p, line, licence_newer=True)
+            self.assertEqual(self.v.unlicensed(p), [])
+            self.assertIsNone(self.v.products(p)[0].licensed)
+
+    def test_everything_of_waves_sees_the_same_network_cards(self):
+        """Central, its sign-in link and the plugins: one left out would pick another computer id."""
+        with tempfile.TemporaryDirectory() as tmp, mock.patch("vstenv.programs.installed", return_value=[CENTRAL]):
+            p = self._prefix(tmp); (Path(tmp) / "wine/bin").mkdir(parents=True); (Path(tmp) / "wine/bin/wine").touch()
+            self.assertEqual(self.v.launch_env(p, CENTRAL), {"WINE_PHYSICAL_ADAPTERS": "1"})
+            (s,) = self.v.url_schemes(p)
+            self.assertEqual((s.scheme, s.argv(p)[:2]), ("waves-central", ["env", "WINE_PHYSICAL_ADAPTERS=1"]))
+            ((pat, val),) = self.v.plugin_host_env(p)
+            self.assertIn(pat, "/x/Common Files/VST3/WaveShell1-VST3 11.0_x64.vst3"); self.assertEqual(val, "WINE_PHYSICAL_ADAPTERS=1")
+
 
 if __name__ == "__main__":
     unittest.main()

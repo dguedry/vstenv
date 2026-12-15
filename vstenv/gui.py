@@ -592,6 +592,7 @@ class Window(Adw.ApplicationWindow):
         GLib.timeout_add_seconds(3600, lambda: (threading.Thread(target=lambda: (checkin.check_in(), self.show_update_banner(),
                                                                                  compat.report(self.prefix)),
                                                                  daemon=True).start(), True)[1])
+        threading.Thread(target=self._watch_unbridged, daemon=True, name="unbridged").start()
         if os.environ.get("VSTENV_PAGE"): self.stack.set_visible_child_name(os.environ["VSTENV_PAGE"])
         act = os.environ.get("VSTENV_ACTION")   # test hook: run an action at startup
         if act: GLib.timeout_add(500, lambda: ({"sync": self.sync, "setup": self.run_setup}[act](), False)[1])
@@ -865,6 +866,24 @@ class Window(Adw.ApplicationWindow):
         self.run_bg("Preparing the environment" if first else "Repairing setup", fn, done)
     def after_change(self, title="Finishing up", later=None):
         self.run_bg(title, lambda r: setup.after_change(self.prefix, r), later=later)
+
+    def _watch_unbridged(self, interval=30.0, sleep=time.sleep, rounds=None):
+        """While the app is open, bridge plugins nobody is watching for. A program started from
+        here is followed (_program_started, _manager_started), but not one the installer left
+        running, nor one open since before this app was: Waves Central installed L2 that way and
+        no DAW saw it (2026-12-15). One look is 0.2 s; each state of the folders is tried once."""
+        pending = tried = None
+        while rounds is None or rounds > 0:
+            if rounds is not None: rounds -= 1
+            sleep(interval)
+            try:
+                if self.busy or not self.is_ready(): pending = None; continue
+                now = yabridge.plugin_signature(self.prefix)
+                if now == tried or not yabridge.unbridged(self.prefix, now): pending = None; continue
+                if now != pending: pending = now; continue         # still being copied: wait until it holds still
+                tried, pending = now, None
+                ui(lambda: self.after_change("Bridging new plugins", later="bridge"))
+            except Exception: pending = None
 
     # ---- plugins page ------------------------------------------------------------------
     def build_plugins(self):

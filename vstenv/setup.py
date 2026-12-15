@@ -60,6 +60,8 @@ def prepare(p: Prefix, reporter=None):
     _guarded(r, "Desktop window behaviour", lambda: desktopfix.apply(r))   # Cinnamon: stop Wine windows raising themselves
     _guarded(r, "Windows shortcuts", lambda: desktoplinks.apply(p, r))     # .lnk files on ~/Desktop do nothing on Linux
     _guarded(r, "Desktop menu entries", lambda: menu.sync(p, r))
+    # Repair is what people press when a DAW does not show a new plugin
+    _guarded(r, "Bridging new plugins", lambda: yabridge.sync(p, r) if yabridge.unbridged(p) else None)
 
 def setup(p: Prefix, reporter=None, installer: Path | None = None):
     """prepare(); then install the vendor manager an installer belongs to, or

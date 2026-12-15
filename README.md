@@ -238,8 +238,8 @@ on Windows:
 | Roland | Roland Cloud Manager | |
 | Rayzoon | Jamstix 4 Manager | |
 
-Waves Central is on the Install tab too. It installs and opens, but signing in and
-installing Waves plugins haven't been tested yet. If you use Waves, please
+Waves Central is on the Install tab too. It signs in and installs plugins, but we
+haven't yet seen a licensed Waves plugin play in a DAW. If you use Waves, please
 [tell us how it goes](https://github.com/dguedry/vstenv/issues).
 
 **Vendors with plain installers.** Download the Windows installer and install

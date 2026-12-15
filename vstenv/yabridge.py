@@ -289,6 +289,25 @@ def plugin_signature(p: Prefix) -> frozenset:
             continue        # vanished or unreadable mid-scan: it will show up next time
     return frozenset(out)
 
+# What the last completed sync bridged, as a digest of plugin_signature(): plugins
+# that arrived by any other road (a store app the installer itself left running,
+# an app closed after vstenv was) are noticed by comparing (Waves L2, 2026-12-15).
+BRIDGED_SIG = "bridged-plugins.sig"
+
+def _digest(sig: frozenset) -> str:
+    import hashlib
+    return hashlib.sha1("\n".join(f"{n}:{s}" for n, s in sorted(sig)).encode(errors="replace")).hexdigest()
+
+def mark_bridged(sig: frozenset):
+    try: paths.DATA.mkdir(parents=True, exist_ok=True); paths.write_atomic(paths.DATA / BRIDGED_SIG, _digest(sig))
+    except OSError: pass
+
+def unbridged(p: Prefix, sig: frozenset | None = None) -> bool:
+    """Whether plugin files have come, gone or changed since the last completed sync."""
+    if sig is None: sig = plugin_signature(p)
+    try: return (paths.DATA / BRIDGED_SIG).read_text().strip() != _digest(sig)
+    except OSError: return bool(sig)
+
 def sync(p: Prefix, reporter=None, extras=()) -> dict:
     r = null_reporter(reporter)
     forget_status(p)                # what this does is exactly what the cache holds
@@ -301,6 +320,7 @@ def sync(p: Prefix, reporter=None, extras=()) -> dict:
         r.step("Bridging plugins"); r.skip(f"not yet — {detail}")
         return {"dirs": [], "returncode": 0, "output": "", "summary": f"plugins not bridged: {detail}", "skipped": st}
     dirs = plugin_dirs(p, extras)
+    before = plugin_signature(p)    # read first: what lands during the sync counts as not bridged yet
     r.step("Registering plugin directories")
     env = _yctl_env(p)
     # Remove our own dirs that we no longer register (e.g. a VST3 subfolder that a
@@ -338,6 +358,7 @@ def sync(p: Prefix, reporter=None, extras=()) -> dict:
     summary = next((l for l in cp.stdout.splitlines() if l.startswith("Finished")), "")
     if not summary: summary = (cp.stderr or cp.stdout).strip().splitlines()[-1:] or [""]; summary = summary[0][:160]
     (r.ok if cp.returncode == 0 else r.fail)(summary)
+    if cp.returncode == 0: mark_bridged(before)
     for l in cp.stdout.splitlines():
         if l.startswith("WARNING"): r.log(l)
     return {"dirs": [str(d) for d in dirs], "removed_dirs": removed, "returncode": cp.returncode, "output": cp.stdout, "summary": summary}
@@ -476,6 +497,8 @@ fi
 # not have). One `<plugin path substring>|NAME=VALUE` per line.
 PLUGIN_ENV_FILE = paths.DATA / "plugin-host-env"
 HIDE_WINE_VERSION = "WINE_HIDE_WINE_VERSION=1"
+# Only the computer's own network cards are listed to the process (patches/wine: iphlpapi-physical-adapters)
+PHYSICAL_ADAPTERS = "WINE_PHYSICAL_ADAPTERS=1"
 LAUNCHER_ENV_MARK = "# vstenv: variables some plugins need in their host (plugin-host-env: <path substring>|NAME=VALUE)"
 _OUR_ENV = f'''{LAUNCHER_ENV_MARK}
 _vstenv_env="${{XDG_DATA_HOME:-$HOME/.local/share}}/vstenv/plugin-host-env"

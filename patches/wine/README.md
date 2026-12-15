@@ -113,6 +113,27 @@ it grows again. Not upstream (checked 11.17's sources); the first three are
 general and good upstream candidates, the pin is not Windows' behaviour and
 would stay here.
 
+## iphlpapi-physical-adapters-<version>.patch
+
+Waves binds a licence to a network adapter's address. Its licence engine keeps
+the address it last used while an adapter with it is in the list, and picks
+another when there is none. `GetAdaptersAddresses` in Wine lists every Linux
+interface as an Ethernet adapter, so on a machine running Docker it picked a
+container's veth pair or bridge: four different device ids in one afternoon
+(2026-12-15), and a licence goes with the id.
+
+With `WINE_PHYSICAL_ADAPTERS=1` in its environment a process is listed only the
+interfaces that have hardware behind them (`/sys/class/net/<name>/device`
+exists), and of those only the ones with a built-in address when there is one.
+With none, the list is unchanged. It is opt-in because other vendors bind to
+this list too, and activations already made depend on what they saw. vstenv sets
+it for Waves Central, its sign-in link and the WaveShell plugin hosts.
+
+Tested with Waves' own `wle.exe devices` in a scratch prefix, 26 interfaces: a
+veth's or bridge's address without the variable; the wired card's with it,
+also when a bridge's address was the remembered one, and the same on each run.
+A listing takes as long as before (3.8 and 4.0 ms). 64-bit `iphlpapi.dll` only.
+
 ## powershell.exe (tools/psshim, not a patch)
 
 Wine's `powershell.exe` is a stub: it runs nothing and exits 0 for any command,
