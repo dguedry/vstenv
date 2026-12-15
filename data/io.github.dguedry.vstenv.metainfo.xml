@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.265" date="2026-12-15">
+      <description>
+        <p>Waves Central starts: PowerShell tells programs its version</p>
+      </description>
+    </release>
     <release version="0.1.264" date="2026-12-15">
       <description>
         <p>FluxCenter shows its window: single-buffered OpenGL windows are no longer black</p>
