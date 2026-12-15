@@ -71,6 +71,27 @@ class UrlScheme:
     title: str                                 # "Native Access login callback"
     argv: Callable[["Prefix"], list[str]]      # host command; the URL is appended as the last argument
 
+INSTALL_WORDS = re.compile(r"install|setup|deploy|exit code|error|fail|rollback|abort", re.I)
+
+def _log_lines(f: "Path | None", keep: "re.Pattern", n: int, drop: "re.Pattern | None" = None, tail_bytes: int = 4_000_000) -> list[str]:
+    """The last `n` lines of a log that match `keep` (and not `drop`), reading only its end."""
+    if not f or not f.is_file(): return []
+    try:
+        with open(f, "rb") as fh:
+            size = fh.seek(0, 2); fh.seek(max(0, size - tail_bytes)); text = fh.read().decode("utf-8", "replace")
+    except OSError: return []
+    hits: list[str] = []; last = None; count = 0
+    for l in text.splitlines():
+        if not keep.search(l) or (drop and drop.search(l)): continue
+        msg = _STAMP.sub("", l)                  # the same message again, minutes apart, is one line with a count
+        if msg == last:
+            count += 1; hits[-1] = f"{first} (x{count + 1}, last {l[:40]})"[:500]; continue
+        last, first, count = msg, l[:400], 0
+        hits.append(first)
+    return hits[-n:]
+
+_STAMP = re.compile(r"^\[?[\dT:.+\-Z ]{10,35}\]?\s*")
+
 class Vendor:
     id: str = ""                      # short, stable: "ni", "ik"
     name: str = ""                    # "Native Instruments"
@@ -151,6 +172,16 @@ class Vendor:
         return None
     def url_schemes(self, p: "Prefix") -> list[UrlScheme]: return []
     def logs(self, p: "Prefix") -> dict[str, Path]: return {} # name -> log file, for diagnostic reports
+    def install_diagnostics(self, p: "Prefix") -> str:
+        """What a "does not work" answer about this vendor's manager or one of its products
+        carries about installing: the lines of the vendor's own logs that tell what was
+        installed, how it ended, and what went wrong. Plain text, unscrubbed (the caller
+        scrubs). Vendors with a richer story override it."""
+        out = []
+        for name, f in self.logs(p).items():
+            lines = _log_lines(f, INSTALL_WORDS, 60)
+            if lines: out.append(f"-- {name} (install lines, newest last)"); out.extend(lines)
+        return "\n".join(out)
 
     # -- installing the vendor's products ----------------------------------------------------
     def accepts_product_installer(self, f: Path) -> bool: return False

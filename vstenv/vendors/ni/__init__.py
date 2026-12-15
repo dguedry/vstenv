@@ -23,6 +23,18 @@ from . import native_access as na, products as prod, rescan
 # own menu (see unmanaged.py). Komplete Kontrol 2.9.6 measured on Cinnamon.
 MENU_POPUP_EXES = ("Komplete Kontrol.exe",)
 
+# What install_diagnostics keeps from NI's logs.
+DAEMON_INSTALL = re.compile(r"Installation(Started|Failed|Succeeded)|InstallAware|Installer path|completed with exit code|"
+                            r"\[error\]|\[critical\]|KnownProductsRepository\.cpp:64|Download(Failed|Succeeded)|PreDeploymentChecks")
+NA_INSTALL = re.compile(r"\[error\]|installation\w*Event|download(Failed|Succeeded)Event|Installation failed", re.I)
+# Logged on every start under Wine and unrelated to installing (the network watch, a drive type
+# query, NI's product-info cache warming up): they would push the install lines out.
+DAEMON_NOISE = re.compile(r"NotifyAddrChange|DRIVE_NO_ROOT_DIR|temp xml hash was empty|Path does not exist: .*\.xml|"
+                          r"cache is not ready yet|Unable to retrieve ownership information")
+NA_NOISE = re.compile(r"daemonStatusEvent|downloadProgressedEvent|certificate-error: \\{$|cache is not ready yet|Unable to retrieve ownership")
+
+def _daemon_log(p: Prefix) -> Path: return p.public_docs / "Native Instruments/Logs/NTK/daemon.log"
+
 class NativeInstruments(Vendor):
     id = "ni"
     name = "Native Instruments"
@@ -92,7 +104,41 @@ class NativeInstruments(Vendor):
         # URL to the running NA, but if none is running it becomes the app.
         return [UrlScheme("native-access", "Native Access login callback",
                           lambda p: [str(p.build.wine), str(na.na_exe(p))])]
-    def logs(self, p): return {"native-access.log": na.na_log(p)}
+    def logs(self, p): return {"native-access.log": na.na_log(p), "ntk-daemon.log": _daemon_log(p)}
+    def install_diagnostics(self, p):
+        """Native Access hands each install to the NTK daemon, which runs the product's
+        InstallAware setup: the daemon's log says which installer ran, its exit code and
+        what Native Access was told (InstallationFailed/Succeeded); Native Access's own log
+        has the errors it showed. Then NI's installer logs, the half-finished installs
+        still staged in Temp, and any setup still running."""
+        from .. import _log_lines
+        out = []; w = out.append
+        lines = _log_lines(_daemon_log(p), DAEMON_INSTALL, 60, drop=DAEMON_NOISE)
+        if lines: w("-- NTK daemon (installs, exit codes, product scans; newest last)"); out.extend(lines)
+        lines = _log_lines(na.na_log(p), NA_INSTALL, 40, drop=NA_NOISE)
+        if lines: w("-- Native Access (errors and install events; newest last)"); out.extend(lines)
+        logs = p.path / "drive_c/ProgramData/Native Instruments/Installer Log"
+        try: ini = sorted((f for f in logs.rglob("*.ini") if f.is_file()), key=lambda f: f.stat().st_mtime)[-5:]
+        except OSError: ini = []
+        if ini:
+            import time
+            w("-- NI installer logs (newest last)")
+            for f in ini: w(f"{time.strftime('%Y-%m-%d %H:%M', time.localtime(f.stat().st_mtime))}  {f.relative_to(logs)}")
+            try: out.extend(ini[-1].read_text(errors="replace")[:1500].splitlines())
+            except OSError: pass
+        try:
+            staged = self.staged_installs(p)
+            if staged:
+                w("-- half-finished installs staged in Temp (setup, folder, the download still there?)")
+                for st in staged: w(f"{st.name}  {st.dir.name}  download: {st.download.name if st.download else 'gone'}")
+        except Exception as e: w(f"-- staged installs: unknown ({str(e)[:80]})")
+        try:
+            procs = dict(p.processes()); pids = installaware.install_pids(p)
+            if pids:
+                w("-- setups running now")
+                for pid in pids: w(f"{pid}  {procs.get(pid, '')[:200]}")
+        except Exception: pass
+        return "\n".join(out)
 
     # -- installs ------------------------------------------------------------------------------
     def accepts_product_installer(self, f): return installaware.is_setup(f)

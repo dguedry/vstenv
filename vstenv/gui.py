@@ -1868,6 +1868,8 @@ class Window(Adw.ApplicationWindow):
                 except Exception as e: text = f"(the log could not be gathered: {e})"
                 def show():
                     found["log"] = text
+                    if ": installs\n" in text:           # compat.install_story: a vendor's manager or one of its products
+                        why.set_label(why.get_label().replace(", and the versions", ", how its installs went (the vendor's own logs), and the versions", 1))
                     with_log.set_label("Send with the log"); with_log.set_sensitive(True); see.set_sensitive(True)
                 ui(show)
             threading.Thread(target=gather, daemon=True).start()

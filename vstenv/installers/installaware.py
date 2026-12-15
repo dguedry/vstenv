@@ -80,7 +80,7 @@ def run_watched(p: Prefix, exe: Path, trace: Path, r) -> tuple[int, bool]:
     # busy for ever.
     watch = StallWatch(trace=trace)
     with open(trace, "wb") as f:
-        proc = host.popen([str(p.build.wine), str(exe), "/s"], env=p.wine_env(None, "+msi"), stdout=subprocess.DEVNULL, stderr=f)
+        proc = host.popen([str(p.build.wine), str(exe), "/s"], env=p.wine_env(None, "+msi,+seh"), stdout=subprocess.DEVNULL, stderr=f)
         deadline = time.time() + 3600; rc = None
         while True:
             if rc is None:
@@ -102,6 +102,21 @@ def run_watched(p: Prefix, exe: Path, trace: Path, r) -> tuple[int, bool]:
                 kill_installs(p); host.stop(proc)
                 return -1, True
 
+TRACE_TAIL_LINES = 400
+
+def keep_trace_tail(trace: Path) -> Path | None:
+    """The end of a failed setup's trace, kept as logs/<setup>-failed-trace.log: where it
+    stopped (the last MSI query, an exception it swallowed) is what a fix starts from. A
+    "does not work" answer about the vendor carries it (compat.install_story)."""
+    try:
+        with open(trace, "rb") as fh:
+            size = fh.seek(0, 2); fh.seek(max(0, size - 2_000_000)); lines = fh.read().decode("utf-8", "replace").splitlines()
+    except OSError: return None
+    out = trace.with_name(trace.stem.rsplit("-", 1)[0] + "-failed-trace.log")
+    try: out.write_text(f"== {time.strftime('%Y-%m-%d %H:%M:%S')} last {TRACE_TAIL_LINES} lines of {trace.name}\n" + "\n".join(lines[-TRACE_TAIL_LINES:]) + "\n")
+    except OSError: return None
+    return out
+
 def install(p: Prefix, setup: Path, reporter=None, keep_trace=False) -> dict:
     """Install from a setup exe (or its zip). Returns a summary dict."""
     r = null_reporter(reporter); paths.ensure_dirs()
@@ -120,6 +135,7 @@ def install(p: Prefix, setup: Path, reporter=None, keep_trace=False) -> dict:
             r.ok(f"installer succeeded ({time.time()-t0:.0f}s)")
             if not keep_trace: trace.unlink(missing_ok=True)
             return {"name": name, "method": "installer", "regkeys": regkeys}
+        keep_trace_tail(trace)
         if stalled: r.fail("installer stopped making progress; falling back to manual deploy")
         else:       r.fail(f"installer exit {rc}; falling back to manual deploy")
         r.step("Extracting installer payload"); bag = work / "bag"; bag.mkdir()
@@ -276,6 +292,7 @@ def _finish_from_staged(p: Prefix, st: StagedInstall, r) -> dict:
     if not stalled and rc in SUCCESS_CODES and regkeys and any(p.reg_query(_split_key(k)[0]).get(_split_key(k)[1]) for k in regkeys):
         r.ok("installer succeeded"); trace.unlink(missing_ok=True)
         return {"name": st.name, "method": "installer", "regkeys": regkeys}
+    keep_trace_tail(trace)
     r.fail(("installer stopped making progress" if stalled else f"installer exit {rc}") + "; deploying the staged payload")
     if not roots: roots, regkeys = _infer(st.msi, st.dir / "data", st.name, regkeys, r)
     n = _deploy_and_register(p, st.msi, st.dir / "data", roots, regkeys, r)

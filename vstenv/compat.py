@@ -527,12 +527,71 @@ def problem_context(p, fmt: str, name: str, exe: str | None = None, log_dir: Pat
     from . import report
     return _tail_lines(report.scrub("\n".join(out)), CONTEXT_LIMIT) + "\n"
 
+STORY_LIMIT = 36000       # characters of the install story (install_story) in a "does not work" log
+INSTALL_TASKS = ("task-an-installer-stopped-responding*", "task-finishing-up-after-*", "task-*install*", "task-finishing-*")
+
+def _vendors_of(p, fmt: str, name: str, exe: str | None) -> list:
+    """The vendors this item belongs to: its manager app, or one of the products it installed."""
+    from . import vendors
+    low = name.lower(); base = (exe or "").rsplit("\\", 1)[-1].lower(); out = []
+    for v in vendors.all():
+        try:
+            if fmt == "App" and (base in {x.lower() for x in v.manager_exe_names()} or low == (v.manager_name or "").lower()):
+                out.append(v); continue
+            if p is not None and any(x.name.lower() == low for x in v.products(p)): out.append(v)
+        except Exception: continue
+    return out
+
+def install_story(p, fmt: str, name: str, exe: str | None = None, log_dir: Path | None = None) -> str:
+    """For a vendor's manager (Native Access, the Download Assistant...) or a product it installs:
+    how the installs went, from the vendor's own logs (Vendor.install_diagnostics) and from
+    vstenv's (the stalled-installer rescue, the pass after the manager closes). A failed
+    install is what most "does not work" answers about these are, and the item's own log
+    says nothing about it. '' for anything else."""
+    log_dir = log_dir or paths.LOGS
+    vs = _vendors_of(p, fmt, name, exe)
+    if not vs: return ""
+    out = []
+    for v in vs:
+        try: text = v.install_diagnostics(p) if p is not None else ""
+        except Exception as e: text = f"(could not read: {str(e)[:100]})"
+        if text: out.append(f"== {v.name}: installs\n{text}")
+    seen = set(); tasks = []
+    for pat in INSTALL_TASKS:
+        for f in log_dir.glob(pat + ".log"):
+            if f not in seen: seen.add(f); tasks.append(f)
+    for f in sorted(tasks, key=lambda f: f.stat().st_mtime)[-4:]:
+        try: t = f.read_text(errors="replace")
+        except OSError: continue
+        # the start holds what was stopped, re-run and deployed; the end, how it finished
+        if len(t) > 3000: t = t[:2400].rsplit("\n", 1)[0] + "\n...\n" + "\n".join(t.splitlines()[-3:])
+        out.append(f"== vstenv {f.name}\n" + t)
+    for f in sorted(log_dir.glob("*-failed-trace.log"), key=lambda f: f.stat().st_mtime)[-2:]:   # installaware.keep_trace_tail
+        try: out.append(f"== vstenv {f.name}\n" + _tail_lines(f.read_text(errors="replace"), 6000))
+        except OSError: continue
+    if not out: return ""
+    from . import report
+    text = report.scrub("\n".join(out))
+    return _tail_lines("".join(c if c.isprintable() or c in "\n\t" else " " for c in text), STORY_LIMIT) + "\n"
+
 def problem_log(p, fmt: str, name: str, exe: str | None = None, log_dir: Path | None = None) -> str:
-    """What a "does not work" answer carries: problem_context(), then the item's own log
-    (crash_log), within what the library keeps (LOG_LIMIT)."""
+    """What a "does not work" answer carries: problem_context(), how its installs went when it
+    is a vendor's manager or product (install_story), then the item's own log (crash_log),
+    within what the library keeps (LOG_LIMIT)."""
     head = problem_context(p, fmt, name, exe, log_dir)
+    try: story = install_story(p, fmt, name, exe, log_dir)
+    except Exception as e: story = f"(install story unavailable: {str(e)[:100]})\n"
+    if story: head += "\n" + story
     try: own = crash_log(fmt, name, log_dir, exe=exe)
     except Exception: own = ""
+    if fmt == "App" and not own and _vendors_of(p, fmt, name, exe):
+        # a vendor's manager is started by vstenv's launcher, which keeps Wine's output as <slug>-launch.log
+        slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+        f = (log_dir or paths.LOGS) / f"{slug}-launch.log"
+        try:
+            from . import report
+            own = f"== {f.name}\n" + report.scrub(f.read_text(encoding="utf-8", errors="replace")[-LOG_LIMIT:])
+        except OSError: pass
     if fmt == "App" and not own:
         own = "(no log of its own: it was not started from VST Environment's Run button since 2026-12-13)\n"
     room = LOG_LIMIT - len(head) - 50
