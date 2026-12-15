@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.260" date="2026-12-15">
+      <description>
+        <p>Works?: a "does not work" on a vendor's manager or product carries how its installs went</p>
+      </description>
+    </release>
     <release version="0.1.259" date="2026-12-15">
       <description>
         <p>NI installers no longer stop half-way: Wine's msi keeps every table readable after a commit</p>
