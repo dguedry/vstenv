@@ -1,0 +1,28 @@
+winex11: create single-buffered EGL window surfaces with preserved swaps.
+
+A single-buffered pixel format draws to its "front" buffer, which is emulated
+with the back buffer and presented by swapping. EGL leaves the back buffer
+undefined after a swap, so a program that swaps twice a frame (glFlush, then
+SwapBuffers, as FluxCenter does) or draws only part of a frame showed a black
+window. EGL_SWAP_BEHAVIOR = EGL_BUFFER_PRESERVED keeps the contents, as a
+front buffer would. See opengl32-single-buffer-no-front-copy, which then skips
+the copy of the front buffer back when the surface preserves. Drivers that
+refuse it (NVIDIA: EGL_BAD_MATCH) keep the old behaviour, which works there.
+
+--- a/dlls/winex11.drv/opengl.c
++++ b/dlls/winex11.drv/opengl.c
+@@ -574,6 +574,14 @@
+         return FALSE;
+     }
+ 
++    /* A single-buffered format draws to its "front" buffer, which is emulated with the back
++     * buffer and presented by swapping.  EGL leaves the back buffer undefined after a swap, so
++     * a program that swaps twice a frame (glFlush, then SwapBuffers) or draws only part of a
++     * frame showed a black window.  Keep its contents, as a front buffer would. */
++    if (!gl->base.doublebuffer &&
++        !funcs->p_eglSurfaceAttrib( egl->display, gl->base.surface, EGL_SWAP_BEHAVIOR, EGL_BUFFER_PRESERVED ))
++        WARN( "%s: no preserved swaps, error %#x\n", debugstr_opengl_drawable( &gl->base ), funcs->p_eglGetError() );
++
+     TRACE( "Created drawable %s with client window %lx\n", debugstr_opengl_drawable( &gl->base ), surface->window );
+     XFlush( gdi_display );
+ 

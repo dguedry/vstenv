@@ -40,9 +40,10 @@ MODULES=(wbemprox.dll d2d1.dll dwrite.dll sensapi.dll dcomp.dll advapi32.dll dxg
 # win32u.so is the unix half of win32u: the menu, window and GDI code that the patches change
 # (menu icons are drawn there, see patches/wine/README.md). It must be built with FreeType
 # and fontconfig, or the rebuilt library has no fonts.
-UNIX_MODULES=(winex11.so nsiproxy.so win32u.so)
+# opengl32.so is opengl32's unix half: single-buffered OpenGL windows (FluxCenter) were black.
+UNIX_MODULES=(winex11.so nsiproxy.so win32u.so opengl32.so)
 # Where each is built: a graphics driver in dlls/<name>.drv, a kernel driver's unix half in dlls/<name>.sys.
-unix_module_path() { case "$1" in nsiproxy.so) echo "dlls/nsiproxy.sys/$1";; win32u.so) echo "dlls/win32u/$1";; *) echo "dlls/${1%.so}.drv/$1";; esac; }
+unix_module_path() { case "$1" in nsiproxy.so) echo "dlls/nsiproxy.sys/$1";; win32u.so) echo "dlls/win32u/$1";; opengl32.so) echo "dlls/opengl32/$1";; *) echo "dlls/${1%.so}.drv/$1";; esac; }
 # WINE_FIXES_WORK=<dir> keeps the patched tree (unstripped DLL for symbols).
 if [ -n "${WINE_FIXES_WORK:-}" ]; then WORK="$WINE_FIXES_WORK"; mkdir -p "$WORK"; else WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT; fi
 cd "$WORK"

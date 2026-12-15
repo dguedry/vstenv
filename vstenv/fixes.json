@@ -14,6 +14,19 @@
     },
     {
       "names": [
+        "FluxCenter-64-bit",
+        "FluxCenter",
+        "Flux Center"
+      ],
+      "formats": [
+        "App"
+      ],
+      "status": "fixed",
+      "fixed_in": "0.1.264",
+      "note": "Its window stayed black under the menu bar, and starting it again closed it at once (the first one was still open). It draws with OpenGL in a way Wine showed as black with AMD and Intel graphics. Fixed in 0.1.264: it shows its licence and sign-in screens. Signing in and installing plugins through it is not tested yet."
+    },
+    {
+      "names": [
         "Komplete Kontrol"
       ],
       "formats": [

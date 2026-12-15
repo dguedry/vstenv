@@ -1411,3 +1411,32 @@ Test: a mingw program that shows a full-screen `WS_POPUP` owned by its main
 window (or with no owner, "game"), on Xvfb with metacity. Before: the owned
 popup is managed and becomes `_NET_ACTIVE_WINDOW`. After: it is
 override-redirect and not activated; the unowned one is unchanged.
+
+## opengl32-single-buffer-no-front-copy-<version>.patch and winex11-zzzzzzzzzzz-egl-single-buffer-preserved-<version>.patch
+
+FluxCenter (Flux::'s product manager; a Works? report, 2026-12-15: "licence",
+its log ending right after "initialized") showed its menu bar and a black
+window. It draws with OpenGL into a **single-buffered** pixel format and calls
+glFlush, then SwapBuffers, every frame. A second start quits at once: its
+single-instance check finds the first, which explains the short log.
+
+Wine 11 emulates the front buffer with the EGL surface's back buffer:
+`flush_context` swaps, then blits `GL_FRONT_LEFT` back into the back buffer.
+On Mesa an EGL window has no readable front buffer after a swap, so the blit
+brings back an undefined (black) buffer and the next swap shows it. Wine 11.17's
+own files do the same; upstream master still blits unconditionally.
+
+winex11 now creates single-buffered EGL window surfaces with
+`EGL_SWAP_BEHAVIOR = EGL_BUFFER_PRESERVED`, and opengl32 skips the blit when
+`eglQuerySurface` says the surface preserves. NVIDIA refuses preserved swaps
+(`EGL_BAD_MATCH`) and reads the front buffer back correctly, so it keeps the
+blit; double-buffered drawables and GLX are unchanged. `opengl32.so` (the unix
+half) is shipped for this.
+
+Test: a mingw program with a single-buffered format (`ChoosePixelFormat`
+without `PFD_DOUBLEBUFFER`) on a toplevel window with a menu, glClear, glFlush,
+SwapBuffers in a loop; `xwd -id` the window. Mesa (Xvfb): black before, its
+colour after. NVIDIA (headless weston Xwayland): its colour before and after.
+Double-buffered: unchanged on both. FluxCenter 25.11 (installed from its
+extracted MSI with `SETUPEXEDIR` set; the bootstrapper's `/exenoui /qn` still
+shows Bonjour's wizard) draws its licence screen after the fix.

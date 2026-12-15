@@ -1,0 +1,58 @@
+opengl32: don't copy the front buffer back after a preserved swap.
+
+A single-buffered pixel format draws to its "front" buffer, which Wine 11
+emulates with the back buffer of an EGL window surface: glFlush swaps, then
+copies GL_FRONT_LEFT back into the back buffer so the next frame starts from
+what is on screen. On Mesa an EGL window has no readable front buffer after a
+swap: the copy brought back an undefined (black) buffer, and the next swap
+showed it. FluxCenter (Flux::, OpenGL interface, single-buffered format,
+glFlush then SwapBuffers every frame) showed a black window under its menu
+bar; a second start then quit at once, its single-instance check finding the
+first.
+
+winex11-zzzzzzzzzzz-egl-single-buffer-preserved creates such surfaces with
+EGL_BUFFER_PRESERVED where the driver allows it (Mesa does), so the back
+buffer keeps its contents across the swap and the copy is skipped when
+eglQuerySurface says the surface preserves. NVIDIA refuses preserved swaps
+(EGL_BAD_MATCH) and reads the front buffer back correctly, so it keeps the
+copy, as do double-buffered drawables and GLX.
+
+Tested with a program that draws to a single-buffered toplevel window with a
+menu, then calls glFlush and SwapBuffers (as FluxCenter does), on Mesa (Xvfb)
+and NVIDIA (Xwayland): black on Mesa before, its colour after on both;
+double-buffered unchanged on both. FluxCenter 25.11 draws its first screen.
+Wine 11.17's own files show the same black window; upstream master
+(2026-12-15) still copies the front buffer back unconditionally.
+
+--- a/dlls/opengl32/unix_wgl.c
++++ b/dlls/opengl32/unix_wgl.c
+@@ -597,6 +597,17 @@
+     return FALSE;
+ }
+ 
++/* Whether a swap keeps the back buffer's contents: the X11 driver asks EGL for that on
++ * single-buffered drawables, whose front buffer is emulated with the back buffer. */
++static BOOL drawable_swap_preserves( const struct opengl_funcs *funcs, struct opengl_drawable *draw )
++{
++    EGLint behavior = 0;
++
++    if (draw->doublebuffer || !draw->surface || !funcs->p_eglQuerySurface || !funcs->p_eglGetCurrentDisplay) return FALSE;
++    if (!funcs->p_eglQuerySurface( funcs->p_eglGetCurrentDisplay(), draw->surface, EGL_SWAP_BEHAVIOR, &behavior )) return FALSE;
++    return behavior == EGL_BUFFER_PRESERVED;
++}
++
+ static void flush_context( TEB *teb, void (*flush)(void) )
+ {
+     struct opengl_drawable *read, *draw;
+@@ -615,7 +626,10 @@
+         if (flush) flush();
+     }
+ 
+-    if (flags & GL_FLUSH_FORCE_SWAP)
++    /* After a preserved swap the back buffer already holds what is on screen, and the "front"
++     * buffer of an EGL window can not be read back (Mesa gave an undefined, black buffer, which
++     * the next swap showed: FluxCenter's window was black). */
++    if ((flags & GL_FLUSH_FORCE_SWAP) && !drawable_swap_preserves( funcs, draw ))
+     {
+         GLenum mask = GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT;
+         SIZE size = draw->virtual_size;
