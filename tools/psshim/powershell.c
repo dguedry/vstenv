@@ -40,6 +40,9 @@
    script intends. There is no elevation under Wine, so -Verb RunAs is simply
    a start.
 
+   A question for $PSVersionTable is answered with 5.1, the version Windows ships
+   (Waves Central refuses to start without an answer).
+
    Anything else exits 0, exactly as the stub did. Every call is logged to
    %LOCALAPPDATA%\vstenv-powershell.log so the next surprise can be read. */
 #include <windows.h>
@@ -434,6 +437,23 @@ static int start_process_command(void)
     return rc;
 }
 
+/* `$PSVersionTable.PSVersion...`: the version of Windows PowerShell that Windows 10 and 11
+   ship, 5.1.  The stub printed nothing, and Waves Central (V17, 2026-12-15), which asks for
+   "{Major}.{Minor}" as it starts, said it "cannot access PowerShell" and stopped. */
+static int ps_version(const wchar_t *cmd)
+{
+    const wchar_t *p = find_ci(cmd, L"$PSVersionTable");
+    if (!p) return -1;
+    const char *out;
+    if (find_ci(p, L".Major") && find_ci(p, L".Minor")) out = "5.1\r\n";
+    else if (find_ci(p, L".Major")) out = "5\r\n";
+    else if (find_ci(p, L".Minor")) out = "1\r\n";
+    else out = "5.1.19041.5486\r\n";
+    DWORD n;
+    WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), out, (DWORD)strlen(out), &n, NULL);
+    return 0;
+}
+
 int wmain(void)
 {
     const wchar_t *cmdline = GetCommandLineW();
@@ -454,6 +474,7 @@ int wmain(void)
         int src = service_script(&what);
         if (src < 0 && (src = start_process_script()) >= 0) what = L"install script";
         if (src < 0 && (src = start_process_command()) >= 0) what = L"start-process";
+        if (src < 0 && (src = ps_version(cmd)) >= 0) what = L"version";
         if (src >= 0) { rc = src; log_line(what, cmd, rc); }
         else log_line(L"stub", cmd, rc);
     }

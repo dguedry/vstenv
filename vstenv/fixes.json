@@ -14,6 +14,17 @@
     },
     {
       "names": [
+        "Waves Central"
+      ],
+      "formats": [
+        "App"
+      ],
+      "status": "fixed",
+      "fixed_in": "0.1.265",
+      "note": "It stopped as it started with \"Waves Central cannot access PowerShell\". It asks Windows' PowerShell for its version, and Wine's stand-in gave no answer; VST Environment's PowerShell now answers. Waves Central opens to its agreement screen. Signing in, activating licences and installing Waves plugins are not tested yet."
+    },
+    {
+      "names": [
         "FluxCenter-64-bit",
         "FluxCenter",
         "Flux Center"

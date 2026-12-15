@@ -53,7 +53,7 @@ FIXES = {"dcomp.dll": "DirectComposition (Steinberg's VSTGUI: HALion Sonic 7, Cu
          "i386-windows/sechost.dll": "the same, for 32-bit installer steps",
          "msi.dll": "an installer database saved with more than 65,535 strings reads back intact (Native Instruments' Kontakt 8 and Absynth 5 setups stopped half-way, and Native Access said the install failed)",
          "i386-windows/msi.dll": "the same, for 32-bit setups (NI's setups are 32-bit)",
-         "powershell.exe": "answers \"is this program running?\" honestly (electron-builder installers: Softube Central)",
+         "powershell.exe": "answers \"is this program running?\" honestly (electron-builder installers: Softube Central); tells programs its version, 5.1 (Waves Central would not start)",
          "i386-windows/powershell.exe": "the same, for 32-bit installers",
          "wineasio.dll": "WineASIO's PE half: an ASIO driver over JACK/PipeWire for low-latency audio (Cubase); off until `vstenv wineasio enable`",
          "x86_64-unix/wineasio.dll.so": "WineASIO's unix half, under the name Wine loads it by",

@@ -72,3 +72,17 @@ class PowerShellShimTest(unittest.TestCase):
     def test_nothing_disables_powershell_any_more(self):
         for f in ("vstenv/programs.py", "vstenv/quirks.py"):
             self.assertNotIn("powershell.exe=d", Path(f).read_text())
+
+
+class PowerShellVersionTest(unittest.TestCase):
+    """Waves Central V17 asks `'{0}.{1}' -f $PSVersionTable.PSVersion.Major,
+    $PSVersionTable.PSVersion.Minor` as it starts; the stub printed nothing and
+    it stopped with "Waves Central cannot access PowerShell" (2026-12-15)."""
+
+    def test_version_question_is_answered_with_windows_powershell_5_1(self):
+        src = PowerShellShimTest.SRC.read_text()
+        self.assertIn('find_ci(cmd, L"$PSVersionTable")', src)
+        self.assertIn('"5.1\\r\\n"', src)
+        self.assertIn("STD_OUTPUT_HANDLE", src)
+        # answered before the stub's silent success
+        self.assertLess(src.index("ps_version(cmd)) >= 0"), src.index('log_line(L"stub"'))
