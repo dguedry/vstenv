@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.258" date="2026-12-15">
+      <description>
+        <p>Programs: one row per program, and a shortcut goes to the program whose folder holds it</p>
+      </description>
+    </release>
     <release version="0.1.257" date="2026-12-15">
       <description>
         <p>Works?: every "does not work" answer carries the setup facts with the item's own log</p>
