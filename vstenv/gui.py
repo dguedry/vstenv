@@ -491,11 +491,18 @@ def _noted_row(title, subtitle, note, suffixes=()):
     r.add_row(inner)
     return r
 
+def _popover(content):
+    """A drop-down holding `content`, which scrolls when it is taller than the room there is.
+    GTK 4.22 closes a drop-down at once when it fits neither above nor below its button, so a
+    tall one seemed dead on every row near the middle of the screen. One that can shrink opens."""
+    return Gtk.Popover(child=Gtk.ScrolledWindow(child=content, hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_width=True,
+                                                propagate_natural_height=True, max_content_height=2000))
+
 def _menu_row(title, subtitle, icon, cb, items):
     """A row with a "…" button opening a popover of the less common actions."""
     r = _row(title, subtitle, icon, cb)
     box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, margin_top=6, margin_bottom=6, margin_start=6, margin_end=6)
-    pop = Gtk.Popover(child=box)
+    pop = _popover(box)
     for label, fn in items:
         b = Gtk.Button(label=label, css_classes=["flat"], halign=Gtk.Align.FILL); b.get_child().set_halign(Gtk.Align.START)
         b.connect("clicked", lambda *_, fn=fn: (pop.popdown(), fn())); box.append(b)
@@ -1813,7 +1820,8 @@ class Window(Adw.ApplicationWindow):
         mine, again, fix = compat.my_vote(fmt, name), compat.ask_again(fmt, name), compat.fix_for(fmt, name)
         b = Gtk.MenuButton(label=label, valign=Gtk.Align.CENTER, css_classes=["flat"] + ([] if mine is None or again else ["dim-label"]),
                            tooltip_text=f"Does {name} work for you? Your answer helps others; it is shared without your name.")
-        pop = Gtk.Popover(); b.set_popover(pop)
+        stack = Gtk.Stack(vhomogeneous=False, hhomogeneous=True, interpolate_size=True)
+        pop = _popover(stack); b.set_popover(pop)
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, margin_start=10, margin_end=10, margin_top=10, margin_bottom=10)
         box.append(Gtk.Label(label=f"Does {name} work for you?" if not again else f"Does {name} work now?", xalign=0, css_classes=["heading"]))
         if fix is not None:
@@ -1892,10 +1900,8 @@ class Window(Adw.ApplicationWindow):
                     with_log.set_label("Send with the log"); with_log.set_sensitive(True); see.set_sensitive(True)
                 ui(show)
             threading.Thread(target=gather, daemon=True).start()
-        stack = Gtk.Stack(vhomogeneous=False, hhomogeneous=True, interpolate_size=True)
         stack.add_named(box, "ask"); stack.add_named(step, "log")
         pop.connect("closed", lambda *_: stack.set_visible_child_name("ask"))
-        pop.set_child(stack)
         return b
     def _draw_store_votes(self):
         """A "Works?" button on every program's row on the Programs page and on each store app's
