@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.263" date="2026-12-15">
+      <description>
+        <p>Komplete Kontrol's menus stay open as a plugin too</p>
+      </description>
+    </release>
     <release version="0.1.262" date="2026-12-15">
       <description>
         <p>OpenGL windows no longer close at once on Wayland with NVIDIA (Arturia, Grind, Nyasynth)</p>
