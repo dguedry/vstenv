@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.259" date="2026-12-15">
+      <description>
+        <p>NI installers no longer stop half-way: Wine's msi keeps every table readable after a commit</p>
+      </description>
+    </release>
     <release version="0.1.258" date="2026-12-15">
       <description>
         <p>Programs: one row per program, and a shortcut goes to the program whose folder holds it</p>
