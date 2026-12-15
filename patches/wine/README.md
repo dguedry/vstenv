@@ -1330,6 +1330,37 @@ window cleared with alpha 0 (shown solid), and a d3d9 device on wined3d with an
 A8R8G8B8 backbuffer (the failed-match line is gone). Upstream (master,
 2026-12-13) still has the depth check; check again at the next Wine bump.
 
+That test used a toplevel window, and that was the mistake: see the next patch.
+
+## winex11-zzzzzzzzz-argb-client-copy-<version>.patch
+
+After 0.1.254 the same computer (RTX 3060, KDE Plasma on Wayland) sent Works?
+reports for Arturia's Analog Lab, ARP 2600 V3, Acid V and Emulator II V and
+for Audio Damage's Grind: all closed at once, every log ending in
+`X Error of failed request: BadMatch (invalid parameter attributes)`, `Major
+opcode of failed request: 62 (X_CopyArea)`. Nyasynth's next log on #50 ended
+the same way.
+
+A GL *child* window is always drawn off-screen (`needs_offscreen_rendering`)
+and `X11DRV_client_surface_present` copies it into the toplevel with a GDI
+blit, which is an `XCopyArea` between the two X drawables. `XCopyArea` needs
+the same depth on both sides; the depth check the previous patch relaxes was
+there for exactly this ("so that we can copy child windows on-screen using
+XCopyArea()"). A 32-bit child in a 24-bit toplevel fails on every present.
+
+The patch keeps the 32-bit formats and makes the copy work: when the client
+window's visual depth is not the screen's, present first copies the window
+into a screen-depth pixmap with XRender (`PictOpSrc`, alpha dropped, so the
+window stays opaque) and blits from that pixmap as before. Windows at the
+screen depth, which is every window everywhere except NVIDIA on Xwayland, take
+the old path unchanged.
+
+Reproduce: the headless weston above, and a mingw program that picks an 8-bit
+alpha format with `wglChoosePixelFormatARB` for a `WS_CHILD` window and swaps a
+few frames. Before: BadMatch on X_CopyArea, exit 1 (a toplevel runs fine).
+After: it runs, and `xwd -id <toplevel>` shows the child's colour solid over
+its whole area, also on frames cleared with alpha 0. Mesa (Xvfb) same as before.
+
 ## wbemprox-msft-netadapter-<version>.patch
 
 Mastering The Mix's Installer Manager (a Works? vote, 2026-12-13) would not

@@ -1,0 +1,129 @@
+winex11: copy 32-bit GL child windows on-screen through a screen-depth pixmap.
+
+winex11-zzzzzzzz-egl-argb-window-formats lets formats with a 32-bit visual draw
+to windows on displays that have no alpha format at the screen depth (NVIDIA
+under Xwayland).  A GL child window is drawn off-screen and copied into its
+toplevel with XCopyArea, which needs the same depth on both sides: every
+present of a 32-bit child failed with BadMatch (X_CopyArea) and the X error
+ended the program.  Nyasynth, Arturia's V Collection programs and Audio
+Damage's Grind died this way on KDE Plasma (Wayland) with an RTX 3060 (issue
+#50, Works? reports on 0.1.259).  A toplevel takes no copy, which is why the
+first test, done with a toplevel, passed.
+
+When the client window's depth is not the screen's, present now first copies
+it with XRender (PictOpSrc, alpha dropped) into a pixmap of the screen depth
+and blits from that pixmap as before.  Other windows take the old path.
+
+Tested on NVIDIA 580 under Xwayland (weston, headless GL renderer): a child
+window with an 8-bit alpha format died with BadMatch before; after, it runs
+and shows its colour solid, also on frames cleared with alpha 0.  A toplevel
+and Mesa (Xvfb) behave as before.
+
+--- a/dlls/winex11.drv/init.c
++++ b/dlls/winex11.drv/init.c
+@@ -269,6 +269,7 @@
+     if (surface->window) destroy_client_window( hwnd, surface->window );
+     if (surface->hdc_dst) NtGdiDeleteObjectApp( surface->hdc_dst );
+     if (surface->hdc_src) NtGdiDeleteObjectApp( surface->hdc_src );
++    if (surface->pixmap) XFreePixmap( gdi_display, surface->pixmap );
+ }
+ 
+ static void x11drv_client_surface_detach( struct client_surface *client )
+@@ -397,6 +398,29 @@
+     TRACE( "hwnd %p %s to toplevel %p %s region %p\n", hwnd, wine_dbgstr_rect(&rect_src),
+            toplevel, wine_dbgstr_rect(&rect_dst), region );
+ 
++    if (surface->visual)
++    {
++        /* XCopyArea needs the same depth on both sides: go through a pixmap of the screen depth */
++        int width = max( 1, rect_src.right - rect_src.left ), height = max( 1, rect_src.bottom - rect_src.top );
++        RECT rect_pixmap = {0, 0, width, height};
++
++        if (!surface->pixmap || surface->pixmap_width != width || surface->pixmap_height != height)
++        {
++            if (surface->pixmap) XFreePixmap( gdi_display, surface->pixmap );
++            surface->pixmap = XCreatePixmap( gdi_display, root_window, width, height, default_visual.depth );
++            surface->pixmap_width = width;
++            surface->pixmap_height = height;
++        }
++        if (get_dc_drawable( surface->hdc_src, &rect ) != surface->pixmap || !EqualRect( &rect, &rect_pixmap ))
++            set_dc_drawable( surface->hdc_src, surface->pixmap, &rect_pixmap, ClipByChildren );
++        if (!xrender_copy_drawable( surface->window, surface->visual, surface->pixmap, default_visual.visual,
++                                    width, height ))
++        {
++            if (region) NtGdiDeleteObjectApp( region );
++            return;
++        }
++    }
++
+     if (get_dc_drawable( surface->hdc_dst, &rect ) != window || !EqualRect( &rect, &rect_dst ))
+         set_dc_drawable( surface->hdc_dst, window, &rect_dst, IncludeInferiors );
+     if (region) NtGdiExtSelectClipRgn( surface->hdc_dst, region, RGN_COPY );
+@@ -442,6 +466,7 @@
+ 
+     if (!(surface = client_surface_create( sizeof(*surface), &x11drv_client_surface_funcs, hwnd, format, raw ))) goto failed;
+     surface->colormap = colormap;
++    if (visual.depth != default_visual.depth) surface->visual = visual.visual;
+     rect = raw ? surface->client.monitor_rect : surface->client.virtual_rect;
+     if (!(surface->window = create_client_window( hwnd, rect, &visual, colormap ))) goto failed;
+ 
+--- a/dlls/winex11.drv/x11drv.h
++++ b/dlls/winex11.drv/x11drv.h
+@@ -290,6 +290,8 @@
+ extern BOOL client_side_with_render;
+ extern BOOL shape_layered_windows;
+ extern const struct gdi_dc_funcs *X11DRV_XRender_Init(void);
++extern BOOL xrender_copy_drawable( Drawable src, Visual *src_visual, Drawable dst, Visual *dst_visual,
++                                   int width, int height );
+ 
+ extern BOOL visual_from_pixel_format( int format, XVisualInfo *visual );
+ 
+@@ -374,6 +376,10 @@
+ 
+     HDC hdc_src;
+     HDC hdc_dst;
++    Visual *visual;      /* the client window's visual when its depth is not the screen's */
++    Pixmap pixmap;       /* screen-depth copy of such a window, the source of present */
++    int pixmap_width;
++    int pixmap_height;
+ };
+ 
+ extern struct x11drv_client_surface *impl_from_client_surface( struct client_surface *client );
+--- a/dlls/winex11.drv/xrender.c
++++ b/dlls/winex11.drv/xrender.c
+@@ -2256,8 +2256,35 @@
+     GDI_PRIORITY_GRAPHICS_DRV + 10      /* priority */
+ };
+ 
++
++/* Copy a drawable to one of another depth (a 32-bit GL client window to a screen-depth pixmap),
++ * which XCopyArea refuses with BadMatch.  The alpha channel is dropped. */
++BOOL xrender_copy_drawable( Drawable src, Visual *src_visual, Drawable dst, Visual *dst_visual,
++                            int width, int height )
++{
++    XRenderPictureAttributes pa = { .subwindow_mode = IncludeInferiors };
++    XRenderPictFormat *src_format, *dst_format;
++    Picture src_pict, dst_pict;
++
++    if (!pXRenderComposite) return FALSE;
++    if (!(src_format = pXRenderFindVisualFormat( gdi_display, src_visual ))) return FALSE;
++    if (!(dst_format = pXRenderFindVisualFormat( gdi_display, dst_visual ))) return FALSE;
++    src_pict = pXRenderCreatePicture( gdi_display, src, src_format, CPSubwindowMode, &pa );
++    dst_pict = pXRenderCreatePicture( gdi_display, dst, dst_format, CPSubwindowMode, &pa );
++    pXRenderComposite( gdi_display, PictOpSrc, src_pict, 0, dst_pict, 0, 0, 0, 0, 0, 0, width, height );
++    pXRenderFreePicture( gdi_display, src_pict );
++    pXRenderFreePicture( gdi_display, dst_pict );
++    return TRUE;
++}
++
+ #else /* SONAME_LIBXRENDER */
+ 
++BOOL xrender_copy_drawable( Drawable src, Visual *src_visual, Drawable dst, Visual *dst_visual,
++                            int width, int height )
++{
++    return FALSE;
++}
++
+ const struct gdi_dc_funcs *X11DRV_XRender_Init(void)
+ {
+     TRACE("XRender support not compiled in.\n");

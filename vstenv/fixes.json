@@ -25,12 +25,24 @@
     },
     {
       "names": [
+        "Analog Lab",
+        "ARP 2600 V3",
+        "Acid",
+        "Emulator II",
+        "Grind"
+      ],
+      "status": "fixed",
+      "fixed_in": "0.1.262",
+      "note": "Closed as soon as it opened in a Wayland session (KDE Plasma, for one) with an NVIDIA card, with \"BadMatch (X_CopyArea)\" in its log. A change in 0.1.254 gave OpenGL windows there a display format that Wine could not copy onto the screen. Fixed in 0.1.262; not yet confirmed on the computer that reported it."
+    },
+    {
+      "names": [
         "Nyasynth"
       ],
       "status": "fixed",
-      "fixed_in": "0.1.254",
+      "fixed_in": "0.1.262",
       "issue": 50,
-      "note": "Adding it crashed the DAW. Plugins built on the Rust \"baseview\" window library ask for a display format Wine did not offer: one with sRGB (fixed in 0.1.233), and, in a Wayland session with an NVIDIA card, one with an alpha channel (fixed in 0.1.254). Not yet confirmed on the computer that reported it."
+      "note": "Adding it crashed the DAW. Plugins built on the Rust \"baseview\" window library ask for a display format Wine did not offer: one with sRGB (fixed in 0.1.233), and, in a Wayland session with an NVIDIA card, one with an alpha channel (0.1.254). After 0.1.254 it still crashed there, now when its window was copied onto the screen; fixed in 0.1.262. Not yet confirmed on the computer that reported it."
     },
     {
       "names": [
@@ -40,10 +52,9 @@
       "formats": [
         "VST3"
       ],
-      "status": "fixed",
-      "fixed_in": "0.1.254",
+      "status": "known",
       "issue": 50,
-      "note": "Its text was missing in a Wayland session with an NVIDIA card. Expected to be fixed by the same change as Nyasynth: Wine found no display format with an alpha channel there, which drawing its text needs. Not yet confirmed."
+      "note": "Its text is missing in a Wayland session with an NVIDIA card. The 0.1.254 change did not bring it back (reported on issue #50). Not solved yet; there is no trial to test it with here."
     },
     {
       "names": [
