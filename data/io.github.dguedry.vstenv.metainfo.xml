@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.269" date="2026-12-15">
+      <description>
+        <p>Store apps say to close them when done; Waves plugins without a licence are named</p>
+      </description>
+    </release>
     <release version="0.1.268" date="2026-12-15">
       <description>
         <p>The Works? button opens again on every row</p>
