@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.271" date="2026-12-16">
+      <description>
+        <p>Waves' preset browser shows its presets</p>
+      </description>
+    </release>
     <release version="0.1.270" date="2026-12-15">
       <description>
         <p>Waves' Nx head tracker closes without a crash</p>
