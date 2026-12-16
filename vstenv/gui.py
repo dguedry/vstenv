@@ -5,7 +5,7 @@ from pathlib import Path
 import gi
 gi.require_version("Gtk", "4.0"); gi.require_version("Adw", "1")
 from gi.repository import Adw, GLib, Gtk, Gio, Gdk, Pango
-from . import __version__, APP_ID, APP_NAME, selfupdate, paths, wine, yabridge, doctor, programs, setup, vendors, menu, runtime, dcomp, unmanaged, recipes, webview2, plugfiles, library, downloadslib, checkin, compat, storenotice
+from . import __version__, APP_ID, APP_NAME, selfupdate, paths, wine, yabridge, doctor, programs, setup, vendors, menu, runtime, dcomp, unmanaged, recipes, webview2, plugfiles, library, downloadslib, checkin, compat, storenotice, psscripts
 from .progress import Reporter, OK, FAIL, SKIP, RUN
 from .filtering import Filter
 
@@ -592,12 +592,12 @@ class Window(Adw.ApplicationWindow):
             if first:
                 time.sleep(60)
                 if not checkin.enabled(): return
-            checkin.check_in(); self.show_update_banner(); compat.report(prefix)
+            checkin.check_in(); self.show_update_banner(); compat.report(prefix); psscripts.auto_send(prefix)
             if compat.should_ask(prefix): GLib.idle_add(lambda: (self.ask_to_share(), False)[1])
         threading.Thread(target=counted, daemon=True).start()
         # Left open for days (a rig): ask again when the day turns over
         GLib.timeout_add_seconds(3600, lambda: (threading.Thread(target=lambda: (checkin.check_in(), self.show_update_banner(),
-                                                                                 compat.report(self.prefix)),
+                                                                                 compat.report(self.prefix), psscripts.auto_send(self.prefix)),
                                                                  daemon=True).start(), True)[1])
         threading.Thread(target=self._watch_unbridged, daemon=True, name="unbridged").start()
         if os.environ.get("VSTENV_PAGE"): self.stack.set_visible_child_name(os.environ["VSTENV_PAGE"])
@@ -1807,6 +1807,13 @@ class Window(Adw.ApplicationWindow):
         self.compat_switch.set_active(compat.enabled()); self.compat_switch.set_sensitive(checkin.enabled())
         self.compat_switch.connect("notify::active", lambda sw, *_: self.on_compat_switch()); g.add(self.compat_switch)
         g.add(_row("See what is shared", "The exact list the switch above sends.", "document-properties-symbolic", self.show_compat_preview))
+        self.scripts_switch = Adw.SwitchRow(title="Send unrecognised scripts to us",
+                                            subtitle="Some Windows programs run small PowerShell scripts, and this app carries out the kinds it knows. "
+                                                     "This sends us the ones it does not know, so we can add them. Your user name, serials and "
+                                                     "passwords are taken out where the app recognises them. Off until you turn it on.")
+        self.scripts_switch.set_active(psscripts.ON.exists()); self.scripts_switch.set_sensitive(checkin.enabled())
+        self.scripts_switch.connect("notify::active", lambda sw, *_: self.on_scripts_switch()); g.add(self.scripts_switch)
+        g.add(_row("See unrecognised scripts", "The exact text that would be sent. You can send it from there.", "document-properties-symbolic", self.show_scripts))
         g.add(_row("See what works for other users", "Opens the list on stagerig.org in your browser: the plugins and vendor apps other people run with "
                    "VST Environment, and what they say about each.", "adw-external-link-symbolic", self.open_works_page))
         page.add(search.watch(g))
@@ -1821,12 +1828,36 @@ class Window(Adw.ApplicationWindow):
     def on_count_switch(self):
         checkin.set_enabled(self.count_switch.get_active())
         self.compat_switch.set_sensitive(checkin.enabled())          # the plugin report rides on the check
+        self.scripts_switch.set_sensitive(checkin.enabled())
         threading.Thread(target=lambda: (checkin.check_in(), self.show_update_banner()), daemon=True).start()
     def on_compat_switch(self):
         compat.set_enabled(self.compat_switch.get_active())
         if compat.enabled() and self.prefix is not None:
             prefix = self.prefix
             threading.Thread(target=lambda: (checkin.check_in(), compat.report(prefix)), daemon=True).start()
+    def on_scripts_switch(self):
+        psscripts.set_enabled(self.scripts_switch.get_active())
+        if psscripts.enabled() and self.prefix is not None:
+            prefix = self.prefix
+            threading.Thread(target=lambda: psscripts.auto_send(prefix), daemon=True).start()
+    def show_scripts(self):
+        """The scripts nobody has been sent yet, word for word, with a Send button (psscripts.py)."""
+        if self.prefix is None: self.toast("Run setup first"); return
+        prefix = self.prefix
+        def fetch():
+            try: items = psscripts.unsent(prefix)[:psscripts.MAX_SEND]; text = psscripts.preview(items)
+            except Exception as e: items = []; text = f"Could not read the scripts: {e}"
+            GLib.idle_add(lambda: (self._show_text("Unrecognised scripts", text, confirm=(lambda: self.send_scripts(items)) if items else None,
+                                                   label="Send"), False)[1])
+        threading.Thread(target=fetch, daemon=True).start()
+    def send_scripts(self, items):
+        """Sends what the window showed, nothing that turned up since."""
+        prefix = self.prefix
+        def work():
+            try: n = psscripts.send(prefix, items); msg = f"Thank you: {n} script{'s' if n != 1 else ''} sent"
+            except RuntimeError as e: msg = f"Not sent: {e}"
+            GLib.idle_add(lambda: (self.toast(msg, 8), self.refresh_health(), False)[2])
+        threading.Thread(target=work, daemon=True).start()
     # ---- "Works?": what the person says about a plugin or store app (compat.vote; no sign-in) ----
     def _works_label(self, fmt, name, uses=None):
         """What the Works? button for this plugin or program reads now; None when none is offered."""
@@ -1976,8 +2007,8 @@ class Window(Adw.ApplicationWindow):
             prefix = self.prefix
             threading.Thread(target=lambda: (checkin.check_in(), compat.report(prefix)), daemon=True).start()
         self.toast("Thank you: this is shared once a day. Health turns it off.")
-    def _show_text(self, title, text, confirm=None):
-        """A read-only text window; with `confirm`, Share and Cancel buttons, and nothing happens unless Share is pressed."""
+    def _show_text(self, title, text, confirm=None, label="Share"):
+        """A read-only text window; with `confirm`, Cancel and a `label` button, and nothing happens unless that one is pressed."""
         win = Adw.Window(transient_for=self, modal=True, title=title, default_width=640, default_height=520)
         tv = Gtk.TextView(editable=False, monospace=True, wrap_mode=Gtk.WrapMode.NONE, left_margin=12, top_margin=12)
         tv.get_buffer().set_text(text)
@@ -1986,7 +2017,7 @@ class Window(Adw.ApplicationWindow):
         if confirm is not None:
             row = Gtk.Box(spacing=12, halign=Gtk.Align.END, margin_start=12, margin_end=12, margin_top=12, margin_bottom=12)
             cancel = Gtk.Button(label="Cancel"); cancel.connect("clicked", lambda *_: win.close()); row.append(cancel)
-            share = Gtk.Button(label="Share", css_classes=["suggested-action"])
+            share = Gtk.Button(label=label, css_classes=["suggested-action"])
             share.connect("clicked", lambda *_: (win.close(), confirm())); row.append(share)
             box.append(row)
         win.set_content(box); win.present()
@@ -2056,6 +2087,9 @@ class Window(Adw.ApplicationWindow):
             if not self._health_started:
                 self._health_started = True; self._fill(self.health_group, [])
             row = Adw.ActionRow(title=GLib.markup_escape_text(c.name), subtitle=GLib.markup_escape_text(c.detail + (f"  ·  fix: {c.fix}" if not c.ok and c.fix else "")))
+            if c.name == psscripts.CHECK and not c.ok:
+                row.set_subtitle(GLib.markup_escape_text(c.detail))
+                see = Gtk.Button(label="See and send\u2026", valign=Gtk.Align.CENTER); see.connect("clicked", lambda *_: self.show_scripts()); row.add_suffix(see)
             row.add_suffix(Gtk.Image(icon_name="emblem-ok-symbolic" if c.ok else "dialog-warning-symbolic"))
             self.health_group.add(row); self._rows.setdefault(self.health_group, []).append(row)
         self._health_started = False

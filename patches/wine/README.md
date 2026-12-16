@@ -173,7 +173,10 @@ it (`powershell.exe Start-Process ... -Verb runAs -Wait`, as PowerShell itself
 reads it: the first argument that is not one of its switches starts the
 command) is carried out the same way; the UJAM App sets up its Install Service
 with one (#50). Anything else exits 0, as before. Every
-call is logged to `%LOCALAPPDATA%\vstenv-powershell.log`. The build tags it
+call is logged to `%LOCALAPPDATA%\vstenv-powershell.log`, and one that was not
+understood also to `vstenv-powershell-unknown.log`, with the program that asked and
+the text of a `-File` script (`vstenv/psscripts.py` shows them in Health and sends
+them when the person says so). The build tags it
 "Wine builtin DLL" at 0x40, as Wine's own modules are, or Wine will not load it
 from `lib/wine` as its builtin; it ships in the wine-fixes tarball as
 `powershell.exe` (x86_64-windows) and `i386-windows/powershell.exe`.

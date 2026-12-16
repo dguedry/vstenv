@@ -264,8 +264,10 @@ def run(p: wine.Prefix | None = None, on_check=None) -> list[Check]:
                        f"focus-new-windows = {ds['value']}" if ds["ok"]
                        else f"focus-new-windows = {ds['value']}: Wine plugin windows raise themselves on every click; strict stops it",
                        fix="vstenv setup"))
-    from . import downloadslib
+    from . import downloadslib, psscripts
     c.append(downloadslib.check(p))
+    try: ok, detail, fix = psscripts.status(p); c.append(Check(psscripts.CHECK, ok, detail, fix=fix))
+    except Exception as e: c.append(Check(psscripts.CHECK, True, f"not checked: {str(e)[:80]}"))
     for v in vendors.all():
         try:
             for ck in v.checks(p): c.append(ck)

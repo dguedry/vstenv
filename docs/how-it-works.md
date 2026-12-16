@@ -150,7 +150,8 @@ the program does and what the app does about it.
   replaces Wine's placeholder with its own: questions about running programs
   get real answers, service scripts like Softube's are carried out, and
   anything else still gets the old success. Every call is logged to
-  `%LOCALAPPDATA%\vstenv-powershell.log`. Central installs plugins through its
+  `%LOCALAPPDATA%\vstenv-powershell.log`; one it did not understand is listed
+  under Health, where you can read it and send it to us. Central installs plugins through its
   daemon while it stays open; the app bridges them as they appear.
 - **Waves (Waves Central).** Central asks PowerShell for its version as it
   starts and refused to open when Wine's placeholder gave no answer; the app's

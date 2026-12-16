@@ -148,7 +148,11 @@ def write_bundle(dest: Path | None = None, p: wine.Prefix | None = None) -> Path
             if not log.is_file(): continue
             try: add(t, f"report/logs/{log.name}", scrub(log.read_text(errors="replace"))[-400_000:])
             except OSError: continue
-        if p is not None and p.exists:                                             # the vendors' own logs
+        if p is not None and p.exists:                                             # PowerShell calls; the vendors' own logs
+            from . import psscripts
+            for name in ("vstenv-powershell.log", "vstenv-powershell-unknown.log"):
+                try: add(t, f"report/logs/{name}", psscripts.clean((p.user_dir / "AppData/Local" / name).read_text(errors="replace")[-400_000:]))
+                except OSError: pass
             for v in vendors.all():
                 for name, f in v.logs(p).items():
                     if f.is_file():

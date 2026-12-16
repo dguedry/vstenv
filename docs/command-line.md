@@ -14,6 +14,7 @@ vstenv products [--vendor V]        vstenv install FILE|DIR   vstenv sync [DIR..
 vstenv programs | run NAME | uninstall NAME | menu [update|remove] | remove-environment [--downloads]
 vstenv doctor | report | rescue-install | finish-installs | dxvk | wine-fixes | mono | webview2 | prefixes | url-handlers
 vstenv manager <vendor> apply-pending-update   install an update the manager downloaded for itself but did not install
+vstenv scripts [show|send|on|off]   PowerShell scripts of Windows programs this app did not understand: see them, send them to us, or send new ones by itself
 vstenv wedge [status|clear]        no Wine GUI can open a window: show it, or restart (and boot) the Wine session
 vstenv webview2 software-gl [on|off]   software rendering for WebView2 apps (the switch under Health ▸ Repair); no value shows it
 vstenv recipe list | show program|plugin NAME | set program|plugin NAME rendering=wine [wm_away=on] [browser_software_gl=on] [desktop_menu_colors=on] [hide_wine=on]

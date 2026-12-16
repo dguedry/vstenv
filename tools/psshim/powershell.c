@@ -44,7 +44,8 @@
    (Waves Central refuses to start without an answer).
 
    Anything else exits 0, exactly as the stub did. Every call is logged to
-   %LOCALAPPDATA%\vstenv-powershell.log so the next surprise can be read. */
+   %LOCALAPPDATA%\vstenv-powershell.log so the next surprise can be read, and one that was
+   not understood to vstenv-powershell-unknown.log, with who asked and the script's text. */
 #include <windows.h>
 #include <tlhelp32.h>
 #include <wincrypt.h>
@@ -54,20 +55,86 @@
 #include <shellapi.h>
 #include <shlobj.h>
 
+/* %LOCALAPPDATA%\<name>, opened to append; a full file (1 MB) becomes <name>.1 first, so
+   the newest calls are always there. */
+static HANDLE open_log(const wchar_t *name)
+{
+    wchar_t path[MAX_PATH + 64], old[MAX_PATH + 64];
+    DWORD n = GetEnvironmentVariableW(L"LOCALAPPDATA", path, MAX_PATH);
+    if (!n || n > MAX_PATH - 48) return INVALID_HANDLE_VALUE;
+    wcscat(path, L"\\"); wcscat(path, name);
+    WIN32_FILE_ATTRIBUTE_DATA d;
+    if (GetFileAttributesExW(path, GetFileExInfoStandard, &d) && d.nFileSizeLow > 1 << 20)
+    {
+        wcscpy(old, path); wcscat(old, L".1");
+        MoveFileExW(path, old, MOVEFILE_REPLACE_EXISTING);
+    }
+    return CreateFileW(path, FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_ALWAYS, 0, NULL);
+}
+
+/* One line of UTF-8, in one write. */
+static void append_line(const wchar_t *name, const wchar_t *line)
+{
+    int len = WideCharToMultiByte(CP_UTF8, 0, line, -1, NULL, 0, NULL, NULL);
+    char *buf = len > 0 ? malloc(len + 2) : NULL;
+    if (!buf) return;
+    WideCharToMultiByte(CP_UTF8, 0, line, -1, buf, len, NULL, NULL);
+    memcpy(buf + len - 1, "\r\n", 2);
+    HANDLE h = open_log(name); DWORD w;
+    if (h != INVALID_HANDLE_VALUE) { WriteFile(h, buf, len + 1, &w, NULL); CloseHandle(h); }
+    free(buf);
+}
+
+/* At most `max` characters of text on one line: line ends become U+23CE, tabs spaces. malloc'd. */
+static wchar_t *one_line(const wchar_t *text, size_t max)
+{
+    size_t len = wcslen(text), n = 0;
+    if (len > max) len = max;
+    wchar_t *out = calloc(len + 1, sizeof(wchar_t));
+    for (size_t i = 0; out && i < len; i++)
+    {
+        if (text[i] == L'\r') continue;
+        out[n++] = text[i] == L'\n' ? 0x23ce : text[i] < L' ' ? L' ' : text[i];
+    }
+    return out;
+}
+
 static void log_line(const wchar_t *what, const wchar_t *cmd, int rc)
 {
-    wchar_t path[MAX_PATH];
-    DWORD n = GetEnvironmentVariableW(L"LOCALAPPDATA", path, MAX_PATH);
-    if (!n || n > MAX_PATH - 32) return;
-    wcscat(path, L"\\vstenv-powershell.log");
-    HANDLE h = CreateFileW(path, FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_ALWAYS, 0, NULL);
-    if (h == INVALID_HANDLE_VALUE) return;
-    if (GetFileSize(h, NULL) > 1 << 20) { CloseHandle(h); return; }   /* 1 MB is plenty */
-    char buf[8192]; SYSTEMTIME t; GetLocalTime(&t);
-    int len = snprintf(buf, sizeof buf, "%04d-%02d-%02d %02d:%02d:%02d %ls -> %d: %.6000ls\r\n",
-                       t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, what, rc, cmd);
-    DWORD w; if (len > 0) WriteFile(h, buf, (DWORD)(len < (int)sizeof buf ? len : (int)sizeof buf - 1), &w, NULL);
-    CloseHandle(h);
+    wchar_t *text = one_line(cmd, 6000), *line = text ? calloc(wcslen(text) + 128, sizeof(wchar_t)) : NULL;
+    SYSTEMTIME t; GetLocalTime(&t);
+    if (line)
+    {
+        swprintf(line, wcslen(text) + 128, L"%04d-%02d-%02d %02d:%02d:%02d %ls -> %d: %ls",
+                 t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, what, rc, text);
+        append_line(L"vstenv-powershell.log", line);
+    }
+    free(text); free(line);
+}
+
+/* The program that ran us, by file name; past the shells in between. */
+static void caller(wchar_t *name, size_t size)
+{
+    name[0] = 0;
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snap == INVALID_HANDLE_VALUE) return;
+    DWORD pid = GetCurrentProcessId();
+    for (int depth = 0; depth < 6; depth++)
+    {
+        PROCESSENTRY32W pe = { sizeof pe };
+        DWORD parent = 0;
+        for (BOOL ok = Process32FirstW(snap, &pe); ok; ok = Process32NextW(snap, &pe))
+            if (pe.th32ProcessID == pid) { parent = pe.th32ParentProcessID; break; }
+        if (!parent || parent == pid) break;
+        BOOL found = FALSE;
+        for (BOOL ok = Process32FirstW(snap, &pe); ok; ok = Process32NextW(snap, &pe))
+            if (pe.th32ProcessID == parent) { found = TRUE; break; }
+        if (!found) break;
+        wcsncpy(name, pe.szExeFile, size - 1); name[size - 1] = 0;
+        if (_wcsicmp(name, L"cmd.exe") && _wcsicmp(name, L"powershell.exe") && _wcsicmp(name, L"start.exe")) break;
+        pid = parent;
+    }
+    CloseHandle(snap);
 }
 
 static const wchar_t *find_ci(const wchar_t *hay, const wchar_t *needle)
@@ -295,6 +362,27 @@ static int service_script(wchar_t **what)
     return rc;
 }
 
+/* A call nothing here understood: when, who asked, the command, and the text of the -File
+   script, which is often a temporary file that is gone a moment later. One line with tabs
+   between; Health shows them and the person can send them to us (psscripts.py). */
+static void log_unknown(const wchar_t *cmd)
+{
+    wchar_t who[MAX_PATH], *script = NULL, *action, *arg, *text = NULL;
+    caller(who, MAX_PATH);
+    if (file_args(&script, &action, &arg)) text = read_text(script);
+    wchar_t *c = one_line(cmd, 8000), *b = one_line(text ? text : L"", 12000);
+    size_t len = (c ? wcslen(c) : 0) + (b ? wcslen(b) : 0) + MAX_PATH + 64;
+    wchar_t *line = calloc(len, sizeof(wchar_t));
+    SYSTEMTIME t; GetLocalTime(&t);
+    if (c && b && line)
+    {
+        swprintf(line, len, L"%04d-%02d-%02d %02d:%02d:%02d\t%ls\t%ls\t%ls",
+                 t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, who, c, b);
+        append_line(L"vstenv-powershell-unknown.log", line);
+    }
+    free(c); free(b); free(line); free(text);
+}
+
 /* ---- Start-Process ---------------------------------------------------------------- */
 
 /* The PowerShell string literal at p ('...' with '' for a quote, or "..."):
@@ -476,7 +564,7 @@ int wmain(void)
         if (src < 0 && (src = start_process_command()) >= 0) what = L"start-process";
         if (src < 0 && (src = ps_version(cmd)) >= 0) what = L"version";
         if (src >= 0) { rc = src; log_line(what, cmd, rc); }
-        else log_line(L"stub", cmd, rc);
+        else { log_line(L"stub", cmd, rc); log_unknown(cmd); }
     }
     return rc;
 }

@@ -643,6 +643,19 @@ def cmd_updates(a):
     else: print("off: the app does not look for updates, and this computer is not counted"
                 + (f" ({checkin.ENV_OFF} or {checkin.OLD_ENV_OFF} is set)" if not (checkin.OFF.exists() or checkin.OLD_OFF.exists()) else ""))
 
+def cmd_scripts(a):
+    from . import checkin, psscripts
+    if a.action in ("on", "off"):
+        if a.action == "on" and not checkin.enabled(): sys.exit(f"the update check is off, and sending rides on it: {APP_NAME} updates on")
+        psscripts.set_enabled(a.action == "on")
+        print("on: new ones are sent when the app starts" if psscripts.enabled() else "off: nothing is sent unless you send it"); return
+    p = _prefix(); items = psscripts.unsent(p)[:psscripts.MAX_SEND]
+    print(psscripts.preview(items))
+    if a.action == "send" and items:
+        try: print(f"\nsent: {psscripts.send(p, items)}")
+        except RuntimeError as e: sys.exit(f"not sent: {e}")
+    elif items: print(f"\nnot sent; to send them: {APP_NAME} scripts send")
+
 def cmd_compat(a):
     from . import checkin, compat
     if a.action in ("on", "off"):
@@ -692,6 +705,8 @@ def main(argv=None):
     s.add_argument("state", nargs="?", choices=["on", "off", "check", "install"], help="omit to show the current setting"); s.set_defaults(f=cmd_updates)
     s = sp.add_parser("count", help="the old name of `updates`")
     s.add_argument("state", nargs="?", choices=["on", "off"]); s.set_defaults(f=cmd_updates)
+    s = sp.add_parser("scripts", help="PowerShell scripts of Windows programs that this app did not understand: show | send | on | off (send new ones by itself)")
+    s.add_argument("action", nargs="?", default="show", choices=["show", "send", "on", "off"]); s.set_defaults(f=cmd_scripts)
     s = sp.add_parser("compat", help="share which of your Windows plugins and vendor apps work, so others can see (off unless turned on)")
     s.add_argument("action", nargs="?", choices=["on", "off", "show", "send"], help="omit to show the current setting; show: exactly what is sent"); s.set_defaults(f=cmd_compat)
     s = sp.add_parser("unmanaged", help=f"{unmanaged.LABEL.lower()} for one program (menus that flash and close)",
