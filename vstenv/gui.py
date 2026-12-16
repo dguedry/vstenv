@@ -522,7 +522,7 @@ class Window(Adw.ApplicationWindow):
         self.toasts = Adw.ToastOverlay(); self.set_content(self.toasts)
         # A store app opened from the menu or a sign-in link is counted by another
         # process: coming back to this window shows its Works? button once due.
-        self.connect("notify::is-active", lambda w, _p: w.get_property("is-active") and getattr(w, "open_rows", None) and w._draw_store_votes())
+        self.connect("notify::is-active", lambda w, _p: w.get_property("is-active") and getattr(w, "open_rows", None) and (w._draw_store_votes(), w.check_feedback()))
         self.busy = False; self._busy_title = None; self._rows = {}
         self.connect("close-request", self._on_close)
         tv = Adw.ToolbarView(); self.toasts.set_child(tv)
@@ -551,6 +551,9 @@ class Window(Adw.ApplicationWindow):
         self.update_banner = Adw.Banner()
         self.update_banner.connect("button-clicked", lambda *_: self.update_pressed())
         tv.add_top_bar(self.update_banner)
+        # Something would not open or load: offer to tell us, on whichever page the person is (compat.failures)
+        self.fail_strip, self._fail_label = self._strip("Tell us…", self.tell_failure, self.drop_failure); self._failure = None
+        tv.add_top_bar(self.fail_strip)
         # Tab icons ship with the app (vstenv/icons/README.md): a desktop theme could
         # replace a stock name with one that draws nothing, or lack it altogether.
         Gtk.IconTheme.get_for_display(self.get_display()).add_search_path(str(Path(__file__).parent / "icons"))
@@ -914,6 +917,9 @@ class Window(Adw.ApplicationWindow):
         b = Gtk.Button(label="No thanks", css_classes=["flat"], valign=Gtk.Align.CENTER)
         b.connect("clicked", lambda *_: self.share_strip.set_reveal_child(False)); strip.append(b)
         self.share_strip.set_child(strip); box.append(self.share_strip)
+        # "Do these all work?", for what was used and has no answer yet (compat.confirm_due says how rarely)
+        self.confirm_strip, self._confirm_label = self._strip("Answer…", self.show_confirm, self.refuse_confirm); self._to_confirm = []
+        box.append(self.confirm_strip)
         bar, self.plugins_search = _search_bar(lambda: self.refresh_plugins(cached=True))
         box.append(bar)
         page = Adw.PreferencesPage(vexpand=True); box.append(page)
@@ -1030,7 +1036,7 @@ class Window(Adw.ApplicationWindow):
             except Exception: dl = None
             try: self._use_counts = compat.use_counts()          # for the "Works?" buttons (compat.ask_after)
             except Exception: pass
-            ui(lambda: (self._draw_plugins(prods, notes, progs, bridged, dc, state, sysyab, dl), self._draw_store_votes(), self.done_loading()))
+            ui(lambda: (self._draw_plugins(prods, notes, progs, bridged, dc, state, sysyab, dl), self._draw_store_votes(), self.done_loading(), self.check_feedback(force=True)))
         self._read_page(work, "the plugins", self.bridged_group, *self.product_groups.values())
 
     # ---- programs page ------------------------------------------------------------------
@@ -1987,6 +1993,107 @@ class Window(Adw.ApplicationWindow):
             if row is None: continue
             w = place(self._store_vote_btn.pop(name, None), name, row.add_suffix, row.remove)
             if w is not None: self._store_vote_btn[name] = w
+    # ---- asking at the right moment: what was used, and what just failed ----
+    @staticmethod
+    def _strip(yes, on_yes, on_no):
+        """One line with two buttons, hidden until there is something to ask: (revealer, its label)."""
+        rev = Gtk.Revealer(reveal_child=False)
+        strip = Gtk.Box(spacing=12, margin_start=12, margin_end=12, margin_top=8, margin_bottom=8)
+        label = Gtk.Label(wrap=True, xalign=0, hexpand=True); strip.append(label)
+        b = Gtk.Button(label=yes, css_classes=["suggested-action"], valign=Gtk.Align.CENTER); b.connect("clicked", lambda *_: on_yes()); strip.append(b)
+        b = Gtk.Button(label="Not now", css_classes=["flat"], valign=Gtk.Align.CENTER); b.connect("clicked", lambda *_: on_no()); strip.append(b)
+        rev.set_child(strip); return rev, label
+    def check_feedback(self, force=False):
+        """Coming back to the window (people return from the DAW or the program that failed):
+        is there a failure to offer help with, or enough used plugins to ask about?"""
+        if self.prefix is None or not hasattr(self, "confirm_strip") or not compat.can_vote(): return
+        if not force and time.monotonic() - getattr(self, "_feedback_at", -60) < 15: return
+        self._feedback_at = time.monotonic(); prefix = self.prefix
+        exes = {n: (x,) for n, x in (getattr(self, "_prog_vote_exes", {}) or {}).items()}
+        def work():
+            try:
+                names = {**exes, **{v.manager_name: tuple(v.manager_exe_names()) for v in vendors.with_manager() if v.manager_name}}
+                failed = compat.failures(prefix, names)
+                items = [] if failed else compat.to_confirm(prefix)
+                due = bool(items) and compat.confirm_due(items)
+            except Exception: return
+            ui(lambda: self._show_feedback(failed, items if due else []))
+        threading.Thread(target=work, daemon=True, name="feedback").start()
+    def _show_feedback(self, failed, items):
+        if self._failure is None and failed:
+            self._failure = failed[0]; self._failure_shown = True; compat.mark_offered(self._failure)      # offered once in this version, answered or not
+            self._fail_label.set_label(f"{self._failure['what']}. Tell us, so we can fix it?"); self.fail_strip.set_reveal_child(True)
+            return
+        # never both in one sitting: somebody who just told us about a failure is not asked for more
+        if not items or getattr(self, "_failure_shown", False) or self._to_confirm or self.share_strip.get_reveal_child(): return
+        self._to_confirm = items; compat.mark_confirm(shown=True)
+        self._confirm_label.set_label(f"You have used {len(items)} plugins and apps here that you have not told us about. Do they all work?")
+        self.confirm_strip.set_reveal_child(True)
+    def refuse_confirm(self):
+        compat.mark_confirm(no=True); self._to_confirm = []; self.confirm_strip.set_reveal_child(False)
+    def show_confirm(self):
+        """The list, ticked; what stays ticked is sent as "works"."""
+        items = self._to_confirm; self.confirm_strip.set_reveal_child(False); self._to_confirm = []
+        if not items: return
+        d = Adw.AlertDialog(heading="Do these all work?",
+                            body="Untick any you have not really tried, or that do not work well. Those are left out; the "
+                                 "Works? button beside a plugin is where you can tell us what is wrong.")
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        ticks = [(x, Gtk.CheckButton(label=f"{x['name']}  ({x['format']})", active=True)) for x in items]
+        def count(*_): d.set_response_enabled("send", any(t.get_active() for _x, t in ticks))
+        for _x, t in ticks: t.connect("toggled", count); box.append(t)
+        d.set_extra_child(Gtk.ScrolledWindow(child=box, hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True, max_content_height=300))
+        d.add_response("cancel", "Not now"); d.add_response("send", "They work")
+        d.set_response_appearance("send", Adw.ResponseAppearance.SUGGESTED); d.set_default_response("send"); d.set_close_response("cancel")
+        def picked(_d, r):
+            if r != "send": compat.mark_confirm(no=True); return
+            works = [x for x, t in ticks if t.get_active()]; rest = [x for x, t in ticks if not t.get_active()]; prefix = self.prefix
+            def work():
+                try: n = compat.confirm(prefix, works, rest); msg = f"Thanks: {n} answer{'s' if n != 1 else ''} shared, without your name."
+                except Exception as e: msg = f"Not sent: {e}"
+                ui(lambda: (self.toast(msg), self.refresh_plugins(cached=True), self._draw_store_votes()))
+            threading.Thread(target=work, daemon=True).start()
+        d.connect("response", picked); d.present(self)
+    def drop_failure(self):
+        self._failure = None; self.fail_strip.set_reveal_child(False)
+    def tell_failure(self):
+        """What failed, with its log: the same answer as Works? → "does not work"."""
+        x = self._failure; self.drop_failure()
+        if x is None: return
+        prefix = self.prefix; found = {"log": ""}
+        d = Adw.AlertDialog(heading=f"Tell us about {x['name']}",
+                            body=f"{x['what']}. Its log and the versions of Wine, graphics and sound here go with your answer. "
+                                 "Your user name, folders, email addresses and serial numbers are taken out first.")
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        saw = Gtk.Entry(placeholder_text="What did you see? (optional)", max_length=140); box.append(saw)
+        mail = Gtk.Entry(placeholder_text="Email me when it's fixed (optional)", max_length=254, input_purpose=Gtk.InputPurpose.EMAIL); box.append(mail)
+        box.append(Gtk.Label(label="The address is used for that one email, then deleted.", xalign=0, wrap=True, css_classes=["dim-label", "caption"]))
+        see = Gtk.Button(label="Gathering the log…", css_classes=["flat"], sensitive=False); box.append(see)
+        see.connect("clicked", lambda *_: self._show_text(f"{x['name']}: the log that would be sent", found["log"]))
+        d.set_extra_child(box)
+        d.add_response("cancel", "Cancel"); d.add_response("send", "Send")
+        d.set_response_appearance("send", Adw.ResponseAppearance.SUGGESTED); d.set_close_response("cancel"); d.set_response_enabled("send", False)
+        def ready(*_):
+            email = mail.get_text().strip()
+            d.set_response_enabled("send", bool(found["log"]) and (not email or compat.looks_like_email(email)))
+        mail.connect("changed", ready)
+        def gather():
+            try: text = compat.problem_log(prefix, x["format"], x["name"], exe=x.get("exe"))
+            except Exception as e: text = f"(the log could not be gathered: {e})"
+            ui(lambda: (found.update(log=text), see.set_label("See the log first…"), see.set_sensitive(True), ready()))
+        def picked(_d, r):
+            if r != "send": return
+            email = mail.get_text().strip(); said = saw.get_text().strip()
+            note = x["what"].removeprefix(x["name"]).strip() + (f": {said}" if said else "")
+            def work():
+                try:
+                    compat.vote(prefix, x["format"], x["name"], "broken", "other", note, email=email, log=found["log"])
+                    msg = "Thanks: we will look into it." + (" You will get one email when a fix is out." if email else "")
+                except Exception as e: msg = f"Not sent: {e}"
+                ui(lambda: (self.toast(msg, 8), self.refresh_plugins(cached=True), self._draw_store_votes()))
+            threading.Thread(target=work, daemon=True).start()
+        d.connect("response", picked); d.present(self)
+        threading.Thread(target=gather, daemon=True).start()
     def ask_to_share(self):
         """The one-time question: shown once, and marked as shown the moment it is."""
         if compat.enabled(): return

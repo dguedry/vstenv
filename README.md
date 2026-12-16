@@ -457,6 +457,11 @@ whether the plugin works for you, or what goes wrong. No sign-in is needed, and
 your name isn't attached. Everyone's answers are on the
 [which plugins work](https://stagerig.org/works.html) page.
 
+When you have used a few plugins without answering, the Plugins page asks once
+whether they all work, at most every two weeks; **Not now** twice and it never
+asks again. And when a program closes without a window or a plugin doesn't
+finish loading, the app offers to send us its log, so we can fix it.
+
 ## For the technically curious
 
 - [How it works](docs/how-it-works.md): what each vendor's software needs under

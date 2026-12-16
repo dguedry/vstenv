@@ -75,7 +75,8 @@ def set_enabled(on: bool):
 
 
 def _seen(log_dir: Path) -> dict[str, dict]:
-    """Every plugin path the hosts tried: {path: {"format", "loaded", "last"}}."""
+    """Every plugin path the hosts tried: {path: {"format", "loaded", "loads", "last", "times" (of its
+    loads), "pending" (the newest try has not finished)}}."""
     out: dict[str, dict] = {}
     when = 0.0
     for name in LOGS:
@@ -92,11 +93,12 @@ def _seen(log_dir: Path) -> dict[str, dict]:
                 if "Preparing to load" in line:
                     m = _PREPARING.search(line)
                     if m:
-                        e = out.setdefault(m.group(2), {"format": m.group(1), "loaded": False, "loads": 0, "last": 0.0})
-                        e["last"] = max(e["last"], when)
+                        e = out.setdefault(m.group(2), {"format": m.group(1), "loaded": False, "loads": 0, "last": 0.0, "times": []})
+                        e["last"] = max(e["last"], when); e["pending"] = True
                 elif "Finished initializing" in line:
                     m = _FINISHED.search(line)
-                    if m and m.group(1) in out: out[m.group(1)]["loaded"] = True; out[m.group(1)]["loads"] += 1
+                    if m and m.group(1) in out:
+                        e = out[m.group(1)]; e["loaded"] = True; e["loads"] += 1; e["pending"] = False; e["times"].append(when)
     return out
 
 
@@ -171,6 +173,7 @@ def record_launch(exe_names, outcome: str) -> bool:
         if isinstance(e, dict):
             new = new or not e.get(outcome)
             e[outcome] = int(e.get(outcome, 0)) + 1
+            e["last"] = outcome; e["at"] = int(time.time())        # for failures()
     try:
         LAUNCHES.parent.mkdir(parents=True, exist_ok=True)
         paths.write_atomic(LAUNCHES, json.dumps(d))
@@ -355,6 +358,124 @@ def _votes() -> dict:
 def my_vote(fmt: str, name: str) -> dict | None:
     v = _votes().get(f"{fmt}:{name.lower()}")
     return v if isinstance(v, dict) else None
+
+
+# ---- "Do these all work?": one answer for everything that was used (GUI, Plugins page) ----
+CONFIRM = paths.CONFIG / "confirm-asked.json"    # {"last": when it was shown, "no": times "Not now", "skip": ["VST3:name", ...]}
+CONFIRM_MIN = 3          # ask when at least this many used items have no answer
+CONFIRM_DAYS = 14        # and not more often than this
+CONFIRM_NO = 2           # "Not now" this many times: never again
+CONFIRM_MAX = 60         # items in one question
+SESSION_GAP = 60         # loads less than this many seconds apart belong together
+SCAN_SIZE = 8            # this many different plugins together is a DAW looking for plugins, not somebody playing
+
+def used(log_dir: Path | None = None) -> set[tuple[str, str]]:
+    """(format, lower name) of the plugins that were loaded to be used. A DAW's scan loads every
+    plugin within seconds and says nothing about whether one works (14 to 54 at a time here,
+    where real sessions load one or two); those loads are left out."""
+    loads = sorted((t, e["format"], _name(path, e["format"]).lower())
+                   for path, e in _seen(log_dir or paths.LOGS).items() for t in e["times"])
+    out: set[tuple[str, str]] = set(); group: set[tuple[str, str]] = set(); last = None
+    for t, fmt, name in loads + [(float("inf"), "", "")]:
+        if last is not None and t - last >= SESSION_GAP:
+            if len(group) < SCAN_SIZE: out |= group
+            group = set()
+        if name: group.add((fmt, name))
+        last = t
+    return out
+
+
+def _confirm() -> dict:
+    d = _read_json(CONFIRM)
+    return dict(d) if isinstance(d, dict) else {}
+
+
+def to_confirm(p, log_dir: Path | None = None, vendor_list=None) -> list[dict]:
+    """What "do these all work?" lists: the plugins that were used and the store apps that open,
+    with no answer yet and not left unticked before."""
+    if p is None: return []
+    skip, played = set(_confirm().get("skip", [])), used(log_dir)
+    out = [x for x in plugins(p, log_dir) if x["status"] == "loads" and (x["format"], x["name"].lower()) in played]
+    out += [x for x in apps(p, vendor_list) if x["status"] == "opens"]
+    # a WaveShell is the file that holds every Waves plugin: nobody knows it by that name
+    return [x for x in out if not x["name"].lower().startswith("waveshell") and not my_vote(x["format"], x["name"]) and f"{x['format']}:{x['name'].lower()}" not in skip][:CONFIRM_MAX]
+
+
+def confirm_due(items: list[dict], now: float | None = None) -> bool:
+    """Whether to show the question now."""
+    if not can_vote() or len(items) < CONFIRM_MIN: return False
+    d = _confirm(); now = time.time() if now is None else now
+    try:
+        if now - ASKED.stat().st_mtime < 86400: return False     # the sharing question was today: one question a day
+    except OSError: pass
+    try: return int(d.get("no", 0)) < CONFIRM_NO and now - float(d.get("last", 0)) >= CONFIRM_DAYS * 86400
+    except (TypeError, ValueError): return True
+
+
+def mark_confirm(shown: bool = False, no: bool = False, skip=()):
+    d = _confirm()
+    if shown: d["last"] = int(time.time())
+    if no: d["no"] = int(d.get("no", 0)) + 1
+    if skip: d["skip"] = sorted({*d.get("skip", []), *(f"{x['format']}:{x['name'].lower()}" for x in skip)})
+    try: CONFIRM.parent.mkdir(parents=True, exist_ok=True); paths.write_atomic(CONFIRM, json.dumps(d))
+    except OSError: pass
+
+
+def confirm(p, works: list[dict], rest: list[dict] = ()) -> int:
+    """"Works" for each of these; the unticked rest is never read as "does not work", only not asked
+    about here again. Returns how many went. Raises RuntimeError when the first one cannot be sent."""
+    done = 0
+    for x in works:
+        try: vote(p, x["format"], x["name"], "works", vendor=x.get("vendor", ""), version=x.get("version", ""))
+        except RuntimeError:
+            if not done: raise
+            break
+        done += 1
+    mark_confirm(skip=rest)
+    return done
+
+
+# ---- "Tell us about this": something would not open or load ----
+OFFERED = paths.CONFIG / "failure-offers.json"   # {"App:name": app version it was offered in}
+FRESH = 86400            # only what failed in the last day
+
+def failures(p, app_exes: dict[str, tuple], log_dir: Path | None = None, now: float | None = None) -> list[dict]:
+    """What just failed and was not offered yet in this version, newest first: {"format", "name",
+    "what" (a sentence), "exe"}. app_exes: the programs' Works? names and their exe files.
+    An app: it exited without a window, or never showed one in time. A plugin: its newest
+    load did not finish."""
+    now = time.time() if now is None else now; out = []
+    try: d = json.loads(LAUNCHES.read_text())
+    except (OSError, ValueError): d = {}
+    for name, exes in app_exes.items():
+        seen = [e for x in exes if x and isinstance(e := (d.get(x.lower()) if isinstance(d, dict) else None), dict) and e.get("at")]
+        if not seen: continue
+        e = max(seen, key=lambda e: e["at"])
+        if e.get("last") == "exited": what = f"{name} closed without opening a window"
+        elif e.get("last") == "timeout" and not e.get("window"): what = f"{name} did not open a window"     # one that has opened may only be slow
+        else: continue
+        out.append({"format": "App", "name": name, "what": what, "at": e["at"], "exe": next((x for x in exes if x), None)})
+    if p is not None:
+        root = str(p.drive_c.resolve()) + "/"
+        for path, e in _seen(log_dir or paths.LOGS).items():
+            if not e.get("pending") or now - e["last"] < SETTLE: continue
+            try: here = str(Path(path).resolve()).startswith(root) and Path(path).is_file()
+            except OSError: here = False
+            name = _clean(_name(path, e["format"]), 80)
+            if here and name: out.append({"format": e["format"], "name": name, "what": f"{name} ({e['format']}) did not finish loading", "at": e["last"], "exe": None})
+    offered = _read_json(OFFERED); offered = offered if isinstance(offered, dict) else {}
+    def wanted(x):
+        mine = my_vote(x["format"], x["name"])
+        return (now - x["at"] < FRESH and offered.get(f"{x['format']}:{x['name'].lower()}") != __version__
+                and not (mine and mine.get("verdict") == "broken"))
+    return sorted((x for x in out if wanted(x)), key=lambda x: -x["at"]) if can_vote() else []
+
+
+def mark_offered(x: dict):
+    d = _read_json(OFFERED); d = dict(d) if isinstance(d, dict) else {}
+    d[f"{x['format']}:{x['name'].lower()}"] = __version__
+    try: OFFERED.parent.mkdir(parents=True, exist_ok=True); paths.write_atomic(OFFERED, json.dumps(d))
+    except OSError: pass
 
 
 # ---- fixes.json: what was fixed (and in which version) or is a known problem ----
