@@ -661,6 +661,9 @@ def cmd_compat(a):
     if a.action in ("on", "off"):
         if a.action == "on" and not checkin.enabled(): sys.exit(f"the update check is off, and the report rides on it: {APP_NAME} updates on")
         compat.set_enabled(a.action == "on")
+    if a.action in ("logs-on", "logs-off"):
+        if a.action == "logs-on" and not checkin.enabled(): sys.exit(f"the update check is off, and sending rides on it: {APP_NAME} updates on")
+        compat.set_logs_enabled(a.action == "logs-on")
     if a.action == "show": print(compat.preview(_prefix())); return
     if a.action == "send":
         if not compat.enabled(): sys.exit(f"the report is off: {APP_NAME} compat on")
@@ -668,6 +671,7 @@ def cmd_compat(a):
         print("sent" if compat.report(p) else "nothing sent: already sent today, unchanged this week, or the library did not answer"); return
     print("on: once a day, which of your plugins and vendor apps work is shared (see it: " + f"{APP_NAME} compat show)" if compat.enabled()
           else f"off: nothing about your plugins or apps is shared (see what would be: {APP_NAME} compat show)")
+    print("logs: the log of what crashes or will not open is sent to us" if compat.logs_enabled() else f"logs: not sent by themselves (to turn that on: {APP_NAME} compat logs-on)")
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog=APP_NAME, description="A managed environment for Windows audio plugins on Linux: vendor managers, their products, and VST bridging — without touching Wine yourself.")
@@ -708,7 +712,8 @@ def main(argv=None):
     s = sp.add_parser("scripts", help="PowerShell scripts of Windows programs that this app did not understand: show | send | on | off (send new ones by itself)")
     s.add_argument("action", nargs="?", default="show", choices=["show", "send", "on", "off"]); s.set_defaults(f=cmd_scripts)
     s = sp.add_parser("compat", help="share which of your Windows plugins and vendor apps work, so others can see (off unless turned on)")
-    s.add_argument("action", nargs="?", choices=["on", "off", "show", "send"], help="omit to show the current setting; show: exactly what is sent"); s.set_defaults(f=cmd_compat)
+    s.add_argument("action", nargs="?", choices=["on", "off", "show", "send", "logs-on", "logs-off"],
+                   help="omit to show the current setting; show: exactly what is sent; logs-on: also send the log of what crashes or will not open"); s.set_defaults(f=cmd_compat)
     s = sp.add_parser("unmanaged", help=f"{unmanaged.LABEL.lower()} for one program (menus that flash and close)",
                       description=unmanaged.EXPLAIN)
     s.add_argument("name", help="program name, or part of it")

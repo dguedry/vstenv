@@ -17,6 +17,9 @@ from pathlib import Path
 from . import APP_NAME, paths, wine, host
 
 REDACT = [
+    (re.compile(r"(https?://)[^\s/'\"@]+@", re.I), r"\1<login>@"),
+    (re.compile(r"(\b[a-z][a-z0-9+.-]{2,}://[^\s'\"?<>]+)\?[^\s'\"<>)]+", re.I), r"\1?<query>"),      # a sign-in link carries its token there
+    (re.compile(r"\b(Bearer|Basic)\s+(?=[A-Za-z0-9+/=._-]*\d)[A-Za-z0-9+/=._-]{16,}", re.I), r"\1 <token>"),
     (re.compile(r"\b[A-Z0-9]{5}-[A-Z0-9]{5}-[A-Z0-9]{5}-[A-Z0-9]{5}-[A-Z0-9]{5}\b"), "<serial>"),
     # An id can be the computer's or the person's. One that Wine names as a class or an interface is a
     # part of Windows, the same everywhere, and is the whole point of "class {...} not registered".
@@ -27,6 +30,9 @@ REDACT = [
     (re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}\b"), "<email>"),
 ]
 
+# A computer named like its distribution says nothing about anybody, and the word is needed in the log
+_PLAIN_NODES = {"ubuntu", "fedora", "debian", "mint", "arch", "archlinux", "linux", "localhost", "cachyos", "manjaro", "zorin",
+                "nobara", "bazzite", "opensuse", "endeavouros", "wine", "steinberg", "audio", "studio", "desktop", "laptop"}
 WINE_PROBE_SECONDS = 30
 
 def scrub(text: str) -> str:
@@ -40,6 +46,9 @@ def scrub(text: str) -> str:
         text = re.sub(r"(?i)((?:users|home)[\\/]+)" + re.escape(n) + r"(?=[\\/\s\"']|$)", r"\1<user>", text)
         if len(n) >= 4: text = re.sub(r"(?<![A-Za-z0-9])" + re.escape(n) + r"(?![A-Za-z0-9])", "<user>", text)
     for rx, sub in REDACT: text = rx.sub(sub, text)
+    node = platform.node().split(".")[0]          # people name computers after themselves
+    if len(node) >= 4 and node.lower() not in _PLAIN_NODES:
+        text = re.sub(r"(?i)(?<![A-Za-z0-9])" + re.escape(node) + r"(?![A-Za-z0-9])", "<computer>", text)
     return text
 
 def summary(p: wine.Prefix | None = None) -> str:

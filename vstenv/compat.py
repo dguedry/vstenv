@@ -1,7 +1,7 @@
 """Which Windows plugins load and which vendors' store apps open, shared so
-others can see what works (off until the person turns it on: Health →
-"Share which plugins and apps work", the one-time question on the Plugins
-page, or `vstenv compat on`).
+others can see what works, and the logs of what crashed or would not open, so
+we can fix it. Both are off until the person says yes: on the one-time screen
+(should_ask, answer), under Health, or with `vstenv compat on` / `logs-on`.
 
 Store apps (Native Access, Arturia Software Center, ...): every launch goes
 through launchwait.watch_and_resync, which waits for the first window and
@@ -29,6 +29,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import threading
 import time
 from pathlib import Path
 
@@ -43,10 +44,12 @@ RESEND_MINUTES = 11      # a changed report replaces the last one at most this o
 SETTLE = 600             # a plugin still loading this many seconds after its last try has not failed yet
 FORMATS = ("VST2", "VST3", "CLAP", "App")
 LAUNCHES = paths.DATA / "launches.json"          # {exe name: {"window": n, "exited": n, "timeout": n}}
-# Present: the one-time question was shown. The name carries the question's number: when the wording
-# changes enough to ask again (2: it now says the answers also show us what to fix first, 0.1.237),
-# a new name asks once more everyone who has not turned sharing on; the old file is left alone.
-ASKED = paths.CONFIG / "compat-asked-2"
+# Present: the one-time screen was answered, "yes" or "no". The name carries the question's number: 3 asks
+# about the logs too and wants an answer (0.1.276); the one-line question before it was easy to miss,
+# and 8 of 44 computers shared. Whatever the answer, it is not asked again.
+ASKED = paths.CONFIG / "compat-asked-3"
+LOGS_ON = paths.CONFIG / "problem-logs-on"       # present: the log of what crashed or would not open is sent without asking
+LOGS_SENT = paths.DATA / "problem-logs-sent.json"   # {"App:name": app version it was sent from}
 VOTES = paths.CONFIG / "compat-votes.json"       # what this person said: {"VST3:name": {"verdict", "problem"}}
 ASK_AFTER = 3            # "Works?" is offered once a plugin loaded this many times (a DAW's scan loads it unused)
 APP_ASK_AFTER = 1        # a store app: opening it is already using it
@@ -210,20 +213,52 @@ def payload(p, log_dir: Path | None = None, vendor_list=None) -> dict:
     return {"v": __version__, "distro": checkin.distro(), "plugins": plugins(p, log_dir) + apps(p, vendor_list)}
 
 
-def should_ask(p, log_dir: Path | None = None, vendor_list=None) -> bool:
-    """The one-time question on the Plugins page: not asked before, the update check on, the report
-    off, and something here that works (a plugin that loads or an app that opens)."""
-    if ASKED.exists() or enabled() or not checkin.enabled() or p is None: return False
-    try: return any(x["status"] in ("loads", "opens") for x in payload(p, log_dir, vendor_list)["plugins"])
-    except Exception: return False
+def logs_enabled() -> bool:
+    return LOGS_ON.exists() and checkin.enabled()
 
 
-def mark_asked():
+def set_logs_enabled(on: bool):
+    if on:
+        LOGS_ON.parent.mkdir(parents=True, exist_ok=True)
+        LOGS_ON.write_text("The log of a plugin or program that crashed or would not open is sent (Health > Send the log when something fails).\n")
+    else: LOGS_ON.unlink(missing_ok=True)
+
+
+def should_ask() -> bool:
+    """The one-time screen: not answered yet, and not both on already. Who turned the update check
+    off has said no to anything being sent, and is not asked."""
+    return not ASKED.exists() and checkin.enabled() and not (enabled() and logs_enabled())
+
+
+def answer(yes: bool):
+    """What the person picked on it. No leaves off what was off; who shared the plugin list before
+    was only asked about the logs."""
+    if yes: set_enabled(True); set_logs_enabled(True)
+    mark_asked(yes)
+
+
+def mark_asked(yes: bool = False):
     try:
         ASKED.parent.mkdir(parents=True, exist_ok=True)
-        ASKED.write_text("The question about sharing which plugins and apps work was shown once.\n")
+        ASKED.write_text("yes\n" if yes else "no\n")
     except OSError: pass
 
+
+WHAT_IS_SENT = """WHEN SOMETHING CRASHES OR WILL NOT OPEN
+
+Its log: what Wine wrote while it ran, the log files the program
+or its maker's installer wrote, and facts about this computer:
+versions of Linux, Wine, graphics and sound, screens, memory and
+disk space.
+
+Taken out first: your user name, this computer's name, folders in
+your home, email addresses, serial numbers and sign-in tokens, as
+far as they can be recognised. Only the people who work on VST
+Environment can read it. It is deleted after 90 days.
+
+ONCE A DAY, AND WHEN SOMETHING NEW IS INSTALLED
+
+"""
 
 def preview(p, log_dir: Path | None = None, vendor_list=None) -> str:
     """The report in words, exactly what would be sent (the computer's random number aside)."""
@@ -319,6 +354,19 @@ def app_name(name: str) -> str:
     ("SINE Player version 1.4.3.1640" -> "SINE Player"), so an update keeps the answer.
     A number that is part of the name stays ("Cubase 14")."""
     return _VERSION_TAIL.sub("", name).strip() or name
+
+
+def app_exes(p, only=None) -> dict[str, tuple]:
+    """Programs by their Works? names with their exe files, for failures(); `only`: those that start one of these."""
+    from . import programs, vendors
+    out = {v.manager_name: tuple(v.manager_exe_names()) for v in vendors.with_manager() if v.manager_name}
+    known = {x.lower() for xs in out.values() for x in xs if x}
+    for x in programs.installed(p):
+        exe = x.exe.rsplit("\\", 1)[-1] if x.exe else ""
+        if exe and not x.background and exe.lower() not in known: out.setdefault(app_name(x.name), (exe,))
+    if only is None: return out
+    want = {x.lower() for x in only if x}
+    return {n: xs for n, xs in out.items() if want & {x.lower() for x in xs if x}}
 
 
 def exe_use_counts(app_exes: dict[str, str]) -> dict[tuple[str, str], int]:
@@ -439,8 +487,9 @@ def confirm(p, works: list[dict], rest: list[dict] = ()) -> int:
 OFFERED = paths.CONFIG / "failure-offers.json"   # {"App:name": app version it was offered in}
 FRESH = 86400            # only what failed in the last day
 
-def failures(p, app_exes: dict[str, tuple], log_dir: Path | None = None, now: float | None = None) -> list[dict]:
-    """What just failed and was not offered yet in this version, newest first: {"format", "name",
+def failures(p, app_exes: dict[str, tuple], log_dir: Path | None = None, now: float | None = None,
+             fresh: float = FRESH, done: Path | None = None) -> list[dict]:
+    """What just failed and is not in `done` for this version (default: what was offered), newest first: {"format", "name",
     "what" (a sentence), "exe"}. app_exes: the programs' Works? names and their exe files.
     An app: it exited without a window, or never showed one in time. A plugin: its newest
     load did not finish."""
@@ -469,10 +518,10 @@ def failures(p, app_exes: dict[str, tuple], log_dir: Path | None = None, now: fl
             except OSError: here = False
             name = _clean(_name(path, e["format"]), 80)
             if here and name: out.append({"format": e["format"], "name": name, "what": f"{name} ({e['format']}) " + ("crashed" if crash else "did not finish loading"), "at": e["last"], "exe": None})
-    offered = _read_json(OFFERED); offered = offered if isinstance(offered, dict) else {}
+    offered = _read_json(done or OFFERED); offered = offered if isinstance(offered, dict) else {}
     def wanted(x):
         mine = my_vote(x["format"], x["name"])
-        return (now - x["at"] < FRESH and offered.get(f"{x['format']}:{x['name'].lower()}") != __version__
+        return (now - x["at"] < fresh and offered.get(f"{x['format']}:{x['name'].lower()}") != __version__
                 and not (mine and mine.get("verdict") == "broken"))
     return sorted((x for x in out if wanted(x)), key=lambda x: -x["at"]) if can_vote() else []
 
@@ -489,11 +538,40 @@ def _program_crashed(exe: str, log_dir: Path) -> float:
     return at if "\nX Error of failed request" in text or any(crashlog.names_module(m, exe.rsplit("\\", 1)[-1]) for _, m in crashlog.dumps(text)) else 0
 
 
-def mark_offered(x: dict):
-    d = _read_json(OFFERED); d = dict(d) if isinstance(d, dict) else {}
-    d[f"{x['format']}:{x['name'].lower()}"] = __version__
-    try: OFFERED.parent.mkdir(parents=True, exist_ok=True); paths.write_atomic(OFFERED, json.dumps(d))
+def mark_offered(x: dict, f: Path | None = None, done: bool = True):
+    f = f or OFFERED; d = _read_json(f); d = dict(d) if isinstance(d, dict) else {}; k = f"{x['format']}:{x['name'].lower()}"
+    if done: d[k] = __version__
+    else: d.pop(k, None)
+    try: f.parent.mkdir(parents=True, exist_ok=True); paths.write_atomic(f, json.dumps(d))
     except OSError: pass
+
+
+LOGS_FRESH = 7 * 86400   # the app may not be open on the day a plugin crashed in the DAW
+LOGS_AT_ONCE = 5
+_sending = threading.Lock()
+
+def send_failures(p, app_exes: dict[str, tuple], log_dir: Path | None = None, timeout: float = 30) -> list[dict]:
+    """For who said yes: the logs of what crashed or would not open go out by themselves, each item
+    once per app version. Returns what went. Never raises: nothing here is worth a message."""
+    if p is None or not logs_enabled() or not _sending.acquire(blocking=False): return []
+    out = []
+    try:
+        from . import library
+        for x in failures(p, app_exes, log_dir, fresh=LOGS_FRESH, done=LOGS_SENT)[:LOGS_AT_ONCE]:
+            mark_offered(x, LOGS_SENT)                  # before it goes: the launcher's process looks at the same time
+            try:
+                checkin.check_in(); install = checkin._state().get("id", "")
+                if not install: raise RuntimeError("not counted yet")
+                log = problem_log(p, x["format"], x["name"], exe=x.get("exe"), log_dir=log_dir)
+                if not logs_enabled(): raise RuntimeError("turned off meanwhile")
+                library.request("POST", "/compat/log", {"id": install, "v": __version__, "distro": checkin.distro(), "format": x["format"], "name": x["name"],
+                                                        "what": x["what"].removeprefix(x["name"]).strip()[:120], "log": log[-LOG_LIMIT:]}, auth=False, timeout=timeout)
+            except Exception:
+                mark_offered(x, LOGS_SENT, done=False); break      # no connection, or enough for today: the next look tries again
+            mark_offered(x); out.append(x)
+    except Exception: pass
+    finally: _sending.release()
+    return out
 
 
 # ---- fixes.json: what was fixed (and in which version) or is a known problem ----

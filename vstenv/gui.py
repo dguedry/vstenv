@@ -596,11 +596,12 @@ class Window(Adw.ApplicationWindow):
                 time.sleep(60)
                 if not checkin.enabled(): return
             checkin.check_in(); self.show_update_banner(); compat.report(prefix); psscripts.auto_send(prefix)
-            if compat.should_ask(prefix): GLib.idle_add(lambda: (self.ask_to_share(), False)[1])
         threading.Thread(target=counted, daemon=True).start()
+        # The one-time screen. Not over a copy that is being brought in; it comes at the next start then
+        if compat.should_ask() and incoming is None: GLib.timeout_add(700, lambda: (self.ask_to_share(), False)[1])
         # Left open for days (a rig): ask again when the day turns over
         GLib.timeout_add_seconds(3600, lambda: (threading.Thread(target=lambda: (checkin.check_in(), self.show_update_banner(),
-                                                                                 compat.report(self.prefix), psscripts.auto_send(self.prefix)),
+                                                                                 compat.report(self.prefix), psscripts.auto_send(self.prefix), self.check_feedback()),
                                                                  daemon=True).start(), True)[1])
         threading.Thread(target=self._watch_unbridged, daemon=True, name="unbridged").start()
         if os.environ.get("VSTENV_PAGE"): self.stack.set_visible_child_name(os.environ["VSTENV_PAGE"])
@@ -906,17 +907,6 @@ class Window(Adw.ApplicationWindow):
         # Sample libraries in ~/Downloads (SINE's default folder): one clean-up and they are gone.
         self.dl_banner = Adw.Banner(revealed=False, button_label="Details"); box.append(self.dl_banner)
         self.dl_banner.connect("button-clicked", lambda *_: self.stack.set_visible_child_name("health"))
-        # Asked once (compat.should_ask): one line, two buttons, not again until the question itself changes (compat.ASKED)
-        self.share_strip = Gtk.Revealer(reveal_child=False)
-        strip = Gtk.Box(spacing=12, margin_start=12, margin_end=12, margin_top=8, margin_bottom=8)
-        strip.append(Gtk.Label(label="Share which of your plugins and apps work here? It shows others what works with VST Environment, "
-                                     "and shows us which ones to look into and fix first.",
-                               wrap=True, xalign=0, hexpand=True))
-        b = Gtk.Button(label="Share…", css_classes=["suggested-action"], valign=Gtk.Align.CENTER)
-        b.connect("clicked", lambda *_: (self.share_strip.set_reveal_child(False), self.show_compat_preview(ask=True))); strip.append(b)
-        b = Gtk.Button(label="No thanks", css_classes=["flat"], valign=Gtk.Align.CENTER)
-        b.connect("clicked", lambda *_: self.share_strip.set_reveal_child(False)); strip.append(b)
-        self.share_strip.set_child(strip); box.append(self.share_strip)
         # "Do these all work?", for what was used and has no answer yet (compat.confirm_due says how rarely)
         self.confirm_strip, self._confirm_label = self._strip("Answer…", self.show_confirm, self.refuse_confirm); self._to_confirm = []
         box.append(self.confirm_strip)
@@ -1809,10 +1799,16 @@ class Window(Adw.ApplicationWindow):
         self.compat_switch = Adw.SwitchRow(title="Share which plugins and apps work",
                                            subtitle="Helps others see which Windows plugins and vendor apps work with VST Environment, and tells us which "
                                                     "ones to look into and fix first. Sends each one's name, maker, version and whether it works, "
-                                                    "never its folder. Off until you turn it on.")
+                                                    "never its folder.")
         self.compat_switch.set_active(compat.enabled()); self.compat_switch.set_sensitive(checkin.enabled())
         self.compat_switch.connect("notify::active", lambda sw, *_: self.on_compat_switch()); g.add(self.compat_switch)
         g.add(_row("See what is shared", "The exact list the switch above sends.", "document-properties-symbolic", self.show_compat_preview))
+        self.logs_switch = Adw.SwitchRow(title="Send the log when something fails",
+                                         subtitle="When a plugin or program crashes or will not open, its log is sent to us so we can fix it, with the versions of "
+                                                  "Linux, Wine and your graphics. Your user name, folders and email addresses are taken out first. "
+                                                  "Kept for 90 days, and never published.")
+        self.logs_switch.set_active(compat.LOGS_ON.exists()); self.logs_switch.set_sensitive(checkin.enabled())
+        self.logs_switch.connect("notify::active", lambda sw, *_: self.on_logs_switch()); g.add(self.logs_switch)
         self.scripts_switch = Adw.SwitchRow(title="Send unrecognised scripts to us",
                                             subtitle="Some Windows programs run small PowerShell scripts, and this app carries out the kinds it knows. "
                                                      "This sends us the ones it does not know, so we can add them. Your user name, serials and "
@@ -1834,13 +1830,16 @@ class Window(Adw.ApplicationWindow):
     def on_count_switch(self):
         checkin.set_enabled(self.count_switch.get_active())
         self.compat_switch.set_sensitive(checkin.enabled())          # the plugin report rides on the check
-        self.scripts_switch.set_sensitive(checkin.enabled())
+        self.scripts_switch.set_sensitive(checkin.enabled()); self.logs_switch.set_sensitive(checkin.enabled())
         threading.Thread(target=lambda: (checkin.check_in(), self.show_update_banner()), daemon=True).start()
     def on_compat_switch(self):
         compat.set_enabled(self.compat_switch.get_active())
         if compat.enabled() and self.prefix is not None:
             prefix = self.prefix
             threading.Thread(target=lambda: (checkin.check_in(), compat.report(prefix)), daemon=True).start()
+    def on_logs_switch(self):
+        compat.set_logs_enabled(self.logs_switch.get_active())
+        if compat.logs_enabled(): self.drop_failure(); self.check_feedback(force=True)
     def on_scripts_switch(self):
         psscripts.set_enabled(self.scripts_switch.get_active())
         if psscripts.enabled() and self.prefix is not None:
@@ -2007,12 +2006,18 @@ class Window(Adw.ApplicationWindow):
         """Coming back to the window (people return from the DAW or the program that failed):
         is there a failure to offer help with, or enough used plugins to ask about?"""
         if self.prefix is None or not hasattr(self, "confirm_strip") or not compat.can_vote(): return
+        if compat.should_ask(): return            # first the one-time screen: after a yes nothing here is asked
         if not force and time.monotonic() - getattr(self, "_feedback_at", -60) < 15: return
         self._feedback_at = time.monotonic(); prefix = self.prefix
         exes = {n: (x,) for n, x in (getattr(self, "_prog_vote_exes", {}) or {}).items()}
         def work():
             try:
                 names = {**exes, **{v.manager_name: tuple(v.manager_exe_names()) for v in vendors.with_manager() if v.manager_name}}
+                if compat.logs_enabled():               # said yes: it goes by itself, and nothing is asked
+                    sent = compat.send_failures(prefix, names)
+                    if sent: ui(lambda: self.toast(f"{sent[0]['what']}. Its log was sent, so we can look into it." if len(sent) == 1 else
+                                                   f"{len(sent)} plugins or programs failed. Their logs were sent, so we can look into it.", 8))
+                    return
                 failed = compat.failures(prefix, names)
                 items = [] if failed else compat.to_confirm(prefix)
                 due = bool(items) and compat.confirm_due(items)
@@ -2025,7 +2030,7 @@ class Window(Adw.ApplicationWindow):
             self._fail_label.set_label(f"{self._failure['what']}. Tell us, so we can fix it?"); self.fail_strip.set_reveal_child(True)
             return
         # never both in one sitting: somebody who just told us about a failure is not asked for more
-        if not items or getattr(self, "_failure_shown", False) or self._to_confirm or self.share_strip.get_reveal_child(): return
+        if not items or getattr(self, "_failure_shown", False) or self._to_confirm: return
         self._to_confirm = items; compat.mark_confirm(shown=True)
         self._confirm_label.set_label(f"You have used {len(items)} plugins and apps here that you have not told us about. Do they all work?")
         self.confirm_strip.set_reveal_child(True)
@@ -2095,25 +2100,57 @@ class Window(Adw.ApplicationWindow):
         d.connect("response", picked); d.present(self)
         threading.Thread(target=gather, daemon=True).start()
     def ask_to_share(self):
-        """The one-time question: shown once, and marked as shown the moment it is."""
-        if compat.enabled(): return
-        compat.mark_asked(); self.share_strip.set_reveal_child(True)
-    def show_compat_preview(self, ask=False):
+        """The one-time screen (compat.should_ask): it waits for an answer, Yes and No alike. Closing
+        the whole app instead is no answer, and it comes back at the next start."""
+        if not compat.should_ask() or getattr(self, "_share_dialog", None) is not None: return
+        had = compat.enabled()
+        d = Adw.AlertDialog(heading="Help make plugins work on Linux?",
+                            body=("You already share which plugins work, thank you. VST Environment can also send us the log when one fails, so we can fix it. "
+                                  if had else
+                                  "VST Environment can tell us which plugins and apps work here, and send us the log when one fails, so we can fix it. ")
+                                 + "Your user name, folders and email addresses are taken out first. You can change this at any time in Health.")
+        see = Gtk.Button(label="See what is sent", css_classes=["flat"], halign=Gtk.Align.CENTER); see.connect("clicked", lambda *_: self.show_sharing())
+        d.set_extra_child(see)
+        d.add_response("no", "No thanks"); d.add_response("yes", "Yes, share")      # both look the same, on purpose
+        d.set_close_response("closed"); d.set_can_close(False)
+        def picked(_d, r):
+            self._share_dialog = None
+            if r not in ("yes", "no"): return
+            said.append(r); d.set_can_close(True)
+            compat.answer(r == "yes")
+            if r != "yes": return
+            if checkin.enabled(): self.compat_switch.set_active(True); self.logs_switch.set_active(True)     # their handlers send the first report and look for failures
+            self.toast("Thank you! Health → Privacy turns it off.", 6)
+        # Escape is no answer. Closing the window reaches only the dialog (libadwaita keeps it from _on_close)
+        keys = Gtk.EventControllerKey(propagation_phase=Gtk.PropagationPhase.CAPTURE)
+        keys.connect("key-pressed", lambda _c, key, *_: key == Gdk.KEY_Escape); d.add_controller(keys)
+        # ... and so does the dialog's own closing after an answer, which must not take the window with it
+        said = []
+        def leaving(*_):
+            def go():
+                self._share_dialog = None; d.force_close()
+                if not said: GLib.timeout_add(300, lambda: (self.close(), False)[1])
+                return False
+            GLib.idle_add(go)
+        d.connect("close-attempt", leaving)
+        d.connect("response", picked); self._share_dialog = d; d.present(self)
+    def show_sharing(self):
+        """What a yes sends: the list as it is now, and what a log holds."""
+        prefix = self.prefix
+        def fetch():
+            try: now = compat.preview(prefix) if self.is_ready() else "  (nothing is installed yet)"
+            except Exception as e: now = f"  (could not read what works here: {e})"
+            ui(lambda: self._show_text("What is sent", compat.WHAT_IS_SENT + now))
+        threading.Thread(target=fetch, daemon=True).start()
+    def show_compat_preview(self):
         if self.prefix is None: self.toast("Run setup first"); return
         prefix = self.prefix
         def fetch():
             try: text = compat.preview(prefix)
             except Exception as e: text = f"Could not read what works here: {e}"
             title = "What is shared" if compat.enabled() else "What would be shared"
-            GLib.idle_add(lambda: (self._show_text(title, text, confirm=self.start_sharing if ask else None), False)[1])
+            GLib.idle_add(lambda: (self._show_text(title, text), False)[1])
         threading.Thread(target=fetch, daemon=True).start()
-    def start_sharing(self):
-        compat.set_enabled(True)
-        if hasattr(self, "compat_switch"): self.compat_switch.set_active(True)    # its handler sends the first report
-        else:
-            prefix = self.prefix
-            threading.Thread(target=lambda: (checkin.check_in(), compat.report(prefix)), daemon=True).start()
-        self.toast("Thank you: this is shared once a day. Health turns it off.")
     def _show_text(self, title, text, confirm=None, label="Share"):
         """A read-only text window; with `confirm`, Cancel and a `label` button, and nothing happens unless that one is pressed."""
         win = Adw.Window(transient_for=self, modal=True, title=title, default_width=640, default_height=520)

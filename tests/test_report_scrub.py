@@ -41,5 +41,15 @@ class ScrubTest(unittest.TestCase):
         self.assertIn(i, self.scrub(f"no class object {{{i}}} could be created"))
         for s in (f"MachineGuid={i}", f"device {{{i.upper()}}}", f"HKEY_CLASSES {{{i}}}"): self.assertNotIn(i, self.scrub(s).lower())
 
+    def test_the_computer_name_and_sign_in_links_go(self):
+        with mock.patch("platform.node", lambda: "alexandras-pc.lan"):
+            self.assertEqual(self.scrub("host=ALEXANDRAS-PC up"), "host=<computer> up")
+        with mock.patch("platform.node", lambda: "ubuntu"): self.assertIn("ubuntu", self.scrub("running on ubuntu 24.04"))
+        self.assertEqual(self.scrub("open ujam://transfer-authentication-token?token=abc123 now"), "open ujam://transfer-authentication-token?<query> now")
+        self.assertNotIn("secret", self.scrub("GET https://me:secret@x.org/a"))
+        self.assertNotIn("a1b2c3d4", self.scrub("Authorization: Bearer a1b2c3d4e5f6a7b8c9"))
+        for keep in ("0024:trace:seh:dispatch_exception code=c0000005 addr=00006FFFFFB50000", "err:module:import_dll Library X.dll (which is needed by L\"C:\\\\a.exe\") not found",
+                     "basic initialization1 done", "what? yes: http://x.org/a"): self.assertEqual(self.scrub(keep), keep)
+
 
 if __name__ == "__main__": unittest.main()

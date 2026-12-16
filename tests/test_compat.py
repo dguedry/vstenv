@@ -223,20 +223,21 @@ class CompatTest(unittest.TestCase):
         self.assertEqual(got["Opens"], {"name": "Opens", "format": "App", "vendor": "Maker Opens", "version": "3.1", "status": "opens"})
         self.assertIn("opens  App   Opens  (Maker Opens, 3.1)", compat.preview(self.p, self.logs, vs))
 
-    def test_asked_once_only_when_something_works_and_the_report_is_off(self):
-        self.assertTrue(compat.should_ask(self.p, self.logs))              # Good Synth loads
-        compat.mark_asked()
-        self.assertFalse(compat.should_ask(self.p, self.logs))             # never again
-        (compat.ASKED.parent / "compat-asked").write_text("x")             # the first question's marker does not count for the second
-        compat.ASKED.unlink()
-        self.assertTrue(compat.should_ask(self.p, self.logs))
-        compat.set_enabled(True)
-        self.assertFalse(compat.should_ask(self.p, self.logs))             # already sharing
-        compat.set_enabled(False); checkin.set_enabled(False)
-        self.assertFalse(compat.should_ask(self.p, self.logs))             # count off: the report cannot be on
-        checkin.set_enabled(True)
-        self.good.unlink()
-        self.assertFalse(compat.should_ask(self.p, self.logs))             # nothing here works: nothing to ask about
+    def test_the_one_time_screen_waits_for_an_answer_and_comes_once(self):
+        with mock.patch.object(compat, "LOGS_ON", self.tmp / "config/logs-on"):
+            self.assertTrue(compat.should_ask()); self.assertTrue(compat.should_ask())      # seen, not answered
+            (compat.ASKED.parent).mkdir(parents=True, exist_ok=True)
+            compat.answer(False)
+            self.assertFalse(compat.should_ask()); self.assertFalse(compat.enabled() or compat.logs_enabled())
+            compat.ASKED.unlink(); compat.answer(True)
+            self.assertFalse(compat.should_ask()); self.assertTrue(compat.enabled() and compat.logs_enabled())
+            compat.set_logs_enabled(False); compat.ASKED.unlink()
+            self.assertTrue(compat.should_ask())                           # shares the list: asked about the logs
+            compat.answer(False); self.assertTrue(compat.enabled())        # and a no leaves the list as it was
+            compat.ASKED.unlink(); compat.set_logs_enabled(True); self.assertFalse(compat.should_ask())      # both on already
+            compat.set_logs_enabled(False); checkin.set_enabled(False)
+            self.assertFalse(compat.should_ask())                          # update check off: nothing is to be sent
+            compat.set_logs_enabled(True); self.assertFalse(compat.logs_enabled())
 
 
     def test_item_of_a_bridged_row(self):

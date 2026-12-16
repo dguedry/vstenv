@@ -441,15 +441,24 @@ about your plugins, programs, files or you is sent. Only totals are kept. To
 turn it off, use **Health → Check for updates**, or run
 `flatpak run --command=vstenv io.github.dguedry.vstenv updates off`.
 
-**Can I help others see which plugins work?** Yes, if you want to. Turn on
-**Health → Share which plugins and apps work**, or answer the one-time
-question on the Plugins page. Once a day the app then sends each Windows
-plugin's name, maker and version, and whether it loads in your DAW. It sends
-the same for the vendors' store apps (such as Native Access), and whether they
-open. It never sends a folder or anything about you. **See what is shared**
-shows the exact list first. A plugin's or app's totals are only published once
-several computers report it. This is off until you turn it on, and it stops if
-you turn the update check off.
+**Can I help make more plugins work?** Yes, if you want to. The first time you
+open the app, one screen asks, and waits for **Yes, share** or **No thanks**.
+Nothing about your plugins is sent before you answer, and it isn't asked again.
+With a yes, the app sends:
+
+- **Which plugins work:** once a day, each Windows plugin's name, maker and
+  version, and whether it loads in your DAW; and the same for the vendors' store
+  apps (such as Native Access). This is what the
+  [which plugins work](https://stagerig.org/works.html) page counts.
+- **The log when something fails:** when a plugin or program crashes or won't
+  open, what Wine and the program wrote, with the versions of Linux, Wine and
+  your graphics. Your user name, your computer's name, home folders, email
+  addresses, serial numbers and sign-in tokens are taken out first, as far as
+  the app can recognise them. Only the project's maintainers can read a log. It
+  is never published, and it is deleted after 90 days.
+
+**See what is sent** on that screen shows the details. Each has its own switch
+under **Health → Privacy**, and both stop if you turn the update check off.
 
 Once a plugin has loaded a few times, a small **Works?** button appears beside
 it on the Plugins page, and beside a store app on the Install page. Tell it
@@ -457,10 +466,10 @@ whether the plugin works for you, or what goes wrong. No sign-in is needed, and
 your name isn't attached. Everyone's answers are on the
 [which plugins work](https://stagerig.org/works.html) page.
 
-When you have used a few plugins without answering, the Plugins page asks once
-whether they all work, at most every two weeks; **Not now** twice and it never
-asks again. And when a program closes without a window or a plugin doesn't
-finish loading, the app offers to send us its log, so we can fix it.
+If you didn't turn on sending logs, the Plugins page may ask whether the plugins
+you have used all work, at most every two weeks; **Not now** twice and it never
+asks again. And when something closes without a window or doesn't finish
+loading, the app offers to send us its log.
 
 ## For the technically curious
 

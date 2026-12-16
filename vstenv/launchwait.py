@@ -153,6 +153,9 @@ def watch_and_resync(p, exe_names, windowed=None, windows_of=None, before: set[i
                     from . import compat
                     # a first verdict for this app: share it now, not at tomorrow's start
                     if compat.record_launch(exe_names, outcome): compat.report(p)
+                    if outcome != "window" and compat.logs_enabled():      # started from the menu, the app's window may not be open to do it
+                        names = compat.app_exes(p, exe_names)
+                        if names: compat.send_failures(p, names)
                 except Exception: pass
                 if on_outcome is not None:          # the GUI redraws its Works? buttons (the count just changed)
                     try: on_outcome(outcome)

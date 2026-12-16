@@ -18,7 +18,7 @@ class FeedbackTest(unittest.TestCase):
         t = tempfile.TemporaryDirectory(); self.addCleanup(t.cleanup); self.tmp = Path(t.name); self.now = float(int(time.time()))
         self.logs = self.tmp / "logs"; self.logs.mkdir()
         self.p = SimpleNamespace(drive_c=self.tmp / "prefix/drive_c"); self.dir = self.p.drive_c / "VST3"; self.dir.mkdir(parents=True)
-        for k in ("CONFIRM", "OFFERED", "VOTES", "ASKED", "LAUNCHES", "CACHE"):
+        for k in ("CONFIRM", "OFFERED", "VOTES", "ASKED", "LAUNCHES", "CACHE", "LOGS_ON", "LOGS_SENT"):
             m = mock.patch.object(compat, k, self.tmp / k.lower()); m.start(); self.addCleanup(m.stop)
         m = mock.patch.object(checkin, "enabled", lambda: True); m.start(); self.addCleanup(m.stop)
         self.text = ""
@@ -54,6 +54,25 @@ class FeedbackTest(unittest.TestCase):
     def test_not_on_the_day_of_the_sharing_question(self):
         compat.ASKED.write_text("x"); three = [{"format": "VST3", "name": n} for n in "abc"]
         self.assertFalse(compat.confirm_due(three)); self.assertTrue(compat.confirm_due(three, now=time.time() + 2 * 86400))
+
+    def test_logs_go_by_themselves_once_and_only_after_a_yes(self):
+        from vstenv import library
+        compat.record_launch(("hub.exe",), "exited"); names = {"Hub": ("hub.exe",), "Other": ("other.exe",)}
+        self._load("Bad Synth", self.now - 3 * 86400, ok=False)            # crashed in the DAW, vstenv opened days later
+        with mock.patch.object(library, "request") as req, mock.patch.object(checkin, "check_in"), \
+             mock.patch.object(checkin, "_state", lambda: {"id": "a" * 32}), mock.patch.object(compat, "problem_log", lambda *a, **k: "the log"):
+            self.assertEqual(compat.send_failures(self.p, names, self.logs), []); req.assert_not_called()      # nobody said yes
+            compat.set_logs_enabled(True)
+            req.side_effect = OSError("offline")
+            self.assertEqual(compat.send_failures(self.p, names, self.logs), [])
+            req.side_effect = None; req.reset_mock()
+            self.assertEqual([x["name"] for x in compat.send_failures(self.p, names, self.logs)], ["Hub", "Bad Synth"])      # tried again
+            body = req.call_args_list[0].args[2]; self.assertEqual(req.call_args_list[0].args[:2], ("POST", "/compat/log"))
+            self.assertEqual((body["format"], body["name"], body["what"], body["log"]), ("App", "Hub", "closed without opening a window", "the log"))
+            self.assertEqual(compat.send_failures(self.p, names, self.logs), [])                               # once per version
+            self.assertEqual(compat.failures(self.p, names, self.logs), [])                                    # and not offered either
+            compat.LOGS_SENT.unlink(); compat.set_logs_enabled(False)
+            self.assertEqual(compat.send_failures(self.p, names, self.logs), [])                               # turned off
 
     def test_nothing_is_asked_with_the_update_check_off(self):
         compat.record_launch(("hub.exe",), "exited")
