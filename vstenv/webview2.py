@@ -11,8 +11,8 @@ Honesty note: this fixes the *crash*, not everything. WebView2 content still
 renders poorly or blank under Wine and its text fields do not take keyboard
 input (see docs/how-it-works.md, "WebView2 apps"). So this is a
 best-effort improvement, launch instead of crash, not full support. It is
-installed on demand (a ~150 MB download), only when a WebView2 app is in the
-prefix, not for everyone.
+installed on demand (a ~150 MB download), only when a WebView2 app or
+plugin is in the prefix, not for everyone.
 """
 from __future__ import annotations
 
@@ -121,6 +121,30 @@ def _scan(exe: Path) -> int:
 
 def _exe_uses_webview2(exe: Path) -> bool:
     return _scan(exe) != NOT_A_HOST
+
+# Universal Audio's native plugins draw their whole window with WebView2 ("a
+# necessary component", their help says) and without the runtime show "Windows
+# Runtime Update Required" instead. Known by name: the .vst3 is a small loader,
+# the code is in a .lunacomponent folder elsewhere, and it is iLok-wrapped, so
+# the markers cannot be relied on.
+_UA_COMPONENTS = "Program Files/Common Files/Universal Audio/Plug-Ins"
+_UA_PREFIX = "uaudio_"
+
+def plugins_present(p: Prefix) -> list[str]:
+    """Installed plugins that show WebView2 pages. They run in yabridge's host,
+    so they need the runtime as much as a program does."""
+    from . import yabridge
+    out = set()
+    try: out.update(d.stem for d in (p.drive_c / _UA_COMPONENTS).glob("*.lunacomponent"))
+    except OSError: pass
+    for rel in yabridge.STANDARD_DIRS:
+        for dirpath, _dirs, files in os.walk(p.drive_c / rel):
+            for name in files:
+                f = Path(dirpath) / name
+                if f.suffix.lower() not in (".vst3", ".dll", ".clap"): continue
+                if f.name.lower().startswith(_UA_PREFIX) or _exe_uses_webview2(f): out.add(f.stem)
+    _save_cache()
+    return sorted(out)
 
 # Chromium presents WebView2 content through DirectComposition and repaints only
 # each frame's damaged region, trusting the swapchain to preserve the rest;
@@ -245,9 +269,7 @@ def _host_exes(p: Prefix) -> list[str]:
                     if kind == TAURI2_HOST: _tauri2_hosts.add(e.name)
                 if (sub / "BrowserRuntime/msedgewebview2.exe").exists():
                     out.update(e.name for e in exes if not e.name.lower().startswith("unins"))
-    vst3 = p.drive_c / "Program Files/Common Files/VST3"
-    if vst3.is_dir() and any(f.is_file() and _exe_uses_webview2(f) for f in vst3.rglob("*.vst3")):
-        out.update(("yabridge-host.exe", "yabridge-host-32.exe"))
+    if plugins_present(p): out.update(("yabridge-host.exe", "yabridge-host-32.exe"))
     _save_cache()
     return sorted(out)
 
@@ -271,8 +293,8 @@ def apply_presentation_flags(p: Prefix, reporter=None) -> int:
     return n
 
 def needed(p: Prefix) -> bool:
-    """A WebView2 app is present but no runtime is installed."""
-    return not installed(p) and bool(apps_present(p))
+    """A WebView2 program or plugin is present but no runtime is installed."""
+    return not installed(p) and bool(apps_present(p) or plugins_present(p))
 
 def install(p: Prefix, reporter=None, force=False) -> bool:
     """Install the WebView2 runtime into the prefix. Idempotent. Returns True if it
@@ -299,4 +321,4 @@ def install(p: Prefix, reporter=None, force=False) -> bool:
     return True
 
 def status(p: Prefix) -> dict:
-    return {"installed": installed(p), "apps": apps_present(p)}
+    return {"installed": installed(p), "apps": apps_present(p), "plugins": plugins_present(p)}

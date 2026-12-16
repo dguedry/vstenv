@@ -48,6 +48,8 @@ def prepare(p: Prefix, reporter=None):
     _guarded(r, "yabridge plugin options", lambda: yabridge.write_config(recipes.plugin_yabridge_options(p)))
     _guarded(r, "DirectComposition programs", lambda: dcomp.apply_program_overrides(p, dcomp.program_exes(p), r))
     _guarded(r, "Crash reports go to the log", lambda: crashlog.apply(p, r))
+    # Also here: an update that learns of more plugins needing it reaches people who install nothing new
+    _guarded(r, "Microsoft WebView2 runtime", lambda: webview2.needed(p) and webview2.install(p, r))
     _guarded(r, "WebView2 presentation flags", lambda: webview2.apply_presentation_flags(p, r))
     for v in vendors.all():
         _guarded(r, f"{v.name}: preparing", lambda v=v: v.prepare(p, r))
@@ -168,11 +170,9 @@ def after_change(p: Prefix, reporter=None, force=False) -> dict:
     for v in vendors.all():
         _guarded(r, f"{v.name}: after install", lambda v=v: v.after_install(p, r))
     _guarded(r, "DirectComposition programs", lambda: dcomp.apply_program_overrides(p, dcomp.program_exes(p), r))
-    # A WebView2 app just installed (SINE, Audio Modeling) crashes at startup without
-    # a runtime; install one on demand so it launches. It may still not render its
-    # embedded-Edge UI under Wine, but launching beats crashing.
-    if webview2.needed(p):
-        _guarded(r, "Microsoft WebView2 runtime", lambda: webview2.install(p, r))
+    # A WebView2 program (SINE, Audio Modeling) crashes at startup without a runtime,
+    # and a plugin (Universal Audio's) shows an error instead of its window.
+    _guarded(r, "Microsoft WebView2 runtime", lambda: webview2.needed(p) and webview2.install(p, r))
     _guarded(r, "WebView2 presentation flags", lambda: webview2.apply_presentation_flags(p, r))
     _guarded(r, "Recipes", lambda: recipes.apply_all(p, r))
     _guarded(r, "Plugin DLL overrides", lambda: yabridge.write_plugin_overrides(dcomp.all_plugin_overrides(p)))

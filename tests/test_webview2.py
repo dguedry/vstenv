@@ -55,6 +55,28 @@ class WebView2DetectTest(unittest.TestCase):
             with mock.patch.object(webview2, "installed", return_value=True):
                 self.assertFalse(webview2.needed(p))     # runtime present -> not needed
 
+    def test_a_plugin_alone_needs_the_runtime(self):
+        for rel, body in (("Program Files/Common Files/VST3/Web.vst3/Contents/x86_64-win/Web.vst3", b"MZ CoreWebView2"),
+                          ("Program Files/VstPlugins/Web.dll", b"MZ CoreWebView2"),
+                          ("Program Files/Common Files/CLAP/Web.clap", b"MZ CoreWebView2"),
+                          # Universal Audio: nothing readable inside, known by name or by its component folder
+                          ("Program Files/Common Files/VST3/uaudio_verve_essentials.vst3", b"MZ wrapped"),
+                          ("Program Files/Common Files/Universal Audio/Plug-Ins/uaudio_x.lunacomponent/algo.bin", b"x")):
+            with self.subTest(rel), tempfile.TemporaryDirectory() as tmp:
+                p = self._prefix(tmp); f = p.drive_c / rel
+                f.parent.mkdir(parents=True); f.write_bytes(body)
+                self.assertEqual(webview2.apps_present(p), [])
+                with mock.patch.object(webview2, "installed", return_value=False):
+                    self.assertTrue(webview2.needed(p))
+                self.assertIn("yabridge-host.exe", webview2.host_exes(p))
+
+    def test_an_ordinary_plugin_needs_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = self._prefix(tmp); f = p.drive_c / "Program Files/Common Files/VST3/Plain.vst3"
+            f.parent.mkdir(parents=True); f.write_bytes(b"MZ plain")
+            with mock.patch.object(webview2, "installed", return_value=False):
+                self.assertFalse(webview2.needed(p))
+
     def test_installed_reads_the_client_registry_key(self):
         with tempfile.TemporaryDirectory() as tmp:
             p = self._prefix(tmp)

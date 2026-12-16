@@ -235,10 +235,12 @@ def run(p: wine.Prefix | None = None, on_check=None) -> list[Check]:
                    else f"{len(broken)} of {len(entries)} entries name a launcher the desktop cannot find (hidden from the menu)",
                    fix="vstenv menu update"))
     ws = webview2.status(p)
-    if ws["apps"]:
-        c.append(Check("WebView2 runtime for embedded-Edge apps", ws["installed"],
-                       (f"present; apps using it: {', '.join(ws['apps'])} (their UI may still not render or take keys under Wine)" if ws["installed"]
-                        else f"missing; {', '.join(ws['apps'])} will crash at startup — install it"),
+    users = ws["apps"] + ws["plugins"]
+    if users:
+        shown = ", ".join(users[:8]) + (f" and {len(users) - 8} more" if len(users) > 8 else "")
+        c.append(Check("WebView2 runtime for apps and plugins that show web pages", ws["installed"],
+                       f"present; used by: {shown}" if ws["installed"]
+                       else f"missing; {shown} will not show a window without it",
                        fix="vstenv webview2  (or Re-run setup / repair)"))
         # A WebView2 window that downloads its page and then never paints at
         # all -- white turning black, taking no input -- is a different fault
