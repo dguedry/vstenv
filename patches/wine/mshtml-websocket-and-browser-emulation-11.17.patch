@@ -1,0 +1,1652 @@
+--- a/dlls/mshtml/Makefile.in
++++ b/dlls/mshtml/Makefile.in
+@@ -1,7 +1,7 @@
+ MODULE    = mshtml.dll
+ IMPORTLIB = mshtml
+ IMPORTS   = strmiids uuid urlmon shlwapi shell32 ole32 oleaut32 user32 gdi32 advapi32
+-DELAYIMPORTS = wininet inetcomm
++DELAYIMPORTS = wininet inetcomm winhttp
+ 
+ VER_FILEDESCRIPTION_STR = "Wine HTML Viewer"
+ VER_PRODUCTVERSION      = 6,0,2800,1106
+@@ -68,6 +68,7 @@
+ 	svg.c \
+ 	task.c \
+ 	view.c \
++	websocket.c \
+ 	xmlhttprequest.c
+ 
+ nsembed_EXTRADEFS = -DINSTALL_DATADIR="\"${datadir}\""
+--- a/dlls/mshtml/htmldoc.c
++++ b/dlls/mshtml/htmldoc.c
+@@ -5950,6 +5950,8 @@
+     dispex_static_data_t *dispex = &XMLDocument_dispex;
+     HTMLDocumentObj *doc_obj = browser->doc;
+     HTMLDocumentNode *doc;
++    compat_mode_t mode;
++    BOOL force;
+ 
+     doc = alloc_doc_node(doc_obj, window, script_global);
+     if(!doc)
+@@ -5959,6 +5961,8 @@
+         TRACE("using parent mode %u\n", parent_mode);
+         doc->document_mode = parent_mode;
+         lock_document_mode(doc);
++    }else if(window && get_browser_emulation(&mode, &force) && force) {
++        doc->document_mode = mode;
+     }
+ 
+     if(doc_obj && (!doc_obj->window || (window && is_main_content_window(window->base.outer_window))))
+--- a/dlls/mshtml/htmlevent.c
++++ b/dlls/mshtml/htmlevent.c
+@@ -139,6 +139,8 @@
+         EVENT_DEFAULTLISTENER | EVENT_BUBBLES},
+     {L"click",             EVENT_TYPE_MOUSE,     DISPID_EVMETH_ONCLICK,
+         EVENT_DEFAULTLISTENER | EVENT_HASDEFAULTHANDLERS | EVENT_BUBBLES | EVENT_CANCELABLE },
++    {L"close",             EVENT_TYPE_EVENT,     DISPID_EVPROP_ONCLOSE,
++        0},
+     {L"contextmenu",       EVENT_TYPE_MOUSE,     DISPID_EVMETH_ONCONTEXTMENU,
+         EVENT_BUBBLES | EVENT_CANCELABLE},
+     {L"dataavailable",     EVENT_TYPE_EVENT,     DISPID_EVMETH_ONDATAAVAILABLE,
+@@ -191,6 +193,8 @@
+         EVENT_FIXME},
+     {L"msthumbnailclick",  EVENT_TYPE_MOUSE,     DISPID_EVPROP_ONMSTHUMBNAILCLICK,
+         EVENT_FIXME},
++    {L"open",              EVENT_TYPE_EVENT,     DISPID_EVPROP_ONOPEN,
++        0},
+     {L"pagehide",          EVENT_TYPE_PAGETRANSITION, DISPID_EVPROP_ONPAGEHIDE,
+         0},
+     {L"pageshow",          EVENT_TYPE_PAGETRANSITION, DISPID_EVPROP_ONPAGESHOW,
+@@ -2951,8 +2955,28 @@
+ static HRESULT WINAPI DOMKeyboardEvent_get_char(IDOMKeyboardEvent *iface, VARIANT *p)
+ {
+     DOMKeyboardEvent *This = impl_from_IDOMKeyboardEvent(iface);
+-    FIXME("(%p)->(%p)\n", This, p);
+-    return E_NOTIMPL;
++    const WCHAR *ch = L"";
++    HRESULT hres;
++    BSTR key;
++
++    TRACE("(%p)->(%p)\n", This, p);
++
++    /* The character that the key stands for, empty if there is none. */
++    hres = IDOMKeyboardEvent_get_key(iface, &key);
++    if(FAILED(hres))
++        return hres;
++
++    if(SysStringLen(key) == 1)
++        ch = key;
++    else if(key && !wcscmp(key, L"Enter"))
++        ch = L"\n";
++    else if(key && !wcscmp(key, L"Tab"))
++        ch = L"\t";
++
++    V_VT(p) = VT_BSTR;
++    V_BSTR(p) = SysAllocString(ch);
++    SysFreeString(key);
++    return V_BSTR(p) ? S_OK : E_OUTOFMEMORY;
+ }
+ 
+ static HRESULT WINAPI DOMKeyboardEvent_get_locale(IDOMKeyboardEvent *iface, BSTR *p)
+@@ -4074,6 +4098,30 @@
+ 
+     *ret = event;
+     return S_OK;
++}
++
++HRESULT create_websocket_message_event(HTMLDocumentNode *doc, const WCHAR *origin, VARIANT *data, DOMEvent **ret)
++{
++    DOMMessageEvent *message_event;
++    DOMEvent *event;
++    HRESULT hres;
++
++    hres = create_document_event(doc, EVENTID_MESSAGE, &event);
++    if(FAILED(hres))
++        return hres;
++    message_event = DOMMessageEvent_from_DOMEvent(event);
++
++    V_VT(&message_event->data) = VT_EMPTY;
++    hres = VariantCopy(&message_event->data, data);
++    if(SUCCEEDED(hres) && !(message_event->origin = SysAllocString(origin)))
++        hres = E_OUTOFMEMORY;
++    if(FAILED(hres)) {
++        IDOMEvent_Release(&event->IDOMEvent_iface);
++        return hres;
++    }
++
++    *ret = event;
++    return S_OK;
+ }
+ 
+ HRESULT create_storage_event(HTMLDocumentNode *doc, BSTR key, BSTR old_value, BSTR new_value,
+--- a/dlls/mshtml/htmlevent.h
++++ b/dlls/mshtml/htmlevent.h
+@@ -29,6 +29,7 @@
+     EVENTID_BLUR,
+     EVENTID_CHANGE,
+     EVENTID_CLICK,
++    EVENTID_CLOSE,
+     EVENTID_CONTEXTMENU,
+     EVENTID_DATAAVAILABLE,
+     EVENTID_DBLCLICK,
+@@ -55,6 +56,7 @@
+     EVENTID_MOUSEUP,
+     EVENTID_MOUSEWHEEL,
+     EVENTID_MSTHUMBNAILCLICK,
++    EVENTID_OPEN,
+     EVENTID_PAGEHIDE,
+     EVENTID_PAGESHOW,
+     EVENTID_PASTE,
+@@ -119,6 +121,7 @@
+ HRESULT create_document_event_str(HTMLDocumentNode*,const WCHAR*,IDOMEvent**);
+ HRESULT create_event_from_nsevent(nsIDOMEvent*,HTMLInnerWindow*,compat_mode_t,DOMEvent**);
+ HRESULT create_message_event(HTMLDocumentNode*,IHTMLWindow2*,VARIANT*,DOMEvent**);
++HRESULT create_websocket_message_event(HTMLDocumentNode*,const WCHAR*,VARIANT*,DOMEvent**);
+ HRESULT create_storage_event(HTMLDocumentNode*,BSTR,BSTR,BSTR,const WCHAR*,BOOL,DOMEvent**);
+ 
+ void init_nsevents(HTMLDocumentNode*);
+--- a/dlls/mshtml/htmlwindow.c
++++ b/dlls/mshtml/htmlwindow.c
+@@ -136,6 +136,7 @@
+         dispex_props_unlink(&outer_window->location->dispex);
+ 
+     abort_window_bindings(window);
++    detach_websockets(window);
+     release_script_hosts(window);
+     unlink_ref(&window->jscript);
+ 
+@@ -2413,6 +2414,9 @@
+ 
+     TRACE("(%p)->(%p %s %p)\n", This, node, debugstr_w(pseudo_elt), p);
+ 
++    if(!node)
++        return E_INVALIDARG;
++
+     hres = IHTMLDOMNode_QueryInterface(node, &IID_IHTMLElement, (void**)&elem);
+     if(FAILED(hres))
+         return hres;
+@@ -4463,6 +4467,7 @@
+     list_init(&window->children);
+     list_init(&window->script_hosts);
+     list_init(&window->bindings);
++    list_init(&window->websockets);
+     list_init(&window->script_queue);
+ 
+     window->base.outer_window = outer_window;
+--- a/dlls/mshtml/main.c
++++ b/dlls/mshtml/main.c
+@@ -314,6 +314,45 @@
+     return TRUE;
+ }
+ 
++/* The document mode the program asked for, under FeatureControl\\FEATURE_BROWSER_EMULATION.
++ * The round values (11000) apply to documents with a doctype, the others (11001, 9999) to all. */
++BOOL get_browser_emulation(compat_mode_t *mode, BOOL *force)
++{
++    static const WCHAR key_name[] = L"Software\\Microsoft\\Internet Explorer\\Main\\FeatureControl\\FEATURE_BROWSER_EMULATION";
++    WCHAR path[MAX_PATH], *name;
++    DWORD value, size;
++
++    if(!GetModuleFileNameW(NULL, path, ARRAY_SIZE(path)))
++        return FALSE;
++    name = wcsrchr(path, '\\');
++    name = name ? name + 1 : path;
++
++    size = sizeof(value);
++    if(RegGetValueW(HKEY_CURRENT_USER, key_name, name, RRF_RT_REG_DWORD, NULL, &value, &size)) {
++        size = sizeof(value);
++        if(RegGetValueW(HKEY_LOCAL_MACHINE, key_name, name, RRF_RT_REG_DWORD, NULL, &value, &size))
++            return FALSE;
++    }
++
++    switch(value) {
++    case 7000:  *mode = COMPAT_MODE_IE7;  *force = FALSE; break;
++    case 8000:  *mode = COMPAT_MODE_IE8;  *force = FALSE; break;
++    case 8888:  *mode = COMPAT_MODE_IE8;  *force = TRUE;  break;
++    case 9000:  *mode = COMPAT_MODE_IE9;  *force = FALSE; break;
++    case 9999:  *mode = COMPAT_MODE_IE9;  *force = TRUE;  break;
++    case 10000: *mode = COMPAT_MODE_IE10; *force = FALSE; break;
++    case 10001: *mode = COMPAT_MODE_IE10; *force = TRUE;  break;
++    case 11000: *mode = COMPAT_MODE_IE11; *force = FALSE; break;
++    case 11001: *mode = COMPAT_MODE_IE11; *force = TRUE;  break;
++    default:
++        WARN("unknown value %lu\n", value);
++        return FALSE;
++    }
++
++    TRACE("mode %u force %x\n", *mode, *force);
++    return TRUE;
++}
++
+ compat_mode_t get_max_compat_mode(IUri *uri)
+ {
+     compat_config_t *iter;
+--- a/dlls/mshtml/mshtml_private.h
++++ b/dlls/mshtml/mshtml_private.h
+@@ -328,7 +328,8 @@
+     XIID(IWineMSHTMLCrypto) \
+     XIID(IWineMSHTMLSubtleCrypto) \
+     XIID(IWineMSHTMLMediaQueryList) \
+-    XIID(IWineMSHTMLMutationObserver)
++    XIID(IWineMSHTMLMutationObserver) \
++    XIID(IWineMSHTMLWebSocket)
+ 
+ typedef enum {
+ #define XIID(iface) iface ## _tid,
+@@ -529,6 +530,7 @@
+     X(Text)                                \
+     X(TextRange)                           \
+     X(UIEvent)                             \
++    X(WebSocket)                           \
+     X(Window)                              \
+     X(XDomainRequest)                      \
+     X(XMLDocument)                         \
+@@ -834,6 +836,7 @@
+     IMoniker *mon;
+     nsChannelBSC *bscallback;
+     struct list bindings;
++    struct list websockets;
+ 
+     ULONG navigation_type;
+     ULONG redirect_count;
+@@ -1559,6 +1562,10 @@
+ 
+ LONG get_task_target_magic(void);
+ HRESULT push_task(task_t*,task_proc_t,task_proc_t,LONG);
++#define WM_WEBSOCKET_EVENT 0x8009
++void process_websocket_event(void*);
++void detach_websockets(HTMLInnerWindow*);
++
+ HRESULT push_event_task(event_task_t*,HTMLInnerWindow*,event_task_proc_t,event_task_proc_t,LONG);
+ void remove_target_tasks(LONG);
+ double get_time_stamp(void);
+@@ -1573,6 +1580,7 @@
+ HRESULT clear_task_timer(HTMLInnerWindow*,DWORD);
+ HRESULT clear_animation_timer(HTMLInnerWindow*,DWORD);
+ 
++BOOL get_browser_emulation(compat_mode_t*,BOOL*);
+ const WCHAR *parse_compat_version(const WCHAR*,compat_mode_t*);
+ 
+ const char *debugstr_mshtml_guid(const GUID*);
+--- a/dlls/mshtml/mshtml_private_iface.idl
++++ b/dlls/mshtml/mshtml_private_iface.idl
+@@ -522,4 +522,57 @@
+     HRESULT onload([retval, out] VARIANT *p);
+ }
+ 
++[
++    odl,
++    oleautomation,
++    dual,
++    hidden,
++    uuid(7add5f8d-b7e8-46be-be48-b1fb314c8fb9)
++]
++interface IWineMSHTMLWebSocket : IDispatch
++{
++    [propget, id(1)]
++    HRESULT url([retval, out] BSTR *p);
++    [propget, id(2)]
++    HRESULT readyState([retval, out] LONG *p);
++    [propget, id(3)]
++    HRESULT bufferedAmount([retval, out] LONG *p);
++    [propget, id(4)]
++    HRESULT extensions([retval, out] BSTR *p);
++    [propget, id(5)]
++    HRESULT protocol([retval, out] BSTR *p);
++    [propput, id(6)]
++    HRESULT binaryType([in] BSTR v);
++    [propget, id(6)]
++    HRESULT binaryType([retval, out] BSTR *p);
++    [propget, id(7)]
++    HRESULT CONNECTING([retval, out] LONG *p);
++    [propget, id(8)]
++    HRESULT OPEN([retval, out] LONG *p);
++    [propget, id(9)]
++    HRESULT CLOSING([retval, out] LONG *p);
++    [propget, id(10)]
++    HRESULT CLOSED([retval, out] LONG *p);
++    [id(11)]
++    HRESULT close([in, optional] VARIANT code, [in, optional] VARIANT reason);
++    [id(12)]
++    HRESULT send([in] VARIANT data);
++    [propput, id(DISPID_EVPROP_ONOPEN)]
++    HRESULT onopen([in] VARIANT v);
++    [propget, id(DISPID_EVPROP_ONOPEN)]
++    HRESULT onopen([retval, out] VARIANT *p);
++    [propput, id(DISPID_EVPROP_ONMESSAGE)]
++    HRESULT onmessage([in] VARIANT v);
++    [propget, id(DISPID_EVPROP_ONMESSAGE)]
++    HRESULT onmessage([retval, out] VARIANT *p);
++    [propput, id(DISPID_EVPROP_ONERROR)]
++    HRESULT onerror([in] VARIANT v);
++    [propget, id(DISPID_EVPROP_ONERROR)]
++    HRESULT onerror([retval, out] VARIANT *p);
++    [propput, id(DISPID_EVPROP_ONCLOSE)]
++    HRESULT onclose([in] VARIANT v);
++    [propget, id(DISPID_EVPROP_ONCLOSE)]
++    HRESULT onclose([retval, out] VARIANT *p);
++}
++
+ } /* library MSHTML_private */
+--- a/dlls/mshtml/mutation.c
++++ b/dlls/mshtml/mutation.c
+@@ -937,6 +937,7 @@
+         nsres = nsIContent_QueryInterface(aContent, &IID_nsIDOMDocumentType, (void**)&nsdoctype);
+         if(NS_SUCCEEDED(nsres)) {
+             compat_mode_t mode = COMPAT_MODE_IE7;
++            BOOL force;
+ 
+             TRACE("doctype node\n");
+ 
+@@ -946,7 +947,9 @@
+                but it is not set by default on native, and the behavior is still different. This was tested
+                by removing all iexplore.exe values from any FeatureControl subkeys, and renaming the test
+                executable to iexplore.exe, which changed its default compat mode in such cases. */
+-            if(This->window && This->window->base.outer_window && is_iexplore()) {
++            if(get_browser_emulation(&mode, &force)) {
++                TRACE("using mode %u from FEATURE_BROWSER_EMULATION\n", mode);
++            }else if(This->window && This->window->base.outer_window && is_iexplore()) {
+                 HTMLOuterWindow *window = This->window->base.outer_window;
+                 DWORD zone;
+                 HRESULT hres;
+--- a/dlls/mshtml/task.c
++++ b/dlls/mshtml/task.c
+@@ -421,6 +421,9 @@
+                 break;
+         }
+         return 0;
++    case WM_WEBSOCKET_EVENT:
++        process_websocket_event((void*)lParam);
++        return 0;
+     case WM_TIMER:
+         return process_timer();
+     }
+--- /dev/null
++++ b/dlls/mshtml/websocket.c
+@@ -0,0 +1,1286 @@
++/*
++ * WebSocket object (exposed to pages from IE10 mode), on top of winhttp.
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * This library is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++ * Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public
++ * License along with this library; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
++ */
++
++#include <stdarg.h>
++
++#define COBJMACROS
++
++#include "windef.h"
++#include "winbase.h"
++#include "winuser.h"
++#include "ole2.h"
++#include "shlwapi.h"
++#include "winhttp.h"
++
++#include "wine/debug.h"
++
++#include "mshtml_private.h"
++#include "htmlevent.h"
++
++WINE_DEFAULT_DEBUG_CHANNEL(mshtml);
++
++/* Handle values are recycled as soon as a handle is closed, so the network side calls winhttp
++ * only with conn->cs held and only with handles that are still in struct ws_conn: not with the
++ * one a late callback was given. winhttp may call us back from such a call, on the same thread.
++ *
++ * A connection is split in two. struct websocket is the script object: it lives on the
++ * page's thread and is cycle collected. struct ws_conn is the network side: winhttp calls
++ * it back on its own threads. It never touches the script object; everything it has to
++ * say is posted to the page's thread, which looks at conn->owner to see if anybody is
++ * still listening. */
++
++enum ready_state {
++    WS_CONNECTING,
++    WS_OPEN,
++    WS_CLOSING,
++    WS_CLOSED
++};
++
++#define CLOSE_NORMAL     1000
++#define CLOSE_NO_STATUS  1005
++#define CLOSE_ABNORMAL   1006
++
++#define MAX_REASON_SIZE  123
++#define MAX_HOST_SIZE    256
++
++struct websocket;
++
++struct ws_send {
++    struct list entry;
++    DWORD size;
++    char data[1];
++};
++
++struct ws_conn {
++    LONG ref;
++    HWND hwnd;                  /* message window of the page's thread */
++    struct websocket *owner;    /* used only on the page's thread */
++
++    CRITICAL_SECTION cs;        /* protects everything down to the next blank line, and use of the handles */
++    HINTERNET session, connect, request, socket;
++    BOOL sending;               /* a winhttp send is in progress */
++    BOOL want_close;
++    BOOL close_sent;
++    USHORT close_code;
++    char close_reason[MAX_REASON_SIZE];
++    DWORD close_reason_size;
++    struct list send_queue;
++
++    LONG buffered;              /* interlocked */
++    LONG finished;              /* interlocked */
++
++    /* only one receive is pending at a time */
++    char *msg;
++    DWORD msg_size, msg_alloc;
++    char buf[0x4000];
++};
++
++enum ws_event_type {
++    WS_EVENT_OPEN,
++    WS_EVENT_TEXT,
++    WS_EVENT_BINARY,
++    WS_EVENT_CLOSED
++};
++
++struct ws_event {
++    struct ws_conn *conn;
++    enum ws_event_type type;
++    BSTR text;                  /* message text, protocol or close reason */
++    void *data;
++    DWORD size;
++    USHORT code;
++    BOOL clean;
++    BOOL error;
++};
++
++struct websocket {
++    EventTarget event_target;
++    IWineMSHTMLWebSocket IWineMSHTMLWebSocket_iface;
++
++    HTMLInnerWindow *window;
++    struct ws_conn *conn;       /* not NULL while the connection is in use; we hold a reference to ourselves then */
++    struct list entry;          /* HTMLInnerWindow.websockets, valid while conn is not NULL */
++    enum ready_state ready_state;
++    BSTR url;
++    BSTR origin;
++    BSTR protocol;
++    BOOL arraybuffer;
++};
++
++static void ws_conn_addref(struct ws_conn *conn)
++{
++    InterlockedIncrement(&conn->ref);
++}
++
++static void ws_conn_release(struct ws_conn *conn)
++{
++    struct ws_send *send, *next;
++
++    if(InterlockedDecrement(&conn->ref))
++        return;
++
++    TRACE("freeing %p\n", conn);
++
++    LIST_FOR_EACH_ENTRY_SAFE(send, next, &conn->send_queue, struct ws_send, entry)
++        free(send);
++    DeleteCriticalSection(&conn->cs);
++    free(conn->msg);
++    free(conn);
++}
++
++/* Close all handles. winhttp drops what is pending and then releases its references to us. */
++static void ws_conn_abort(struct ws_conn *conn)
++{
++    HINTERNET session, connect, request, socket;
++
++    EnterCriticalSection(&conn->cs);
++    session = conn->session;
++    connect = conn->connect;
++    request = conn->request;
++    socket  = conn->socket;
++    conn->session = conn->connect = conn->request = conn->socket = NULL;
++    LeaveCriticalSection(&conn->cs);
++
++    if(socket)
++        WinHttpCloseHandle(socket);
++    if(request)
++        WinHttpCloseHandle(request);
++    if(connect)
++        WinHttpCloseHandle(connect);
++    if(session)
++        WinHttpCloseHandle(session);
++}
++
++static void free_ws_event(struct ws_event *event)
++{
++    ws_conn_release(event->conn);
++    SysFreeString(event->text);
++    free(event->data);
++    free(event);
++}
++
++static struct ws_event *alloc_ws_event(struct ws_conn *conn, enum ws_event_type type)
++{
++    struct ws_event *event = calloc(1, sizeof(*event));
++
++    if(!event)
++        return NULL;
++    event->type = type;
++    event->conn = conn;
++    ws_conn_addref(conn);
++    return event;
++}
++
++static void post_ws_event(struct ws_event *event)
++{
++    if(!PostMessageW(event->conn->hwnd, WM_WEBSOCKET_EVENT, 0, (LPARAM)event)) {
++        WARN("could not post: %lu\n", GetLastError());
++        free_ws_event(event);
++    }
++}
++
++static BSTR utf8_to_bstr(const char *str, DWORD size)
++{
++    DWORD len = size ? MultiByteToWideChar(CP_UTF8, 0, str, size, NULL, 0) : 0;
++    BSTR ret = SysAllocStringLen(NULL, len);
++
++    if(ret && len)
++        MultiByteToWideChar(CP_UTF8, 0, str, size, ret, len);
++    return ret;
++}
++
++/* The connection is over, for whatever reason: tell the page (once) and close the handles. */
++static void ws_conn_finish(struct ws_conn *conn, USHORT code, const char *reason, DWORD reason_size, BOOL clean, BOOL error)
++{
++    struct ws_event *event;
++
++    if(InterlockedExchange(&conn->finished, TRUE))
++        return;
++
++    TRACE("%p: code %u clean %x error %x\n", conn, code, clean, error);
++
++    if((event = alloc_ws_event(conn, WS_EVENT_CLOSED))) {
++        event->text = utf8_to_bstr(reason, reason_size);
++        event->code = code;
++        event->clean = clean;
++        event->error = error;
++        post_ws_event(event);
++    }
++    ws_conn_abort(conn);
++}
++
++static void ws_conn_fail(struct ws_conn *conn, const char *what, DWORD err)
++{
++    WARN("%p: %s failed: %lu\n", conn, what, err);
++    ws_conn_finish(conn, CLOSE_ABNORMAL, NULL, 0, FALSE, TRUE);
++}
++
++/* Start whatever has to go out next. */
++static void ws_conn_send_next(struct ws_conn *conn)
++{
++    DWORD err;
++
++    EnterCriticalSection(&conn->cs);
++    if(!conn->socket || conn->sending || conn->close_sent) {
++        /* nothing can go out now */
++    }else if(!list_empty(&conn->send_queue)) {
++        struct ws_send *send = LIST_ENTRY(list_head(&conn->send_queue), struct ws_send, entry);
++
++        conn->sending = TRUE;
++        err = WinHttpWebSocketSend(conn->socket, WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE, send->data, send->size);
++        if(err)
++            ws_conn_fail(conn, "send", err);
++    }else if(conn->want_close) {
++        conn->close_sent = TRUE;
++        err = WinHttpWebSocketShutdown(conn->socket, conn->close_code, conn->close_reason_size ? conn->close_reason : NULL,
++                                       conn->close_reason_size);
++        if(err)
++            ws_conn_fail(conn, "shutdown", err);
++    }
++    LeaveCriticalSection(&conn->cs);
++}
++
++static void ws_conn_sent(struct ws_conn *conn)
++{
++    struct ws_send *send = NULL;
++
++    EnterCriticalSection(&conn->cs);
++    if(conn->sending) {
++        conn->sending = FALSE;
++        send = LIST_ENTRY(list_head(&conn->send_queue), struct ws_send, entry);
++        list_remove(&send->entry);
++    }
++    LeaveCriticalSection(&conn->cs);
++
++    if(send) {
++        InterlockedExchangeAdd(&conn->buffered, -(LONG)send->size);
++        free(send);
++    }
++    ws_conn_send_next(conn);
++}
++
++static void ws_conn_receive(struct ws_conn *conn)
++{
++    DWORD err;
++
++    EnterCriticalSection(&conn->cs);
++    if(conn->socket && (err = WinHttpWebSocketReceive(conn->socket, conn->buf, sizeof(conn->buf), NULL, NULL)))
++        ws_conn_fail(conn, "receive", err);
++    LeaveCriticalSection(&conn->cs);
++}
++
++static BOOL append_message(struct ws_conn *conn, DWORD size)
++{
++    if(size > conn->msg_alloc - conn->msg_size) {
++        DWORD alloc = max(conn->msg_alloc * 2, conn->msg_size + size);
++        char *msg;
++
++        if(alloc < conn->msg_size || !(msg = realloc(conn->msg, alloc)))
++            return FALSE;
++        conn->msg = msg;
++        conn->msg_alloc = alloc;
++    }
++
++    memcpy(conn->msg + conn->msg_size, conn->buf, size);
++    conn->msg_size += size;
++    return TRUE;
++}
++
++static void ws_conn_closed_by_server(struct ws_conn *conn)
++{
++    char reason[MAX_REASON_SIZE];
++    DWORD size = 0;
++    USHORT code = 0;
++
++    EnterCriticalSection(&conn->cs);
++    if(conn->socket) {
++        if(WinHttpWebSocketQueryCloseStatus(conn->socket, &code, reason, sizeof(reason), &size))
++            size = 0;
++
++        /* answers the server's close frame, unless it was itself the answer to ours */
++        WinHttpWebSocketClose(conn->socket, code ? code : CLOSE_NORMAL, NULL, 0);
++    }
++    LeaveCriticalSection(&conn->cs);
++
++    ws_conn_finish(conn, code ? code : CLOSE_NO_STATUS, reason, size, TRUE, FALSE);
++}
++
++static void ws_conn_received(struct ws_conn *conn, const WINHTTP_WEB_SOCKET_STATUS *status)
++{
++    struct ws_event *event;
++    BOOL text;
++
++    switch(status->eBufferType) {
++    case WINHTTP_WEB_SOCKET_CLOSE_BUFFER_TYPE:
++        ws_conn_closed_by_server(conn);
++        return;
++    case WINHTTP_WEB_SOCKET_UTF8_FRAGMENT_BUFFER_TYPE:
++    case WINHTTP_WEB_SOCKET_BINARY_FRAGMENT_BUFFER_TYPE:
++        if(!append_message(conn, status->dwBytesTransferred)) {
++            ws_conn_fail(conn, "receive", ERROR_OUTOFMEMORY);
++            return;
++        }
++        break;
++    case WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE:
++    case WINHTTP_WEB_SOCKET_BINARY_MESSAGE_BUFFER_TYPE:
++        text = status->eBufferType == WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE;
++        if(!append_message(conn, status->dwBytesTransferred) ||
++           !(event = alloc_ws_event(conn, text ? WS_EVENT_TEXT : WS_EVENT_BINARY))) {
++            ws_conn_fail(conn, "receive", ERROR_OUTOFMEMORY);
++            return;
++        }
++        if(text) {
++            event->text = utf8_to_bstr(conn->msg, conn->msg_size);
++        }else {
++            event->data = conn->msg;
++            event->size = conn->msg_size;
++            conn->msg = NULL;
++            conn->msg_alloc = 0;
++        }
++        conn->msg_size = 0;
++        post_ws_event(event);
++        break;
++    }
++
++    ws_conn_receive(conn);
++}
++
++static void ws_conn_request_sent(struct ws_conn *conn)
++{
++    EnterCriticalSection(&conn->cs);
++    if(conn->request && !WinHttpReceiveResponse(conn->request, NULL))
++        ws_conn_fail(conn, "receive response", GetLastError());
++    LeaveCriticalSection(&conn->cs);
++}
++
++/* The server's answer is here; called with the lock held. */
++static void ws_conn_upgrade(struct ws_conn *conn)
++{
++    DWORD status = 0, size = sizeof(status);
++    HINTERNET request = conn->request;
++    struct ws_event *event;
++    WCHAR protocol[256];
++
++    if(!WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, NULL, &status, &size, NULL) ||
++       status != HTTP_STATUS_SWITCH_PROTOCOLS) {
++        WARN("%p: server answered with status %lu\n", conn, status);
++        ws_conn_fail(conn, "upgrade", ERROR_WINHTTP_INVALID_SERVER_RESPONSE);
++        return;
++    }
++
++    ws_conn_addref(conn); /* released when winhttp is done with the socket handle */
++    if(!(conn->socket = WinHttpWebSocketCompleteUpgrade(request, (DWORD_PTR)conn))) {
++        ws_conn_fail(conn, "upgrade", GetLastError());
++        ws_conn_release(conn);
++        return;
++    }
++
++    if((event = alloc_ws_event(conn, WS_EVENT_OPEN))) {
++        size = sizeof(protocol);
++        if(WinHttpQueryHeaders(request, WINHTTP_QUERY_CUSTOM, L"Sec-WebSocket-Protocol", protocol, &size, NULL))
++            event->text = SysAllocString(protocol);
++        post_ws_event(event);
++    }
++
++    conn->request = NULL;
++    WinHttpCloseHandle(request);
++
++    ws_conn_receive(conn);
++}
++
++static void CALLBACK ws_status_callback(HINTERNET handle, DWORD_PTR context, DWORD status, void *info, DWORD size)
++{
++    struct ws_conn *conn = (struct ws_conn*)context;
++
++    if(!conn)
++        return;
++
++    switch(status) {
++    case WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE:
++        ws_conn_request_sent(conn);
++        break;
++    case WINHTTP_CALLBACK_STATUS_HEADERS_AVAILABLE:
++        EnterCriticalSection(&conn->cs);
++        if(conn->request)
++            ws_conn_upgrade(conn);
++        LeaveCriticalSection(&conn->cs);
++        break;
++    case WINHTTP_CALLBACK_STATUS_READ_COMPLETE:
++        ws_conn_received(conn, info);
++        break;
++    case WINHTTP_CALLBACK_STATUS_WRITE_COMPLETE:
++        ws_conn_sent(conn);
++        break;
++    case WINHTTP_CALLBACK_STATUS_REQUEST_ERROR:
++        /* starts with a WINHTTP_ASYNC_RESULT for sockets, too */
++        ws_conn_fail(conn, "request", ((WINHTTP_ASYNC_RESULT*)info)->dwError);
++        break;
++    case WINHTTP_CALLBACK_STATUS_HANDLE_CLOSING:
++        ws_conn_release(conn);
++        break;
++    }
++}
++
++static struct ws_conn *alloc_ws_conn(struct websocket *owner)
++{
++    struct ws_conn *conn;
++    HWND hwnd = get_thread_hwnd();
++
++    if(!hwnd || !(conn = calloc(1, sizeof(*conn))))
++        return NULL;
++
++    conn->ref = 1;
++    conn->hwnd = hwnd;
++    conn->owner = owner;
++    list_init(&conn->send_queue);
++    InitializeCriticalSection(&conn->cs);
++    return conn;
++}
++
++/* Everything that can go wrong from here on is reported to the page as error and close events. */
++static void ws_conn_start(struct ws_conn *conn, const WCHAR *host, INTERNET_PORT port, const WCHAR *path,
++                          BOOL secure, const WCHAR *headers)
++{
++    DWORD_PTR context = (DWORD_PTR)conn;
++
++    /* proxies would need a CONNECT tunnel, which winhttp does for https only */
++    conn->session = WinHttpOpen(L"Mozilla/5.0 (Windows NT 10.0; WOW64; Trident/7.0; rv:11.0) like Gecko",
++                                secure ? WINHTTP_ACCESS_TYPE_DEFAULT_PROXY : WINHTTP_ACCESS_TYPE_NO_PROXY,
++                                NULL, NULL, WINHTTP_FLAG_ASYNC);
++    if(conn->session)
++        conn->connect = WinHttpConnect(conn->session, host, port, 0);
++    if(conn->connect)
++        conn->request = WinHttpOpenRequest(conn->connect, L"GET", path, NULL, NULL, NULL, secure ? WINHTTP_FLAG_SECURE : 0);
++    if(!conn->request || !WinHttpSetOption(conn->request, WINHTTP_OPTION_UPGRADE_TO_WEB_SOCKET, NULL, 0)) {
++        ws_conn_fail(conn, "open request", GetLastError());
++        return;
++    }
++
++    ws_conn_addref(conn); /* released when winhttp is done with the request handle */
++    if(!WinHttpSetOption(conn->request, WINHTTP_OPTION_CONTEXT_VALUE, &context, sizeof(context)) ||
++       WinHttpSetStatusCallback(conn->request, ws_status_callback, WINHTTP_CALLBACK_FLAG_ALL_NOTIFICATIONS, 0)
++           == WINHTTP_INVALID_STATUS_CALLBACK) {
++        ws_conn_fail(conn, "set callback", GetLastError());
++        ws_conn_release(conn);
++        return;
++    }
++
++    if(!WinHttpSendRequest(conn->request, headers, -1, NULL, 0, 0, context))
++        ws_conn_fail(conn, "send request", GetLastError());
++}
++
++/* The object is finished with its connection; must be the last thing done with it. */
++static void websocket_disconnect(struct websocket *ws)
++{
++    struct ws_conn *conn = ws->conn;
++
++    if(!conn)
++        return;
++
++    ws->conn = NULL;
++    ws->ready_state = WS_CLOSED;
++    list_remove(&ws->entry);
++    conn->owner = NULL;
++    InterlockedExchange(&conn->finished, TRUE);
++    ws_conn_abort(conn);
++    ws_conn_release(conn);
++    IWineMSHTMLWebSocket_Release(&ws->IWineMSHTMLWebSocket_iface);
++}
++
++void detach_websockets(HTMLInnerWindow *window)
++{
++    while(!list_empty(&window->websockets))
++        websocket_disconnect(LIST_ENTRY(list_head(&window->websockets), struct websocket, entry));
++}
++
++static void define_event_prop(DOMEvent *event, const WCHAR *name, VARIANT *v)
++{
++    DISPID dispid;
++
++    dispex_define_property(&event->dispex, name, PROPF_ENUMERABLE | PROPF_CONFIGURABLE, v, &dispid);
++}
++
++static void fire_simple_event(struct websocket *ws, eventid_t eid, const struct ws_event *close)
++{
++    DOMEvent *event;
++    VARIANT v;
++
++    if(!ws->window->doc || FAILED(create_document_event(ws->window->doc, eid, &event)))
++        return;
++
++    if(close) {
++        V_VT(&v) = VT_I4;
++        V_I4(&v) = close->code;
++        define_event_prop(event, L"code", &v);
++        V_VT(&v) = VT_BSTR;
++        V_BSTR(&v) = close->text;
++        define_event_prop(event, L"reason", &v);
++        V_VT(&v) = VT_BOOL;
++        V_BOOL(&v) = variant_bool(close->clean);
++        define_event_prop(event, L"wasClean", &v);
++    }
++
++    dispatch_event(&ws->event_target, event);
++    IDOMEvent_Release(&event->IDOMEvent_iface);
++}
++
++static void fire_message_event(struct websocket *ws, struct ws_event *msg)
++{
++    DOMEvent *event;
++    HRESULT hres;
++    VARIANT v;
++
++    if(!ws->window->doc)
++        return;
++
++    if(msg->type == WS_EVENT_TEXT) {
++        V_VT(&v) = VT_BSTR;
++        V_BSTR(&v) = msg->text;
++        msg->text = NULL;
++    }else {
++        IWineJSDispatch *array;
++        void *buf;
++
++        if(!ws->arraybuffer)
++            FIXME("no Blob support, passing an ArrayBuffer\n");
++        if(!ws->window->jscript || FAILED(IWineJScript_CreateArrayBuffer(ws->window->jscript, msg->size, &array, &buf)))
++            return;
++        memcpy(buf, msg->data, msg->size);
++        V_VT(&v) = VT_DISPATCH;
++        V_DISPATCH(&v) = (IDispatch*)array;
++    }
++
++    hres = create_websocket_message_event(ws->window->doc, ws->origin, &v, &event);
++    VariantClear(&v);
++    if(FAILED(hres))
++        return;
++
++    dispatch_event(&ws->event_target, event);
++    IDOMEvent_Release(&event->IDOMEvent_iface);
++}
++
++struct ws_event_task {
++    event_task_t header;
++    struct ws_event *event;
++};
++
++static void ws_event_proc(event_task_t *_task)
++{
++    struct ws_event_task *task = (struct ws_event_task*)_task;
++    struct ws_event *event = task->event;
++    struct websocket *ws = event->conn->owner;
++
++    if(!ws)
++        return;
++
++    TRACE("(%p) event %u, state %u\n", ws, event->type, ws->ready_state);
++
++    IWineMSHTMLWebSocket_AddRef(&ws->IWineMSHTMLWebSocket_iface);
++
++    switch(event->type) {
++    case WS_EVENT_OPEN:
++        if(ws->ready_state != WS_CONNECTING)
++            break;
++        ws->ready_state = WS_OPEN;
++        ws->protocol = event->text;
++        event->text = NULL;
++        fire_simple_event(ws, EVENTID_OPEN, NULL);
++        break;
++    case WS_EVENT_TEXT:
++    case WS_EVENT_BINARY:
++        if(ws->ready_state == WS_OPEN)
++            fire_message_event(ws, event);
++        break;
++    case WS_EVENT_CLOSED:
++        ws->ready_state = WS_CLOSED;
++        if(event->error)
++            fire_simple_event(ws, EVENTID_ERROR, NULL);
++        fire_simple_event(ws, EVENTID_CLOSE, event);
++        websocket_disconnect(ws);
++        break;
++    }
++
++    IWineMSHTMLWebSocket_Release(&ws->IWineMSHTMLWebSocket_iface);
++}
++
++static void ws_event_destr(event_task_t *_task)
++{
++    struct ws_event_task *task = (struct ws_event_task*)_task;
++    free_ws_event(task->event);
++}
++
++/* Called on the page's thread for each event posted by the network side. */
++void process_websocket_event(void *data)
++{
++    struct ws_event *event = data;
++    struct websocket *ws = event->conn->owner;
++    struct ws_event_task *task;
++
++    if(!ws || !(task = calloc(1, sizeof(*task)))) {
++        free_ws_event(event);
++        return;
++    }
++
++    /* goes through the task queue so that no script is interrupted */
++    task->header.thread_blocked = TRUE;
++    task->event = event;
++    push_event_task(&task->header, ws->window, ws_event_proc, ws_event_destr, ws->window->task_magic);
++}
++
++static inline struct websocket *impl_from_IWineMSHTMLWebSocket(IWineMSHTMLWebSocket *iface)
++{
++    return CONTAINING_RECORD(iface, struct websocket, IWineMSHTMLWebSocket_iface);
++}
++
++DISPEX_IDISPATCH_IMPL(WebSocket, IWineMSHTMLWebSocket,
++                      impl_from_IWineMSHTMLWebSocket(iface)->event_target.dispex)
++
++static HRESULT return_bstr(BSTR str, BSTR *p)
++{
++    return (*p = SysAllocStringLen(str, SysStringLen(str))) ? S_OK : E_OUTOFMEMORY;
++}
++
++static HRESULT WINAPI WebSocket_get_url(IWineMSHTMLWebSocket *iface, BSTR *p)
++{
++    struct websocket *This = impl_from_IWineMSHTMLWebSocket(iface);
++
++    TRACE("(%p)->(%p)\n", This, p);
++
++    return return_bstr(This->url, p);
++}
++
++static HRESULT WINAPI WebSocket_get_readyState(IWineMSHTMLWebSocket *iface, LONG *p)
++{
++    struct websocket *This = impl_from_IWineMSHTMLWebSocket(iface);
++
++    TRACE("(%p)->(%p)\n", This, p);
++
++    *p = This->ready_state;
++    return S_OK;
++}
++
++static HRESULT WINAPI WebSocket_get_bufferedAmount(IWineMSHTMLWebSocket *iface, LONG *p)
++{
++    struct websocket *This = impl_from_IWineMSHTMLWebSocket(iface);
++
++    TRACE("(%p)->(%p)\n", This, p);
++
++    *p = This->conn ? ReadNoFence(&This->conn->buffered) : 0;
++    return S_OK;
++}
++
++static HRESULT WINAPI WebSocket_get_extensions(IWineMSHTMLWebSocket *iface, BSTR *p)
++{
++    struct websocket *This = impl_from_IWineMSHTMLWebSocket(iface);
++
++    TRACE("(%p)->(%p)\n", This, p);
++
++    return return_bstr(NULL, p);
++}
++
++static HRESULT WINAPI WebSocket_get_protocol(IWineMSHTMLWebSocket *iface, BSTR *p)
++{
++    struct websocket *This = impl_from_IWineMSHTMLWebSocket(iface);
++
++    TRACE("(%p)->(%p)\n", This, p);
++
++    return return_bstr(This->protocol, p);
++}
++
++static HRESULT WINAPI WebSocket_put_binaryType(IWineMSHTMLWebSocket *iface, BSTR v)
++{
++    struct websocket *This = impl_from_IWineMSHTMLWebSocket(iface);
++
++    TRACE("(%p)->(%s)\n", This, debugstr_w(v));
++
++    if(v && !wcscmp(v, L"arraybuffer"))
++        This->arraybuffer = TRUE;
++    else if(v && !wcscmp(v, L"blob"))
++        This->arraybuffer = FALSE;
++    return S_OK;
++}
++
++static HRESULT WINAPI WebSocket_get_binaryType(IWineMSHTMLWebSocket *iface, BSTR *p)
++{
++    struct websocket *This = impl_from_IWineMSHTMLWebSocket(iface);
++
++    TRACE("(%p)->(%p)\n", This, p);
++
++    return (*p = SysAllocString(This->arraybuffer ? L"arraybuffer" : L"blob")) ? S_OK : E_OUTOFMEMORY;
++}
++
++static HRESULT WINAPI WebSocket_get_CONNECTING(IWineMSHTMLWebSocket *iface, LONG *p)
++{
++    *p = WS_CONNECTING;
++    return S_OK;
++}
++
++static HRESULT WINAPI WebSocket_get_OPEN(IWineMSHTMLWebSocket *iface, LONG *p)
++{
++    *p = WS_OPEN;
++    return S_OK;
++}
++
++static HRESULT WINAPI WebSocket_get_CLOSING(IWineMSHTMLWebSocket *iface, LONG *p)
++{
++    *p = WS_CLOSING;
++    return S_OK;
++}
++
++static HRESULT WINAPI WebSocket_get_CLOSED(IWineMSHTMLWebSocket *iface, LONG *p)
++{
++    *p = WS_CLOSED;
++    return S_OK;
++}
++
++static BOOL is_missing_arg(const VARIANT *v)
++{
++    return V_VT(v) == VT_EMPTY || (V_VT(v) == VT_ERROR && V_ERROR(v) == DISP_E_PARAMNOTFOUND);
++}
++
++static HRESULT WINAPI WebSocket_close(IWineMSHTMLWebSocket *iface, VARIANT code, VARIANT reason)
++{
++    struct websocket *This = impl_from_IWineMSHTMLWebSocket(iface);
++    char reason_buf[MAX_REASON_SIZE];
++    USHORT close_code = CLOSE_NORMAL;
++    struct ws_conn *conn = This->conn;
++    DWORD reason_size = 0;
++    HRESULT hres;
++    VARIANT v;
++
++    TRACE("(%p)->(%s %s)\n", This, debugstr_variant(&code), debugstr_variant(&reason));
++
++    if(!is_missing_arg(&code)) {
++        V_VT(&v) = VT_EMPTY;
++        hres = VariantChangeType(&v, &code, 0, VT_I4);
++        if(FAILED(hres))
++            return hres;
++        if(V_I4(&v) != CLOSE_NORMAL && (V_I4(&v) < 3000 || V_I4(&v) > 4999))
++            return E_INVALIDARG; /* InvalidAccessError */
++        close_code = V_I4(&v);
++    }
++
++    if(!is_missing_arg(&reason)) {
++        V_VT(&v) = VT_EMPTY;
++        hres = VariantChangeType(&v, &reason, 0, VT_BSTR);
++        if(FAILED(hres))
++            return hres;
++        if(SysStringLen(V_BSTR(&v))) {
++            reason_size = WideCharToMultiByte(CP_UTF8, 0, V_BSTR(&v), SysStringLen(V_BSTR(&v)), reason_buf,
++                                              sizeof(reason_buf), NULL, NULL);
++            if(!reason_size) {
++                VariantClear(&v);
++                return E_INVALIDARG; /* SyntaxError: longer than a close frame allows */
++            }
++        }
++        VariantClear(&v);
++    }
++
++    if(!conn || This->ready_state >= WS_CLOSING)
++        return S_OK;
++
++    if(This->ready_state == WS_CONNECTING) {
++        This->ready_state = WS_CLOSING;
++        ws_conn_finish(conn, CLOSE_ABNORMAL, NULL, 0, FALSE, TRUE);
++        return S_OK;
++    }
++
++    This->ready_state = WS_CLOSING;
++    EnterCriticalSection(&conn->cs);
++    conn->want_close = TRUE;
++    conn->close_code = close_code;
++    conn->close_reason_size = reason_size;
++    memcpy(conn->close_reason, reason_buf, reason_size);
++    LeaveCriticalSection(&conn->cs);
++
++    ws_conn_send_next(conn);
++    return S_OK;
++}
++
++static HRESULT WINAPI WebSocket_send(IWineMSHTMLWebSocket *iface, VARIANT data)
++{
++    struct websocket *This = impl_from_IWineMSHTMLWebSocket(iface);
++    struct ws_conn *conn = This->conn;
++    struct ws_send *send;
++    DWORD len, size;
++    HRESULT hres;
++    VARIANT v;
++
++    TRACE("(%p)->(%s)\n", This, debugstr_variant(&data));
++
++    if(This->ready_state == WS_CONNECTING)
++        return MSHTML_E_INVALID_ACTION; /* InvalidStateError */
++
++    if(V_VT(&data) == VT_DISPATCH) {
++        FIXME("binary data not supported\n");
++        return E_NOTIMPL;
++    }
++
++    if(This->ready_state != WS_OPEN || !conn)
++        return S_OK;
++
++    V_VT(&v) = VT_EMPTY;
++    hres = VariantChangeType(&v, &data, 0, VT_BSTR);
++    if(FAILED(hres))
++        return hres;
++
++    len = SysStringLen(V_BSTR(&v));
++    size = len ? WideCharToMultiByte(CP_UTF8, 0, V_BSTR(&v), len, NULL, 0, NULL, NULL) : 0;
++    if(!(send = malloc(offsetof(struct ws_send, data[size + 1])))) {
++        VariantClear(&v);
++        return E_OUTOFMEMORY;
++    }
++    if(size)
++        WideCharToMultiByte(CP_UTF8, 0, V_BSTR(&v), len, send->data, size, NULL, NULL);
++    send->size = size;
++    VariantClear(&v);
++
++    InterlockedExchangeAdd(&conn->buffered, size);
++    EnterCriticalSection(&conn->cs);
++    list_add_tail(&conn->send_queue, &send->entry);
++    LeaveCriticalSection(&conn->cs);
++
++    ws_conn_send_next(conn);
++    return S_OK;
++}
++
++#define WEBSOCKET_EVENT_PROP(name, eid)                                                       \
++static HRESULT WINAPI WebSocket_put_##name(IWineMSHTMLWebSocket *iface, VARIANT v)            \
++{                                                                                             \
++    struct websocket *This = impl_from_IWineMSHTMLWebSocket(iface);                           \
++                                                                                              \
++    TRACE("(%p)->(%s)\n", This, debugstr_variant(&v));                                        \
++                                                                                              \
++    return set_event_handler(&This->event_target, eid, &v);                                   \
++}                                                                                             \
++                                                                                              \
++static HRESULT WINAPI WebSocket_get_##name(IWineMSHTMLWebSocket *iface, VARIANT *p)           \
++{                                                                                             \
++    struct websocket *This = impl_from_IWineMSHTMLWebSocket(iface);                           \
++                                                                                              \
++    TRACE("(%p)->(%p)\n", This, p);                                                           \
++                                                                                              \
++    return get_event_handler(&This->event_target, eid, p);                                    \
++}
++
++WEBSOCKET_EVENT_PROP(onopen, EVENTID_OPEN)
++WEBSOCKET_EVENT_PROP(onmessage, EVENTID_MESSAGE)
++WEBSOCKET_EVENT_PROP(onerror, EVENTID_ERROR)
++WEBSOCKET_EVENT_PROP(onclose, EVENTID_CLOSE)
++
++static const IWineMSHTMLWebSocketVtbl WebSocketVtbl = {
++    WebSocket_QueryInterface,
++    WebSocket_AddRef,
++    WebSocket_Release,
++    WebSocket_GetTypeInfoCount,
++    WebSocket_GetTypeInfo,
++    WebSocket_GetIDsOfNames,
++    WebSocket_Invoke,
++    WebSocket_get_url,
++    WebSocket_get_readyState,
++    WebSocket_get_bufferedAmount,
++    WebSocket_get_extensions,
++    WebSocket_get_protocol,
++    WebSocket_put_binaryType,
++    WebSocket_get_binaryType,
++    WebSocket_get_CONNECTING,
++    WebSocket_get_OPEN,
++    WebSocket_get_CLOSING,
++    WebSocket_get_CLOSED,
++    WebSocket_close,
++    WebSocket_send,
++    WebSocket_put_onopen,
++    WebSocket_get_onopen,
++    WebSocket_put_onmessage,
++    WebSocket_get_onmessage,
++    WebSocket_put_onerror,
++    WebSocket_get_onerror,
++    WebSocket_put_onclose,
++    WebSocket_get_onclose
++};
++
++static inline struct websocket *websocket_from_DispatchEx(DispatchEx *iface)
++{
++    return CONTAINING_RECORD(iface, struct websocket, event_target.dispex);
++}
++
++static void *websocket_query_interface(DispatchEx *dispex, REFIID riid)
++{
++    struct websocket *This = websocket_from_DispatchEx(dispex);
++
++    if(IsEqualGUID(&IID_IWineMSHTMLWebSocket, riid))
++        return &This->IWineMSHTMLWebSocket_iface;
++
++    return EventTarget_query_interface(&This->event_target, riid);
++}
++
++static void websocket_traverse(DispatchEx *dispex, nsCycleCollectionTraversalCallback *cb)
++{
++    struct websocket *This = websocket_from_DispatchEx(dispex);
++
++    if(This->window)
++        note_cc_edge((nsISupports*)&This->window->base.IHTMLWindow2_iface, "window", cb);
++    traverse_event_target(&This->event_target, cb);
++}
++
++static void websocket_unlink(DispatchEx *dispex)
++{
++    struct websocket *This = websocket_from_DispatchEx(dispex);
++
++    if(This->window) {
++        HTMLInnerWindow *window = This->window;
++        This->window = NULL;
++        IHTMLWindow2_Release(&window->base.IHTMLWindow2_iface);
++    }
++    release_event_target(&This->event_target);
++}
++
++static void websocket_destructor(DispatchEx *dispex)
++{
++    struct websocket *This = websocket_from_DispatchEx(dispex);
++
++    assert(!This->conn);
++    SysFreeString(This->url);
++    SysFreeString(This->origin);
++    SysFreeString(This->protocol);
++    free(This);
++}
++
++static void websocket_bind_event(DispatchEx *dispex, eventid_t eid)
++{
++    /* Gecko knows nothing about us, we fire all events ourselves. */
++}
++
++static nsISupports *websocket_get_gecko_target(DispatchEx *dispex)
++{
++    struct websocket *This = websocket_from_DispatchEx(dispex);
++    return (nsISupports*)This->window->dom_window;
++}
++
++static IHTMLEventObj *websocket_set_current_event(DispatchEx *dispex, IHTMLEventObj *event)
++{
++    struct websocket *This = websocket_from_DispatchEx(dispex);
++    return default_set_current_event(This->window, event);
++}
++
++static const event_target_vtbl_t websocket_event_target_vtbl = {
++    {
++        .query_interface     = websocket_query_interface,
++        .destructor          = websocket_destructor,
++        .traverse            = websocket_traverse,
++        .unlink              = websocket_unlink
++    },
++    .get_gecko_target        = websocket_get_gecko_target,
++    .bind_event              = websocket_bind_event,
++    .set_current_event       = websocket_set_current_event
++};
++
++static void websocket_init_dispex_info(dispex_data_t *info, compat_mode_t compat_mode)
++{
++    EventTarget_init_dispex_info(info, compat_mode);
++}
++
++/* Split a ws: or wss: URL. winhttp knows http: and https: only, which have the same syntax. */
++static HRESULT parse_url(const WCHAR *url, BOOL *secure, WCHAR **host, INTERNET_PORT *port, WCHAR **path, BSTR *full_url)
++{
++    URL_COMPONENTS comp = { sizeof(comp) };
++    const WCHAR *rest;
++    WCHAR *http_url;
++    size_t size;
++
++    while(iswspace(*url))
++        url++;
++    if(!wcsnicmp(url, L"ws:", 3))
++        rest = url + 2;
++    else if(!wcsnicmp(url, L"wss:", 4))
++        rest = url + 3;
++    else
++        return MSHTML_E_SYNTAX;
++    *secure = rest == url + 3;
++    if(wcschr(rest, '#'))
++        return MSHTML_E_SYNTAX;
++
++    size = wcslen(rest) + 6;
++    if(!(http_url = malloc(size * sizeof(WCHAR))))
++        return E_OUTOFMEMORY;
++    swprintf(http_url, size, L"%s%s", *secure ? L"https" : L"http", rest);
++
++    comp.dwHostNameLength = comp.dwUrlPathLength = comp.dwExtraInfoLength = ~0u;
++    if(!WinHttpCrackUrl(http_url, 0, 0, &comp) || !comp.dwHostNameLength) {
++        free(http_url);
++        return MSHTML_E_SYNTAX;
++    }
++    *port = comp.nPort;
++
++    size = comp.dwUrlPathLength + comp.dwExtraInfoLength;
++    *host = malloc((comp.dwHostNameLength + 1) * sizeof(WCHAR));
++    *path = malloc((size + 2) * sizeof(WCHAR));
++    if(*host && *path) {
++        memcpy(*host, comp.lpszHostName, comp.dwHostNameLength * sizeof(WCHAR));
++        (*host)[comp.dwHostNameLength] = 0;
++        swprintf(*path, size + 2, L"%s%.*s", comp.dwUrlPathLength ? L"" : L"/", (int)size,
++                 comp.dwUrlPathLength ? comp.lpszUrlPath : comp.lpszExtraInfo ? comp.lpszExtraInfo : L"");
++
++        size = wcslen(url) + 2;
++        if((*full_url = SysAllocStringLen(NULL, size))) {
++            /* everything up to the path, then the path */
++            size_t prefix = wcslen(url) - comp.dwUrlPathLength - comp.dwExtraInfoLength;
++            BSTR tmp;
++
++            memcpy(*full_url, url, prefix * sizeof(WCHAR));
++            wcscpy(*full_url + prefix, *path);
++            tmp = SysAllocString(*full_url);
++            SysFreeString(*full_url);
++            *full_url = tmp;
++        }
++    }
++    free(http_url);
++
++    if(!*host || !*path || !*full_url) {
++        free(*host);
++        free(*path);
++        SysFreeString(*full_url);
++        return E_OUTOFMEMORY;
++    }
++    return S_OK;
++}
++
++static BOOL is_valid_protocol(const WCHAR *str)
++{
++    if(!str || !*str)
++        return FALSE;
++    for(; *str; str++)
++        if(*str <= ' ' || *str > '~' || wcschr(L"()<>@,;:\\\"/[]?={}", *str))
++            return FALSE;
++    return TRUE;
++}
++
++static HRESULT append_protocol(WCHAR *buf, size_t size, VARIANT *v)
++{
++    size_t len = wcslen(buf);
++
++    if(V_VT(v) != VT_BSTR || !is_valid_protocol(V_BSTR(v)))
++        return MSHTML_E_SYNTAX;
++    if(len + wcslen(V_BSTR(v)) + 3 > size)
++        return E_INVALIDARG;
++    swprintf(buf + len, size - len, L"%s%s", len ? L", " : L"", V_BSTR(v));
++    return S_OK;
++}
++
++static HRESULT get_prop(IDispatch *disp, const WCHAR *name, VARIANT *res)
++{
++    DISPPARAMS dp = {0};
++    DISPID dispid;
++    HRESULT hres;
++
++    hres = IDispatch_GetIDsOfNames(disp, &IID_NULL, (WCHAR**)&name, 1, 0, &dispid);
++    if(FAILED(hres))
++        return hres;
++    V_VT(res) = VT_EMPTY;
++    return IDispatch_Invoke(disp, dispid, &IID_NULL, 0, DISPATCH_PROPERTYGET, &dp, res, NULL, NULL);
++}
++
++/* The second constructor argument: a string or an array of strings. */
++static HRESULT get_protocols(VARIANT *arg, WCHAR *buf, size_t size)
++{
++    LONG i, len;
++    HRESULT hres;
++    WCHAR name[12];
++    VARIANT v;
++
++    buf[0] = 0;
++    if(is_missing_arg(arg))
++        return S_OK;
++    if(V_VT(arg) != VT_DISPATCH || !V_DISPATCH(arg))
++        return append_protocol(buf, size, arg);
++
++    hres = get_prop(V_DISPATCH(arg), L"length", &v);
++    if(FAILED(hres))
++        return hres;
++    hres = VariantChangeType(&v, &v, 0, VT_I4);
++    if(FAILED(hres))
++        return hres;
++    len = V_I4(&v);
++
++    for(i = 0; i < len; i++) {
++        swprintf(name, ARRAY_SIZE(name), L"%ld", i);
++        hres = get_prop(V_DISPATCH(arg), name, &v);
++        if(FAILED(hres))
++            return hres;
++        hres = append_protocol(buf, size, &v);
++        VariantClear(&v);
++        if(FAILED(hres))
++            return hres;
++    }
++    return S_OK;
++}
++
++/* scheme://host[:port] of an http(s) page; anything else (a local file) has an opaque origin */
++static void get_page_origin(HTMLInnerWindow *window, WCHAR *buf, size_t size)
++{
++    IUri *uri = window->base.outer_window ? window->base.outer_window->uri : NULL;
++    DWORD scheme = URL_SCHEME_UNKNOWN, port;
++    BSTR host = NULL;
++
++    wcscpy(buf, L"null");
++    if(!uri || FAILED(IUri_GetScheme(uri, &scheme)) || (scheme != URL_SCHEME_HTTP && scheme != URL_SCHEME_HTTPS))
++        return;
++
++    if(IUri_GetHost(uri, &host) == S_OK && SysStringLen(host) + 24 < size) {
++        const WCHAR *name = scheme == URL_SCHEME_HTTPS ? L"https" : L"http";
++
++        if(IUri_GetPort(uri, &port) == S_OK && port != (scheme == URL_SCHEME_HTTPS ? 443 : 80))
++            swprintf(buf, size, L"%s://%s:%lu", name, host, port);
++        else
++            swprintf(buf, size, L"%s://%s", name, host);
++    }
++    SysFreeString(host);
++}
++
++static HRESULT create_websocket(HTMLInnerWindow *window, const WCHAR *url, VARIANT *protocols, IWineMSHTMLWebSocket **ret)
++{
++    WCHAR *host, *path, protocol_list[512], page_origin[MAX_HOST_SIZE + 32];
++    WCHAR headers[ARRAY_SIZE(protocol_list) + ARRAY_SIZE(page_origin) + 64];
++    BSTR full_url = NULL;
++    struct websocket *ws;
++    INTERNET_PORT port;
++    HRESULT hres;
++    BOOL secure;
++
++    hres = get_protocols(protocols, protocol_list, ARRAY_SIZE(protocol_list));
++    if(FAILED(hres))
++        return hres;
++    hres = parse_url(url, &secure, &host, &port, &path, &full_url);
++    if(FAILED(hres))
++        return hres;
++
++    if(!(ws = calloc(1, sizeof(*ws))) || !(ws->conn = alloc_ws_conn(ws))) {
++        free(ws);
++        SysFreeString(full_url);
++        free(host);
++        free(path);
++        return E_OUTOFMEMORY;
++    }
++
++    ws->IWineMSHTMLWebSocket_iface.lpVtbl = &WebSocketVtbl;
++    ws->url = full_url;
++    ws->origin = SysAllocStringLen(full_url, wcslen(full_url) - wcslen(path));
++    ws->window = window;
++    IHTMLWindow2_AddRef(&window->base.IHTMLWindow2_iface);
++    init_event_target(&ws->event_target, &WebSocket_dispex, window);
++
++    /* stays alive while it is connected, even if the script forgets it */
++    IWineMSHTMLWebSocket_AddRef(&ws->IWineMSHTMLWebSocket_iface);
++    list_add_tail(&window->websockets, &ws->entry);
++
++    get_page_origin(window, page_origin, ARRAY_SIZE(page_origin));
++    swprintf(headers, ARRAY_SIZE(headers), L"Origin: %s\r\n%s%s%s", page_origin,
++             protocol_list[0] ? L"Sec-WebSocket-Protocol: " : L"", protocol_list, protocol_list[0] ? L"\r\n" : L"");
++
++    ws_conn_start(ws->conn, host, port, path, secure, headers);
++    free(host);
++    free(path);
++
++    *ret = &ws->IWineMSHTMLWebSocket_iface;
++    return S_OK;
++}
++
++static HRESULT websocket_ctor_value(DispatchEx *dispex, LCID lcid, WORD flags, DISPPARAMS *params,
++        VARIANT *res, EXCEPINFO *ei, IServiceProvider *caller)
++{
++    struct constructor *This = constructor_from_DispatchEx(dispex);
++    int argc = params->cArgs - params->cNamedArgs;
++    VARIANT url, *protocols, missing;
++    IWineMSHTMLWebSocket *ws;
++    HRESULT hres;
++
++    TRACE("(%p)->(%lx %x %p %p %p %p)\n", This, lcid, flags, params, res, ei, caller);
++
++    if(flags != DISPATCH_CONSTRUCT) {
++        FIXME("flags %x not supported\n", flags);
++        return E_NOTIMPL;
++    }
++    if(argc < 1)
++        return MSHTML_E_SYNTAX;
++    if(!res)
++        return S_OK;
++
++    V_VT(&url) = VT_EMPTY;
++    hres = VariantChangeType(&url, params->rgvarg + params->cArgs - 1, 0, VT_BSTR);
++    if(FAILED(hres))
++        return hres;
++
++    V_VT(&missing) = VT_EMPTY;
++    protocols = argc > 1 ? params->rgvarg + params->cArgs - 2 : &missing;
++
++    hres = create_websocket(This->window, V_BSTR(&url) ? V_BSTR(&url) : L"", protocols, &ws);
++    VariantClear(&url);
++    if(FAILED(hres))
++        return hres;
++
++    V_VT(res) = VT_DISPATCH;
++    V_DISPATCH(res) = (IDispatch*)ws;
++    return S_OK;
++}
++
++static const dispex_static_data_vtbl_t websocket_ctor_dispex_vtbl = {
++    .destructor       = constructor_destructor,
++    .traverse         = constructor_traverse,
++    .unlink           = constructor_unlink,
++    .value            = websocket_ctor_value
++};
++
++static dispex_static_data_t websocket_ctor_dispex = {
++    .name           = "WebSocket",
++    .constructor_id = OBJID_WebSocket,
++    .vtbl           = &websocket_ctor_dispex_vtbl
++};
++
++static HRESULT init_websocket_ctor(struct constructor *constr)
++{
++    static const WCHAR *const states[] = { L"CONNECTING", L"OPEN", L"CLOSING", L"CLOSED" };
++    unsigned i;
++    VARIANT v;
++
++    init_dispatch(&constr->dispex, &websocket_ctor_dispex, constr->window,
++                  dispex_compat_mode(&constr->window->event_target.dispex));
++
++    if(!constr->dispex.jsdisp)
++        return S_OK;
++
++    V_VT(&v) = VT_I4;
++    for(i = 0; i < ARRAY_SIZE(states); i++) {
++        V_I4(&v) = i;
++        IWineJSDispatch_DefineProperty(constr->dispex.jsdisp, states[i], PROPF_ENUMERABLE, &v);
++    }
++    return S_OK;
++}
++
++static const tid_t websocket_iface_tids[] = {
++    IWineMSHTMLWebSocket_tid,
++    0
++};
++dispex_static_data_t WebSocket_dispex = {
++    .id               = OBJID_WebSocket,
++    .init_constructor = init_websocket_ctor,
++    .vtbl             = &websocket_event_target_vtbl.dispex_vtbl,
++    .disp_tid         = IWineMSHTMLWebSocket_tid,
++    .iface_tids       = websocket_iface_tids,
++    .init_info        = websocket_init_dispex_info,
++    .min_compat_mode  = COMPAT_MODE_IE10
++};

@@ -191,7 +191,8 @@ class Prefix:
         paths.write_atomic(self.wineloader_file, want); r.ok(str(self.build.wine)); return True
 
     def dll_overrides(self, mono: bool | None = None) -> str:
-        """No .desktop spam, no Gecko (nothing the supported vendors ship needs IE).
+        """No .desktop spam, no Gecko (no program the supported vendors ship needs IE;
+        Waves' plugins do, and plugin hosts do not get these overrides: gecko.py).
         mscoree stays disabled, which also keeps wineboot from asking about Wine
         Mono, until Mono is installed in the prefix (mono.py): Steinberg's
         installer tooling is .NET and runs under it."""

@@ -160,7 +160,10 @@ the program does and what the app does about it.
   also lists Docker's and VPNs' virtual ones, whose addresses change; the app
   shows Waves the real cards only. A WaveShell silently leaves out a plugin
   with no licence on this computer; the app says which ones when Central
-  closes, and Health lists them.
+  closes, and Health lists them. The plugins' preset browser is a web page in
+  Internet Explorer's control, which needs Wine Gecko; the app installs it once
+  Central is there (about 54 MB), and its Wine fixes add the WebSocket support
+  that page relies on.
 - **UJAM (UJAM App).** The app installs plugins through its Install Service,
   which it sets up with WinSW, a service wrapper that cannot register a service
   under Wine; the app then said "Could not connect to Installation Service".

@@ -22,6 +22,11 @@ every plugin that has no licence on this computer and says nothing: the DAW just
 does not list it. It does write the reason down when a folder for that exists
 (Diagnostics/rejected_plugins), so prepare() makes the folder and Health reads it.
 
+The plugins' preset browser (V12 and newer) is a web page in Internet Explorer's
+control, inside the plugin window, talking to Waves' local server over a
+WebSocket. prepare() therefore installs Wine Gecko (gecko.py) once Central is
+there; what Wine's mshtml and winhttp lacked for it is in patches/wine.
+
 Seen working (17.1.8, 2026-12-15): setup, sign-in, downloading and installing L2
 V11, its WaveShell bridged and scanning. Not seen yet: a licensed plugin in a DAW.
 """
@@ -105,8 +110,12 @@ class Waves(Vendor):
                           lambda p, exe=m.exe: ["env", yabridge.PHYSICAL_ADAPTERS, str(p.build.wine), str(p.to_host(exe))])]
 
     def prepare(self, p, r=None):
-        """The folder a WaveShell needs to say which plugins it left out, and why."""
-        if self.manager_installed(p): (p.user_dir / REJECTED).mkdir(parents=True, exist_ok=True)
+        """The folder a WaveShell needs to say which plugins it left out, and why; and
+        the engine the plugins' preset browser is shown with."""
+        if not self.manager_installed(p): return
+        (p.user_dir / REJECTED).mkdir(parents=True, exist_ok=True)
+        from ... import gecko
+        gecko.install(p, r)
 
     def after_install(self, p, r=None): self.prepare(p, r)
 
@@ -187,6 +196,9 @@ class Waves(Vendor):
         m = self._manager(p)
         c = [Check(f"{MANAGER} installed", m is not None, (m.version if m else "") or "",
                    fix=f"get it from {self.download_page}, then: vstenv manager waves install <file>")]
+        if m is not None:
+            from ... import gecko
+            c.append(Check("Waves preset browser (Wine Gecko)", gecko.installed(p), gecko.VERSION, fix="vstenv setup"))
         if without := self.unlicensed(p):
             c.append(Check("Waves plugins licensed", False,
                            f"installed, but with no licence on this computer, so a DAW does not list them: {', '.join(without)}",

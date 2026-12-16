@@ -28,7 +28,7 @@ PATCHES=("$HERE"/patches/wine/*-"$VERSION".patch)
 [ -f "${PATCHES[0]}" ] || { echo "no patches for Wine $VERSION under $HERE/patches/wine" >&2; exit 1; }
 # PE modules to rebuild, by file name. Wine keeps a DLL in dlls/<name> and a
 # driver in dlls/<name>.sys, so the source folder is the name minus a .dll suffix.
-MODULES=(wbemprox.dll d2d1.dll dwrite.dll sensapi.dll dcomp.dll advapi32.dll dxgi.dll ole32.dll wined3d.dll win32u.dll ntdll.dll user32.dll hidparse.sys iphlpapi.dll sechost.dll windows.globalization.dll msi.dll propsys.dll)
+MODULES=(wbemprox.dll d2d1.dll dwrite.dll sensapi.dll dcomp.dll advapi32.dll dxgi.dll ole32.dll wined3d.dll win32u.dll ntdll.dll user32.dll hidparse.sys iphlpapi.dll sechost.dll windows.globalization.dll msi.dll propsys.dll mshtml.dll winhttp.dll)
 # Unix-side libraries to rebuild (lib/wine/x86_64-unix). winex11.so is the X11
 # driver: a cursor set from another process (WebView2's browser) must show as
 # an arrow rather than nothing. It is built in a second, X-enabled configure
@@ -63,6 +63,11 @@ SRC="$WORK/wine-$VERSION"
 echo "== wine-staging: every patch (the pinned build is a staging build)"
 python3 "wine-staging-$VERSION/staging/patchinstall.py" DESTDIR="$SRC" --backend=patch --all >/dev/null
 for PATCH in "${PATCHES[@]}"; do echo "== vstenv patch: $(basename "$PATCH")"; patch -d "$SRC" -p1 < "$PATCH"; done
+
+# gecko.py installs the web engine this Wine's mshtml looks for
+GECKO="$(python3 -c "import sys; sys.path.insert(0, sys.argv[1]); from vstenv import gecko; print(gecko.VERSION, gecko.SHA256)" "$HERE")"
+grep -q "^#define GECKO_VERSION \"${GECKO% *}\"" "$SRC/dlls/appwiz.cpl/addons.c" && grep -q "\"${GECKO#* }\"" "$SRC/dlls/appwiz.cpl/addons.c" \
+    || { echo "this Wine wants another Wine Gecko than vstenv/gecko.py ($GECKO)" >&2; exit 1; }
 
 echo "== configure (tools + PE modules only)"
 cd "$SRC"

@@ -389,6 +389,45 @@ association-endpoint names that were missing, with the keys Wine's own
 `propkey.h` already has. Nothing more is found than before; the search just starts.
 Only the 64-bit `propsys` is rebuilt. Wine master (2026-12-15) lacks them too.
 
+## mshtml-websocket-and-browser-emulation-<version>.patch
+
+Waves' plugins (V12 and newer) show their preset browser as a local web page in
+Internet Explorer's WebBrowser control, inside the plugin's window. The page is
+written for IE 11 and gets its presets from Waves' local server over a WebSocket.
+With Wine Gecko installed and `mshtml` registered (`vstenv/gecko.py`) it drew, and
+stayed on its spinner. The patch adds what it needs:
+
+- `FEATURE_BROWSER_EMULATION` is read (HKCU, then HKLM, by program name). Waves
+  sets it to 11000 for its host itself; Wine ignored it, ran the page as IE 7 and
+  its script did not parse. 8888, 9999, 10001 and 11001 force the mode, the
+  others choose what a standards-mode page gets. Without the value nothing changes.
+- A `WebSocket` object from IE 10 mode on (`websocket.c`), over `winhttp`: text
+  both ways, binary messages received as `ArrayBuffer`, close codes, sub-protocols.
+  Sending binary data is not implemented and says so (`E_NOTIMPL`).
+- `getComputedStyle()` of nothing is an error instead of a crash (Zepto relies on it).
+- `KeyboardEvent.char`, for typing a search without clicking the search box.
+
+Network callbacks come from other threads, and `winhttp` uses the value of a closed
+handle again, so a late callback may name a newer request. The callback therefore
+never uses the handle it is given, only the connection it belongs to, under its lock.
+
+Tested with Waves' own page against a stand-in server with 900 presets (list,
+groups, load, search, wheel) and with a page of WebSocket cases (200,000
+characters, 3 MB, fragments, 2,000 echoes in 0.2 s, refused, dropped, 30 at once,
+unload with 31 open). Waves' real server kept a connection open for the whole 75 s
+tested. IE's own scroll bar shows beside the page's: Gecko has no
+`-ms-overflow-style`. Only the 64-bit `mshtml` is rebuilt.
+
+## winhttp-websocket-pings-<version>.patch
+
+A WebSocket server may put data in a ping and expects it back in the pong. Waves'
+server does, every 20 seconds. Wine's `winhttp` left the data unread, took it for
+the next message, and answered with an empty pong; the connection closed with 1006.
+The patch reads it and sends it back. A WebSocket receive also held its
+thread-pool thread for as long as the server was silent, so other requests queued
+behind it could wait; the task now says it may run long. Only the 64-bit `winhttp`
+is rebuilt.
+
 ## sensapi-isnetworkalive-last-error-<version>.patch
 
 KORG Software Pass opened on "No Internet Connection" with the network working.

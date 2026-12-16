@@ -32,8 +32,8 @@
         "VST3"
       ],
       "status": "fixed",
-      "fixed_in": "0.1.270",
-      "note": "Its head tracker helper (WavesHeadTracker) crashed with a \"Program Error\" when you closed it. It closes cleanly now."
+      "fixed_in": "0.1.271",
+      "note": "The preset browser opened empty: it is a web page, and Wine's web page support was missing from the environment and lacked WebSockets. vstenv now installs it and adds what was missing. The head tracker helper (WavesHeadTracker) no longer crashes with a \"Program Error\" when you close it (since 0.1.270)."
     },
     {
       "names": [

@@ -14,7 +14,9 @@ CENTRAL = programs.Program(name="Waves Central", version="17.1.8", publisher="Wa
 
 
 class WavesTest(unittest.TestCase):
-    def setUp(self): self.v = vendors.get("waves")
+    def setUp(self):
+        self.v = vendors.get("waves")
+        m = mock.patch("vstenv.gecko.install"); self.gecko = m.start(); self.addCleanup(m.stop)     # never download here
 
     def _prefix(self, tmp):
         p = Prefix(Path(tmp) / "prefix", WineBuild(Path(tmp) / "wine")); p.drive_c.mkdir(parents=True)
@@ -71,7 +73,7 @@ class WavesTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, mock.patch("vstenv.programs.installed", return_value=[CENTRAL]):
             p = self._prefix(tmp); (p.drive_c / "users/me").mkdir(parents=True)
             (p.drive_c / "Program Files (x86)/Waves/Plug-Ins V11/L2.bundle").mkdir(parents=True)
-            self.assertEqual(len(self.v.checks(p)), 1)
+            self.assertEqual([c.ok for c in self.v.checks(p)], [True, False])       # Central; its preset browser's engine
             self._scan_left_out(p, line)
             self.assertEqual(self.v.unlicensed(p), ["L2"])
             self.assertIs(self.v.products(p)[0].licensed, False)
@@ -79,6 +81,14 @@ class WavesTest(unittest.TestCase):
             self._scan_left_out(p, line, licence_newer=True)
             self.assertEqual(self.v.unlicensed(p), [])
             self.assertIsNone(self.v.products(p)[0].licensed)
+
+    def test_the_web_engine_comes_with_central_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = self._prefix(tmp); (p.drive_c / "users/me").mkdir(parents=True)
+            with mock.patch("vstenv.programs.installed", return_value=[]): self.v.prepare(p)
+            self.gecko.assert_not_called()
+            with mock.patch("vstenv.programs.installed", return_value=[CENTRAL]): self.v.after_install(p)
+            self.gecko.assert_called_once()
 
     def test_a_signed_in_computer_without_activations_is_named_at_once(self):
         """L2, 2026-12-15: installed but never activated, and only a DAW scan could tell."""
