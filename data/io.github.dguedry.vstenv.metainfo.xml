@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.277" date="2026-12-16">
+      <description>
+        <p>Plugins that draw their window with WebView2 get the runtime too (Universal Audio)</p>
+      </description>
+    </release>
     <release version="0.1.276" date="2026-12-16">
       <description>
         <p>One screen asks whether to share what works and the logs of what fails</p>
