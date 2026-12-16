@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.275" date="2026-12-16">
+      <description>
+        <p>Text shows in programs that ask for a font that is not installed (#50)</p>
+      </description>
+    </release>
     <release version="0.1.274" date="2026-12-16">
       <description>
         <p>Failure logs now say what went wrong</p>
