@@ -38,7 +38,7 @@ FIXES = {"dcomp.dll": "DirectComposition (Steinberg's VSTGUI: HALion Sonic 7, Cu
          "wined3d.dll": "keep-back-buffers swapchains and the composition GL present path (composition swapchains)",
          "win32u.dll": "window and OpenGL plumbing for composition swapchains",
          "d2d1.dll": "Direct2D's copy blend mode (JUCE 8 plugins clear cached images with it; Minimal Audio's readouts smeared when they changed), and the shaders every drawing context needs are made once per device (Squash made them 190 times a second); shapes are drawn from a reused upload buffer instead of a new pair of buffers each and its D3D state is swapped in once per drawing session instead of twice per shape (Squash: 107% → 57% of a core)",
-         "dwrite.dll": "font fallback reads an app's text once, as Windows does (SINE Player 1.4.5 crashed at start: JUCE has its text at position 0 only)",
+         "dwrite.dll": "font fallback reads an app's text once, as Windows does (SINE Player 1.4.5 crashed at start: JUCE has its text at position 0 only), and a program that asks for a font that is not installed can use the replacement Windows' way (MIDI Mutator drew no text)",
          "propsys.dll": "the Bluetooth device properties a program may ask for are known, so its search for devices starts (Waves' Nx head tracker crashed when it was closed)",
          "mshtml.dll": "web pages inside a plugin get the Internet Explorer version the plugin asked for, and WebSockets (Waves' preset browser stayed empty)",
          "winhttp.dll": "a WebSocket survives the server's \"are you still there?\" messages (the same preset browser would lose its connection after 20 seconds)",

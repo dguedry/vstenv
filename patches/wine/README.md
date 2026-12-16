@@ -931,6 +931,35 @@ shipped DLL crashes on the second case at the address from the report, the
 patched one maps all of them and never asks at a position other than 0. Not
 tested: SINE Player 1.4.5 itself (1.4.3 is installed here).
 
+## dwrite-zz-gdi-font-in-system-collection-<version>.patch
+
+ZTEKNO MIDI Mutator (JUCE 8, issue #50) drew its whole window without any text,
+and, when it saw Wine, a black window.
+
+It asks for Verdana and Consolas, which are not installed. For such a font the
+program lets GDI pick a replacement, turns that into a font face with
+`IDWriteGdiInterop::CreateFontFaceFromHdc()`, and asks the system collection
+which font it is with `IDWriteFontCollection::GetFontFromFontFace()`. Wine
+compares the two font files by path, and that never matched, for any font:
+
+- win32u reports the file by its NT path (`\??\C:\windows\fonts\x.ttf`), the
+  collection has `C:\windows\fonts\x.ttf`. The patch drops the prefix.
+- A font that is both one of the host's and in the Fonts directory (vstenv puts
+  DejaVu and Liberation there) can be `Z:\usr\share\...` for one and
+  `C:\windows\fonts\...` for the other. When no path matches, the patch looks for
+  an installed font with the same family name, face name, weight, style and
+  stretch. Only for font files on disk, so an embedded font is never mistaken for
+  an installed one.
+
+So any program that takes this route for a font that is not installed drew no text.
+
+Test: a mingw program that selects fonts into a DC and runs the two calls.
+Before: `DWRITE_E_NOFONT` (88985002) for every font, Arial and Tahoma included.
+After: each gives the right family, bold and italic too, and a font added with
+`AddFontResourceEx(FR_PRIVATE)` still gives `DWRITE_E_NOFONT`. MIDI Mutator
+2.15.0's standalone program shows all its text on Xvfb and on Xwayland with an
+NVIDIA card, with Wine hidden or (on Xvfb) not. Not tested: its VST3 in a DAW.
+
 ## WineASIO (no patch: built from upstream)
 
 The tarball also carries WineASIO 1.3.0 (github.com/wineasio/wineasio), an ASIO

@@ -1,0 +1,89 @@
+--- a/dlls/dwrite/font.c
++++ b/dlls/dwrite/font.c
+@@ -3348,6 +3348,44 @@
+     return S_OK;
+ }
+ 
++static void fontstrings_get_en_string(IDWriteLocalizedStrings *strings, WCHAR *buffer, UINT32 size);
++
++static BOOL is_local_fontfile(IDWriteFontFile *file)
++{
++    IDWriteFontFileLoader *loader;
++    BOOL ret;
++
++    if (FAILED(IDWriteFontFile_GetLoader(file, &loader)))
++        return FALSE;
++    ret = loader == get_local_fontfile_loader();
++    IDWriteFontFileLoader_Release(loader);
++    return ret;
++}
++
++/* The same font can be installed twice, as one of the host's fonts and in the Fonts directory.
++ * GDI and the system collection may then each have picked another copy. */
++static BOOL is_same_installed_font(const struct dwrite_fontface *fontface, const struct dwrite_font_data *font_data)
++{
++    WCHAR left[256], right[256];
++
++    if (!fontface->family_names || !fontface->names || !font_data->family_names || !font_data->names)
++        return FALSE;
++    if (font_data->simulations || fontface->weight != font_data->weight || fontface->style != font_data->style
++            || fontface->stretch != font_data->stretch)
++        return FALSE;
++
++    *left = *right = 0;
++    fontstrings_get_en_string(fontface->family_names, left, ARRAY_SIZE(left));
++    fontstrings_get_en_string(font_data->family_names, right, ARRAY_SIZE(right));
++    if (!*left || wcsicmp(left, right))
++        return FALSE;
++
++    *left = *right = 0;
++    fontstrings_get_en_string(fontface->names, left, ARRAY_SIZE(left));
++    fontstrings_get_en_string(font_data->names, right, ARRAY_SIZE(right));
++    return !wcsicmp(left, right) && is_local_fontfile(font_data->file);
++}
++
+ static HRESULT WINAPI dwritefontcollection_GetFontFromFontFace(IDWriteFontCollection3 *iface, IDWriteFontFace *face,
+         IDWriteFont **font)
+ {
+@@ -3390,6 +3428,24 @@
+         if (found_font)
+             break;
+     }
++    if (!found_font && is_local_fontfile(file))
++    {
++        const struct dwrite_fontface *fontface = unsafe_impl_from_IDWriteFontFace(face);
++
++        for (i = 0; fontface && i < collection->count; ++i)
++        {
++            struct dwrite_fontfamily_data *family_data = collection->family_data[i];
++
++            for (j = 0; j < family_data->count; ++j)
++            {
++                if ((found_font = is_same_installed_font(fontface, family_data->fonts[j])))
++                    break;
++            }
++
++            if (found_font)
++                break;
++        }
++    }
+     IDWriteFontFile_Release(file);
+ 
+     if (!found_font)
+--- a/dlls/dwrite/gdiinterop.c
++++ b/dlls/dwrite/gdiinterop.c
+@@ -806,7 +806,13 @@
+     }
+ 
+     if (*fileinfo->path)
+-        hr = IDWriteFactory7_CreateFontFileReference(interop->factory, fileinfo->path, &fileinfo->writetime, &file);
++    {
++        const WCHAR *path = fileinfo->path;
++
++        /* win32u keeps NT paths; the system collection has the same files by their DOS paths. */
++        if (!wcsncmp(path, L"\\??\\", 4) && path[4] && path[5] == ':') path += 4;
++        hr = IDWriteFactory7_CreateFontFileReference(interop->factory, path, &fileinfo->writetime, &file);
++    }
+     else
+         hr = IDWriteFactory7_CreateCustomFontFileReference(interop->factory, &info.instance_id,
+                 sizeof(info.instance_id), &interop->IDWriteFontFileLoader_iface, &file);

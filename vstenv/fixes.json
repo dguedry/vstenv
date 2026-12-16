@@ -99,9 +99,10 @@
       "formats": [
         "VST3"
       ],
-      "status": "known",
+      "status": "fixed",
+      "fixed_in": "0.1.275",
       "issue": 50,
-      "note": "Its text is missing in a Wayland session with an NVIDIA card. The 0.1.254 change did not bring it back (reported on issue #50). Not solved yet; there is no trial to test it with here."
+      "note": "Its window opened without any text, or all black. It asks for two fonts that are not installed (Verdana and Consolas), and a fault in Wine kept it from using the replacements. Tested with the standalone program; not yet confirmed in a DAW. If you turned on Hide Wine for it, you can leave it on or go back to automatic."
     },
     {
       "names": [
