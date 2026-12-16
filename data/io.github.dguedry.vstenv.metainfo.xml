@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.272" date="2026-12-16">
+      <description>
+        <p>Health lists PowerShell scripts the app did not understand, and can send them to us</p>
+      </description>
+    </release>
     <release version="0.1.271" date="2026-12-16">
       <description>
         <p>Waves' preset browser shows its presets</p>
