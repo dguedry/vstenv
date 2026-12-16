@@ -315,9 +315,13 @@ class Prefix:
     def spawn(self, args: list[str], *, env: dict | None = None, log: Path | None = None, cwd=None) -> subprocess.Popen:
         """Start a Windows program detached (GUI apps). The returned process ends
         when the program does (flatpak-spawn waits for its host command)."""
-        out = open(log, "ab") if log else subprocess.DEVNULL
-        return host.popen([str(self.build.wine), *args], env=self.wine_env(env), cwd=cwd, stdout=out, stderr=out,
-                          stdin=subprocess.DEVNULL, start_new_session=True)
+        from . import crashlog
+        out = open(log, "ab+") if log else subprocess.DEVNULL
+        # with a log, Wine's errors go to it: a missing DLL is named nowhere else
+        proc = host.popen([str(self.build.wine), *args], env=self.wine_env(env, os.environ.get("WINEDEBUG") or crashlog.DEBUG if log else "-all"),
+                          cwd=cwd, stdout=out, stderr=out, stdin=subprocess.DEVNULL, start_new_session=True)
+        if log: crashlog.watch(proc, out)
+        return proc
 
     # -- lifecycle ---------------------------------------------------------------
     def create(self, reporter=None, windows_version="win10"):

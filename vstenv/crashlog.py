@@ -1,0 +1,121 @@
+"""What a crash leaves in the logs, and how much of it travels.
+
+Wine starts its debugger (winedbg) when a program crashes. Left alone, winedbg
+opens a "serious problem" window and waits: the log gets one line with a bare
+address, which names neither the DLL nor what called it, and the program hangs
+until someone closes that window. With ShowCrashDialog=0 it writes the whole
+report to the program's own output instead (the faulting DLL, the stack, the
+loaded modules) and the program ends: 0.5 s for a small one, 2.3 s with 80
+modules and 60 threads (measured 2026-12-15).
+
+Wine's errors (err) were switched off for programs until then, so one that
+could not start for a missing DLL left an empty log.
+"""
+from __future__ import annotations
+
+import os
+import re
+import threading
+import time
+from collections import Counter
+
+from .progress import null_reporter
+
+KEY = r"HKCU\Software\Wine\WineDbg"
+DEBUG = "fixme-all"                  # errors are written, the chatter about unimplemented details is not
+MAX_LOG = 20_000_000                 # a program repeating one error must not fill the disk
+KEEP = 2_000_000                     # what stays of a log that reached it: the end
+
+# A Windows exit code reaches Linux as its last byte; these are worth a word.
+EXIT_WORDS = {5: "what a crash ends with", 53: "a DLL it needs is missing", 57: "a DLL lacks a function it needs",
+              66: "a DLL failed to start"}
+
+
+def apply(p, reporter=None) -> bool:
+    """Crash reports go to the log, not to a window. True when it changed something."""
+    r = null_reporter(reporter); r.step("Crash reports go to the log")
+    now = {k.lower(): str(v).strip().lower() for k, v in p.reg_query(KEY).items()}.get("showcrashdialog", "")
+    if re.fullmatch(r"(dword:|0x)?0+", now): r.skip("already"); return False
+    p.reg_add(KEY, "ShowCrashDialog", "0", "REG_DWORD"); r.ok(); return True
+
+
+def watch(proc, out, sleep=time.sleep, now=time.monotonic) -> threading.Thread:
+    """Follow a started program: its log ends with how long it ran and its exit code,
+    and stays below MAX_LOG. `out` is its log, opened for appending and reading; it is
+    kept open, so the line lands in the right file after a later launch renamed it."""
+    def work():
+        t0 = now()
+        try:
+            while proc.poll() is None:
+                sleep(1 if now() - t0 < 60 else 5)
+                if os.fstat(out.fileno()).st_size > MAX_LOG:
+                    out.seek(-KEEP, 2); tail = out.read(); out.truncate(0)
+                    out.write(b"== (the start of this log was dropped: it grew too long)\n" + tail); out.flush()
+            rc = proc.returncode
+            word = EXIT_WORDS.get(rc)
+            out.write(f"== ended after {now() - t0:.0f} s, exit code {rc}{f' ({word})' if word else ''}\n".encode()); out.flush()
+        except (OSError, ValueError): pass
+        finally:
+            try: out.close()
+            except OSError: pass
+    t = threading.Thread(target=work, daemon=True, name="program-log"); t.start(); return t
+
+
+# ---- reading and shortening winedbg's report ----
+_START = re.compile(r"^Unhandled exception: ")
+_HEADINGS = ("Register dump:", "Stack dump:", "Backtrace:", "Modules:", "Threads:", "System information:")
+_LAST = re.compile(r"^\s+Host version:")
+_MODULE = re.compile(r"^(PE|PE-Wine|ELF)\s+[0-9a-f]+-\s*[0-9a-f]+\s+\S+\s+(.+?)\s*$", re.I)
+FRAMES = 60                          # of a stack: a runaway recursion has thousands
+
+
+def dumps(text: str) -> list[tuple[str, set[str]]]:
+    """Every crash report in a log: (its text, the lower-case names of the vendor's own modules loaded then)."""
+    out = []; lines = text.splitlines(); i = 0
+    while i < len(lines):
+        if not _START.match(lines[i]): i += 1; continue
+        j = i + 1
+        while j < len(lines) and not _START.match(lines[j]) and not lines[j].startswith("== "):
+            j += 1
+            if _LAST.match(lines[j - 1]): break
+        part = lines[i:j]
+        mods = {m.group(2).lower() for l in part if (m := _MODULE.match(l)) and m.group(1).upper() == "PE"}
+        out.append(("\n".join(part) + "\n", mods)); i = j
+    return out
+
+
+def names_module(mods: set[str], name: str) -> bool:
+    """Whether a plugin or program (a file's name, with or without its extension) is among a dump's modules."""
+    stem = re.sub(r"\.(vst3|dll|clap|exe)$", "", name.lower())
+    return any(re.sub(r"\.(vst3|dll|clap|exe)$", "", m) == stem for m in mods)
+
+
+def condense(text: str) -> str:
+    """The same log without what helps nobody: the stack's raw bytes, Wine's and Linux's own
+    modules, every other program's threads, and a message repeated hundreds of times."""
+    out: list[str] = []; seen: Counter = Counter(); section = None; frames = 0
+    for line in text.splitlines():
+        if line.startswith("== "): section = None; seen.clear(); out.append(line); continue
+        if _START.match(line): section = "top"; out.append(line); continue
+        if section is not None:
+            if line.strip() in _HEADINGS:
+                section = line.strip(); frames = 0
+                if section not in ("Stack dump:", "Threads:"): out.append(line)
+                continue
+            if section in ("Stack dump:", "Threads:"): continue
+            if section == "Modules:" and (m := _MODULE.match(line)) and m.group(1).upper() != "PE": continue
+            if section == "Backtrace:":
+                frames += 1
+                if frames > FRAMES:
+                    if frames == FRAMES + 1: out.append("  ... (more frames)")
+                    continue
+            out.append(line)
+            if _LAST.match(line): section = None
+            continue
+        k = re.sub(r"0x[0-9a-f]+|\b[0-9a-f]{4,}\b|\d+", "#", line, flags=re.I)
+        seen[k] += 1
+        if line.strip() and seen[k] > 12:
+            if seen[k] == 13: out.append("  ... (that message goes on repeating)")
+            continue
+        out.append(line)
+    return "\n".join(out) + ("\n" if text.endswith("\n") else "")

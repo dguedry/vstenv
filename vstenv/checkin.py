@@ -100,6 +100,16 @@ def distro() -> str:
     return "linux"
 
 
+def distro_name() -> str:
+    """The same in words, with its version ("Linux Mint 22.3")."""
+    for f in ("/run/host/os-release", "/etc/os-release", "/usr/lib/os-release"):
+        try: text = Path(f).read_text(errors="replace")
+        except OSError: continue
+        d = dict(l.split("=", 1) for l in text.splitlines() if "=" in l)
+        if d.get("PRETTY_NAME"): return d["PRETTY_NAME"].strip().strip("\"'")[:80]
+    return "Linux"
+
+
 def _state() -> dict:
     try: s = json.loads(STATE.read_text())
     except (OSError, ValueError): s = {}

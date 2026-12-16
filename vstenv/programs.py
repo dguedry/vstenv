@@ -387,7 +387,7 @@ def program_log_name(exe: str | None) -> str:
 def program_log(prog: Program) -> Path | None:
     """Where this launch's Wine output goes: logs/program-<exe>.log, the launch
     before kept as .log.1 (reopening after a crash must not wipe what the crash
-    said). Wine's "Unhandled exception" lines reach it even with WINEDEBUG=-all.
+    said). It holds Wine's errors, the crash report and how the program ended (crashlog.py).
     Until 2026-12-13 a program's output was dropped, and the UJAM App closing
     itself mid-install left nothing to read. None when it cannot be written."""
     from . import paths

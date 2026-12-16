@@ -2,7 +2,7 @@
 every vendor module's own, in one idempotent pass."""
 import time
 from pathlib import Path
-from . import paths, runtime, dxvk, yabridge, menu, urlschemes, vendors, tools, winefixes, wineasio, shim, dcomp, desktopfix, webview2, programs, runtimedir, recipes, filemanager, desktoplinks, winsw
+from . import paths, runtime, dxvk, yabridge, menu, urlschemes, vendors, tools, winefixes, wineasio, shim, dcomp, desktopfix, webview2, programs, runtimedir, recipes, filemanager, desktoplinks, winsw, crashlog
 from .progress import null_reporter
 from .wine import Prefix
 
@@ -47,6 +47,7 @@ def prepare(p: Prefix, reporter=None):
     _guarded(r, "Plugin host variables", lambda: yabridge.write_plugin_env(dcomp.all_plugin_host_env(p)))
     _guarded(r, "yabridge plugin options", lambda: yabridge.write_config(recipes.plugin_yabridge_options(p)))
     _guarded(r, "DirectComposition programs", lambda: dcomp.apply_program_overrides(p, dcomp.program_exes(p), r))
+    _guarded(r, "Crash reports go to the log", lambda: crashlog.apply(p, r))
     _guarded(r, "WebView2 presentation flags", lambda: webview2.apply_presentation_flags(p, r))
     for v in vendors.all():
         _guarded(r, f"{v.name}: preparing", lambda v=v: v.prepare(p, r))

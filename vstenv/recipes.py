@@ -33,7 +33,6 @@ from __future__ import annotations
 
 import json
 import os
-import platform
 import urllib.parse
 from pathlib import Path
 
@@ -593,10 +592,8 @@ def environment(p: Prefix | None = None) -> dict[str, str]:
     try: out["gpu"] = dxvk.vulkan_ok()[1]
     except Exception: out["gpu"] = "?"
     out["session"] = f"{os.environ.get('XDG_SESSION_TYPE', '?')} / {os.environ.get('XDG_CURRENT_DESKTOP', '?')}"
-    try:
-        osr = dict(l.split("=", 1) for l in Path("/etc/os-release").read_text(errors="replace").splitlines() if "=" in l)
-        out["distribution"] = osr.get("PRETTY_NAME", "?").strip('"')
-    except OSError: out["distribution"] = platform.platform()
+    from . import checkin
+    out["distribution"] = checkin.distro_name()
     return out
 
 

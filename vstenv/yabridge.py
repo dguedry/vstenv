@@ -468,6 +468,10 @@ if [ -n "$HOME" ] && mkdir -p "$_vstenv_logdir" 2>/dev/null && [ -w "$_vstenv_lo
     if printf '\\n== %s pid %s: %s\\n' "$(date '+%F %T')" "$$" "$*" >> "$_vstenv_log" 2>/dev/null; then
         # A regular file, not a pipe (Node.js in a plugin cannot open a pipe: see yabridge.py)
         exec >> "$_vstenv_log" 2>&1
+        # yabridge's last argument is the pid of the program that asked for the plugin
+        _vstenv_by=
+        for _vstenv_by in "$@"; do :; done
+        case "$_vstenv_by" in ''|*[!0-9]*) ;; *) [ -r "/proc/$_vstenv_by/comm" ] && echo "opened by: $(cat "/proc/$_vstenv_by/comm" 2>/dev/null)";; esac
     fi
 fi
 {_UPSTREAM_EXEC}'''

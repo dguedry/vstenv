@@ -32,7 +32,7 @@ import re
 import time
 from pathlib import Path
 
-from . import __version__, checkin, paths, pe
+from . import __version__, checkin, crashlog, paths, pe
 
 ON = paths.CONFIG / "compat-on"                  # present: the person turned the report on
 SENT = paths.DATA / "compat-sent.json"           # {"hash": what was sent, "day": when, "at": epoch seconds}
@@ -453,22 +453,40 @@ def failures(p, app_exes: dict[str, tuple], log_dir: Path | None = None, now: fl
         e = max(seen, key=lambda e: e["at"])
         if e.get("last") == "exited": what = f"{name} closed without opening a window"
         elif e.get("last") == "timeout" and not e.get("window"): what = f"{name} did not open a window"     # one that has opened may only be slow
+        elif e.get("last") == "window":                  # it opened: did it crash later?
+            hit = next((at for x in exes if x and (at := _program_crashed(x, log_dir or paths.LOGS))), 0)
+            if not hit: continue
+            out.append({"format": "App", "name": name, "what": f"{name} crashed", "at": hit, "exe": next((x for x in exes if x), None)}); continue
         else: continue
         out.append({"format": "App", "name": name, "what": what, "at": e["at"], "exe": next((x for x in exes if x), None)})
     if p is not None:
         root = str(p.drive_c.resolve()) + "/"
+        crashed = [m for _, m in _crashes(log_dir or paths.LOGS)]
         for path, e in _seen(log_dir or paths.LOGS).items():
-            if not e.get("pending") or now - e["last"] < SETTLE: continue
+            crash = any(crashlog.names_module(m, Path(path).name) for m in crashed)
+            if not crash and (not e.get("pending") or now - e["last"] < SETTLE): continue
             try: here = str(Path(path).resolve()).startswith(root) and Path(path).is_file()
             except OSError: here = False
             name = _clean(_name(path, e["format"]), 80)
-            if here and name: out.append({"format": e["format"], "name": name, "what": f"{name} ({e['format']}) did not finish loading", "at": e["last"], "exe": None})
+            if here and name: out.append({"format": e["format"], "name": name, "what": f"{name} ({e['format']}) " + ("crashed" if crash else "did not finish loading"), "at": e["last"], "exe": None})
     offered = _read_json(OFFERED); offered = offered if isinstance(offered, dict) else {}
     def wanted(x):
         mine = my_vote(x["format"], x["name"])
         return (now - x["at"] < FRESH and offered.get(f"{x['format']}:{x['name'].lower()}") != __version__
                 and not (mine and mine.get("verdict") == "broken"))
     return sorted((x for x in out if wanted(x)), key=lambda x: -x["at"]) if can_vote() else []
+
+
+def _program_crashed(exe: str, log_dir: Path) -> float:
+    """When this program's last start ended in a crash after its window had opened; 0 when it did
+    not. A helper of it that crashed while the program went on, or an ordinary exit, is not one."""
+    from . import programs
+    f = log_dir / programs.program_log_name(exe)
+    try: text = f.read_text(encoding="utf-8", errors="replace")[-LOG_LIMIT:]; at = f.stat().st_mtime
+    except OSError: return 0
+    end = re.search(r"^== ended after \d+ s, exit code (-?\d+)", text, re.M)
+    if not end or end.group(1) == "0": return 0
+    return at if "\nX Error of failed request" in text or any(crashlog.names_module(m, exe.rsplit("\\", 1)[-1]) for _, m in crashlog.dumps(text)) else 0
 
 
 def mark_offered(x: dict):
@@ -524,7 +542,7 @@ def crash_log(fmt: str, name: str, log_dir: Path | None = None, exe: str | None 
         from . import programs
         base = programs.program_log_name(exe); parts = []
         for f in (base + ".1", base):                    # the launch before, then the last one
-            try: parts.append(f"== {f}\n" + (log_dir / f).read_text(encoding="utf-8", errors="replace")[-LOG_LIMIT:])
+            try: parts.append(f"== {f}\n" + crashlog.condense((log_dir / f).read_text(encoding="utf-8", errors="replace")[-10 * LOG_LIMIT:]))
             except OSError: continue
         if not parts: return ""
         from . import report
@@ -548,14 +566,46 @@ def crash_log(fmt: str, name: str, log_dir: Path | None = None, exe: str | None 
                         if mine:
                             cur = [line]; sections.append(cur); del sections[:-LOG_SECTIONS]
                     continue
-                if cur is not None and sum(map(len, cur)) < 4 * LOG_LIMIT: cur.append(line)
+                if cur is not None:
+                    cur.append(line)
+                    if len(cur) > 6000: cur[60:3000] = ["...\n"]       # a long run: how it began and how it ended
     if not sections: return ""
     from . import report
-    text = report.scrub("".join("".join(x) for x in sections))
+    text = "".join("".join(x) for x in sections)
+    # Plugins open at the same time write to one file, so this one's crash can stand under another's header
+    stray = [d for d, mods in _crashes(log_dir) if crashlog.names_module(mods, name) and d not in text]
+    if stray: text += "\n== its crash report, from among another plugin's lines\n" + stray[-1]
+    text = report.scrub(crashlog.condense(text))
     text = "".join(c if c.isprintable() or c in "\n\t" else " " for c in text)
     return text[-LOG_LIMIT:]
 
+def _crashes(log_dir: Path) -> list[tuple[str, set[str]]]:
+    """Wine's crash reports in the plugin hosts' logs, oldest first: (report, the vendor's modules loaded then)."""
+    out = []
+    for f in LOGS:
+        try: out += crashlog.dumps((log_dir / f).read_text(encoding="utf-8", errors="replace"))
+        except OSError: continue
+    return out
+
 CONTEXT_LIMIT = 8000      # characters of the setup facts at the head of a "does not work" log; the item's own log gets the rest
+
+def _ago(t: float) -> str: return time.strftime("%Y-%m-%d %H:%M", time.localtime(t))
+
+def _launch_words(exe: str | None) -> str:
+    """What became of a program's starts: "window 4, exited 1; last: exited at ..."."""
+    d = _read_json(LAUNCHES); e = d.get((exe or "").rsplit("\\", 1)[-1].lower()) if isinstance(d, dict) else None
+    if not isinstance(e, dict): return ""
+    words = {"window": "opened a window", "exited": "ended without a window", "timeout": "no window in 30 s"}
+    return (", ".join(f"{w} {e[k]}x" for k, w in words.items() if e.get(k))
+            + (f"; last: {words.get(e.get('last'), '?')}, {_ago(e['at'])}" if e.get("at") else ""))
+
+def _load_words(fmt: str, name: str, log_dir: Path) -> str:
+    """The same for a plugin."""
+    mine = [e for path, e in _seen(log_dir).items() if e["format"] == fmt and _name(path, fmt).lower() == name.lower()]
+    if not mine: return "never loaded"
+    e = max(mine, key=lambda e: e["last"]); n = sum(crashlog.names_module(m, name) for _, m in _crashes(log_dir))
+    return (f"finished {e['loads']}x; last {_ago(e['last'])}, {'NOT finished' if e['pending'] else 'finished'}"
+            + (f"; {n} crash report{'s' if n != 1 else ''} with it loaded" if n else ""))
 
 def _tail_lines(text: str, limit: int) -> str:
     return text if len(text) <= limit else "...\n" + text[-limit:].split("\n", 1)[-1]
@@ -574,16 +624,29 @@ def problem_context(p, fmt: str, name: str, exe: str | None = None, log_dir: Pat
         except Exception as e: w(f"{label:<14}(unknown: {str(e)[:60]})")
     w(f"== {fmt} {name}" + (f" ({exe.rsplit(chr(92), 1)[-1]})" if exe else ""))
     fact("vstenv", lambda: f"{__version__}{' (Flatpak)' if host.in_flatpak() else ''}")
-    def distro():
-        osr = dict(l.split("=", 1) for l in Path("/etc/os-release").read_text(errors="replace").splitlines() if "=" in l)
-        return osr.get("PRETTY_NAME", "?").strip('"')
-    fact("system", lambda: f"{distro()}, kernel {platform.release()}")
+    if fmt == "App": fact("last starts", lambda: _launch_words(exe) or "none from VST Environment")
+    else: fact("loads", lambda: _load_words(fmt, name, log_dir))
+    fact("system", lambda: f"{checkin.distro_name()}, kernel {platform.release()}")
+    def room():
+        import shutil
+        mem = re.search(r"MemTotal:\s+(\d+)", Path("/proc/meminfo").read_text()); at = p.path if p is not None else paths.DATA
+        return f"{int(mem.group(1)) / 1048576:.0f} GB memory, {shutil.disk_usage(at).free / 1e9:.0f} GB free on the disk with the Windows programs"
+    fact("computer", room)
+    def screens():
+        s = host.sh("xrandr --current 2>/dev/null | grep ' connected' | cut -d'(' -f1", timeout=5)
+        dpi = None
+        if p is not None:
+            m = re.search(r'^"LogPixels"=dword:([0-9a-f]{8})', (p.path / "user.reg").read_text(errors="replace"), re.M | re.I)
+            dpi = int(m.group(1), 16) if m else 96
+        return "; ".join(" ".join(l.split()) for l in s.splitlines()) + (f"; Wine scaling {round(dpi / 0.96)}%" if dpi else "")
+    fact("screens", screens)
     fact("session", lambda: f"{os.environ.get('XDG_SESSION_TYPE', '?')} / {os.environ.get('XDG_CURRENT_DESKTOP', '?')}"
                             + (" (Wayland display present)" if os.environ.get("WAYLAND_DISPLAY") else ""))
     def gpu():
         from . import dxvk
         devs = dxvk.vulkan_devices()
-        names = "; ".join(f"{d['name']} ({d['type'].replace('PHYSICAL_DEVICE_TYPE_', '').lower()})" for d in devs) or dxvk.vulkan_ok()[1]
+        kinds = {"type 1": "integrated", "type 2": "discrete", "type 3": "virtual", "type 4": "software"}
+        names = "; ".join(f"{d['name']} ({kinds.get(d['type'], d['type'].replace('PHYSICAL_DEVICE_TYPE_', '').lower())})" for d in devs) or dxvk.vulkan_ok()[1]
         try: names += "; NVIDIA driver " + re.search(r"Kernel Module(?: for x86_64)?\s+([\d.]+)", Path("/proc/driver/nvidia/version").read_text()).group(1)
         except (OSError, AttributeError): pass
         return names
@@ -774,7 +837,7 @@ def problem_log(p, fmt: str, name: str, exe: str | None = None, log_dir: Path | 
     """What a "does not work" answer carries: problem_context(), how its installs went when it
     is a vendor's manager or product (install_story), then the item's own log (crash_log),
     within what the library keeps (LOG_LIMIT)."""
-    head = problem_context(p, fmt, name, exe, log_dir)
+    head = problem_context(p, fmt, name, exe, log_dir); facts = len(head)
     try: story = install_story(p, fmt, name, exe, log_dir)
     except Exception as e: story = f"(install story unavailable: {str(e)[:100]})\n"
     if story: head += "\n" + story
@@ -789,10 +852,20 @@ def problem_log(p, fmt: str, name: str, exe: str | None = None, log_dir: Path | 
         f = (log_dir or paths.LOGS) / f"{slug}-launch.log"
         try:
             from . import report
-            own = f"== {f.name}\n" + report.scrub(f.read_text(encoding="utf-8", errors="replace")[-LOG_LIMIT:])
+            own = f"== {f.name}\n" + report.scrub(crashlog.condense(f.read_text(encoding="utf-8", errors="replace")[-LOG_LIMIT:]))
         except OSError: pass
     if fmt == "App" and not own:
+        # opened from its maker's manager (Arturia Software Center's Open button), it wrote into the manager's log
+        from . import report
+        for v in _vendors_of(p, fmt, name, exe):
+            for x in v.manager_exe_names():
+                t = crash_log("App", v.manager_name or "", log_dir, exe=x)
+                if t: own += f"(not started from VST Environment; this is {v.manager_name}'s log, which may have opened it)\n" + t; break
+    if fmt == "App" and not own:
         own = "(no log of its own: it was not started from VST Environment's Run button since 2026-12-13)\n"
+    # the item's own log is where the trouble is: a long install story must not push it out
+    keep = min(len(own), LOG_LIMIT // 2); spare = LOG_LIMIT - keep - 100
+    if len(head) > spare: head = head[:facts] + "\n" + _tail_lines(head[facts:], max(0, spare - facts - 10))
     room = LOG_LIMIT - len(head) - 50
     return head + "\n== its own log\n" + _tail_lines(own, room)
 

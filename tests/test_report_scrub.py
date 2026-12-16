@@ -34,5 +34,12 @@ class ScrubTest(unittest.TestCase):
             out = report.scrub("C:\\users\\al\\x and also algorithm, signal")
         self.assertEqual(out, "C:\\users\\<user>\\x and also algorithm, signal")
 
+    def test_a_windows_class_id_stays_and_any_other_id_goes(self):
+        i = "0002df01-0000-0000-c000-000000000046"
+        line = f"0814:err:ole:com_get_class_object class {{{i}}} not registered"
+        self.assertEqual(self.scrub(line), line)
+        self.assertIn(i, self.scrub(f"no class object {{{i}}} could be created"))
+        for s in (f"MachineGuid={i}", f"device {{{i.upper()}}}", f"HKEY_CLASSES {{{i}}}"): self.assertNotIn(i, self.scrub(s).lower())
+
 
 if __name__ == "__main__": unittest.main()

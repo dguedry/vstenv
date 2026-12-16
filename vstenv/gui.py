@@ -1946,7 +1946,7 @@ class Window(Adw.ApplicationWindow):
                 if not exe and sp is not None: exe = sp.exe
             why.set_label(("It shows what happened just before the crash" if problem == "crash" else
                            f"It shows what the {'program' if fmt == 'App' else 'plugin'} did when it last ran")
-                          + ", and the versions of Wine, graphics and sound on this computer. Without it we cannot "
+                          + ", and the facts we need about this computer (versions of Linux, Wine, graphics and sound, screens, memory and disk space). Without it we cannot "
                           "find the cause, so it is sent with every \"does not work\".")
             with_log.set_sensitive(False); see.set_sensitive(False); with_log.set_label("Gathering the log…")
             stack.set_visible_child_name("log")
@@ -1957,7 +1957,7 @@ class Window(Adw.ApplicationWindow):
                 def show():
                     found["log"] = text
                     if ": installs\n" in text:           # compat.install_story: a vendor's manager or one of its products
-                        why.set_label(why.get_label().replace(", and the versions", ", how its installs went (the vendor's own logs), and the versions", 1))
+                        why.set_label(why.get_label().replace(", and the facts", ", how its installs went (the vendor's own logs), and the facts", 1))
                     with_log.set_label("Send with the log"); with_log.set_sensitive(True); see.set_sensitive(True)
                 ui(show)
             threading.Thread(target=gather, daemon=True).start()
@@ -2062,7 +2062,7 @@ class Window(Adw.ApplicationWindow):
         if x is None: return
         prefix = self.prefix; found = {"log": ""}
         d = Adw.AlertDialog(heading=f"Tell us about {x['name']}",
-                            body=f"{x['what']}. Its log and the versions of Wine, graphics and sound here go with your answer. "
+                            body=f"{x['what']}. Its log goes with your answer, with the facts we need about this computer: versions of Linux, Wine, graphics and sound, screens, memory and disk space. "
                                  "Your user name, folders, email addresses and serial numbers are taken out first.")
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         saw = Gtk.Entry(placeholder_text="What did you see? (optional)", max_length=140); box.append(saw)

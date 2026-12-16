@@ -18,7 +18,11 @@ from . import APP_NAME, paths, wine, host
 
 REDACT = [
     (re.compile(r"\b[A-Z0-9]{5}-[A-Z0-9]{5}-[A-Z0-9]{5}-[A-Z0-9]{5}-[A-Z0-9]{5}\b"), "<serial>"),
-    (re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b"), "<uuid>"),
+    # An id can be the computer's or the person's. One that Wine names as a class or an interface is a
+    # part of Windows, the same everywhere, and is the whole point of "class {...} not registered".
+    (re.compile(r"(\b(?:class|class object|iface|interface|clsid|rclsid|riid|iid)[ :=]{0,2}\{)?"
+                r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b", re.I),
+     lambda m: m.group(0) if m.group(1) else "<uuid>"),
     (re.compile(r"eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]+"), "<token>"),
     (re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}\b"), "<email>"),
 ]
@@ -47,10 +51,8 @@ def summary(p: wine.Prefix | None = None) -> str:
     w("## Machine\n")
     w(f"python        {platform.python_version()}\n")
     w(f"kernel        {platform.release()}\n")
-    try:
-        osr = dict(l.split("=", 1) for l in Path("/etc/os-release").read_text(errors="replace").splitlines() if "=" in l)
-        w(f"distribution  {osr.get('PRETTY_NAME', '?').strip('\"')}\n")
-    except OSError: pass
+    from . import checkin
+    w(f"distribution  {checkin.distro_name()}\n")
     w(f"flatpak       {'yes' if host.in_flatpak() else 'no'}\n")
     ok, detail = host.available()
     w(f"host access   {'yes' if ok else 'no'} ({detail})\n")
