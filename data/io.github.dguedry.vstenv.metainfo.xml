@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.279" date="2026-12-17">
+      <description>
+        <p>UA Connect keeps its network connections at its iLok step</p>
+      </description>
+    </release>
     <release version="0.1.278" date="2026-12-17">
       <description>
         <p>After an install, the new program opens once its fixes are in place, not before</p>
