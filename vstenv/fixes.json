@@ -193,6 +193,16 @@
     },
     {
       "names": [
+        "UA Connect"
+      ],
+      "formats": [
+        "App"
+      ],
+      "status": "known",
+      "note": "Linking an iLok account ended in an error each time: UA Connect shut down its own network connections at that step. VST Environment now keeps them open. Not yet confirmed with a finished iLok link. Update, close UA Connect completely and open it again."
+    },
+    {
+      "names": [
         "uaudio_verve_essentials"
       ],
       "formats": [

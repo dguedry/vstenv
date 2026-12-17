@@ -165,6 +165,19 @@ def _commands(text: str) -> dict[str, str]:
             out[key.lower()] = v.replace('\\\\', '\\').replace('\\"', '"')
     return out
 
+def _launch_envs(p: Prefix) -> dict[str, tuple[str, ...]]:
+    """exe (lower case) -> the NAME=VALUE pairs its vendor module starts it with. A link
+    starts the program when it is not open, and it then needs the same ones."""
+    from . import programs, vendors
+    out = {}
+    try:
+        for prog in programs.installed(p):
+            v = vendors.for_program(prog) if prog.exe else None
+            env = v.launch_env(p, prog) if v is not None else None
+            if env: out[prog.exe.lower()] = tuple(f"{k}={val}" for k, val in env.items())
+    except Exception: pass                      # a link that opens without them beats no link
+    return out
+
 def program_schemes(p: Prefix, taken: set[str] = frozenset()) -> list[UrlScheme]:
     """URL schemes a program installed in the prefix registered for itself
     ("URL Protocol" under HKLM or HKCU Software\\Classes): a browser sign-in that
@@ -173,6 +186,7 @@ def program_schemes(p: Prefix, taken: set[str] = frozenset()) -> list[UrlScheme]
     inside drive_c, outside Windows' own folder, and pass the URL as the last
     argument; a scheme a vendor module declares is left to it."""
     from .programs import hive_sections
+    envs = None
     found: dict[str, UrlScheme] = {}
     for hive, prefix in (("system.reg", "Software\\Classes\\"), ("user.reg", "Software\\Classes\\")):
         path = p.path / hive
@@ -192,8 +206,10 @@ def program_schemes(p: Prefix, taken: set[str] = frozenset()) -> list[UrlScheme]
             host_exe = p.to_host(exe)
             if not host_exe.is_file(): continue
             extra = argv[1:-1]
+            if envs is None: envs = _launch_envs(p)
+            env = envs.get(exe.lower(), ())
             found[scheme] = UrlScheme(scheme, f"{host_exe.stem} link handler",
-                                      lambda p, e=host_exe, x=tuple(extra): [str(p.build.wine), str(e), *x])
+                                      lambda p, e=host_exe, x=tuple(extra), env=env: [*(("env", *env) if env else ()), str(p.build.wine), str(e), *x])
     return list(found.values())
 
 def all_schemes(p: Prefix) -> list[tuple]:

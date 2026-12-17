@@ -134,6 +134,26 @@ veth's or bridge's address without the variable; the wired card's with it,
 also when a bridge's address was the remembered one, and the same on each run.
 A listing takes as long as before (3.8 and 4.0 ms). 64-bit `iphlpapi.dll` only.
 
+## ws2_32-keep-last-startup-<version>.patch
+
+`WSAStartup` and `WSACleanup` are counted per process, and at zero every socket
+of the process is closed and no new one can be made. UA Connect 1.11.2 runs a
+component at each iLok step that calls `WSAStartup` three times and `WSACleanup`
+four times. The second such step brought the count from 4 to 0 (`WINEDEBUG=+winsock`,
+2026-12-16): after it every `WSASocketW` failed with "not initialised", the
+connection to its helper dropped, and all requests ended in "Unknown Error". That
+Windows gets away with it because other system DLLs hold references of their own is
+an assumption, not something we checked.
+
+With `WINE_KEEP_WINSOCK=1` in its environment a process keeps its last reference:
+`WSACleanup` succeeds and leaves the count at one. It is opt-in because a program
+may count on its last `WSACleanup` closing its sockets. vstenv sets it for Universal
+Audio's programs, their links and the `uaudio_` plugin hosts.
+
+Test: a program that starts once, then starts three times and cleans up four times.
+Stock, and patched without the variable: the open socket is dead (10038) and a new
+one fails (10093). With it: both work, twice over. 64-bit `ws2_32.dll` only.
+
 ## powershell.exe (tools/psshim, not a patch)
 
 Wine's `powershell.exe` is a stub: it runs nothing and exits 0 for any command,

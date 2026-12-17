@@ -1,0 +1,37 @@
+--- a/dlls/ws2_32/socket.c
++++ b/dlls/ws2_32/socket.c
+@@ -790,6 +790,22 @@
+ }
+ 
+ 
++/* WINE_KEEP_WINSOCK=1 keeps the last reference to Winsock in a process.
++ *
++ * A component that calls WSACleanup once more than it called WSAStartup takes the
++ * reference of the program it is loaded into; at zero every socket of the process is
++ * closed and no new one can be made. Opt-in, by process: a program may count on its
++ * last WSACleanup closing its sockets. */
++static BOOL keep_last_startup(void)
++{
++    WCHAR value[2];
++    DWORD err = GetLastError();
++    BOOL ret = GetEnvironmentVariableW( L"WINE_KEEP_WINSOCK", value, ARRAY_SIZE(value) ) == 1 && value[0] == '1';
++
++    SetLastError( err );
++    return ret;
++}
++
+ /***********************************************************************
+  *      WSACleanup			(WS2_32.116)
+  */
+@@ -798,6 +814,11 @@
+     TRACE("decreasing startup count from %d\n", num_startup);
+     if (num_startup)
+     {
++        if (num_startup == 1 && keep_last_startup())
++        {
++            TRACE( "keeping the last reference\n" );
++            return 0;
++        }
+         if (!--num_startup)
+         {
+             unsigned int i;

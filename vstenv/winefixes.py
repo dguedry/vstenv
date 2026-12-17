@@ -42,6 +42,7 @@ FIXES = {"dcomp.dll": "DirectComposition (Steinberg's VSTGUI: HALion Sonic 7, Cu
          "propsys.dll": "the Bluetooth device properties a program may ask for are known, so its search for devices starts (Waves' Nx head tracker crashed when it was closed)",
          "mshtml.dll": "web pages inside a plugin get the Internet Explorer version the plugin asked for, and WebSockets (Waves' preset browser stayed empty)",
          "winhttp.dll": "a WebSocket survives the server's \"are you still there?\" messages (the same preset browser would lose its connection after 20 seconds)",
+         "ws2_32.dll": "a program can keep its network connections when one of its parts ends networking once too often (UA Connect lost every connection at its iLok step)",
          "sensapi.dll": "\"is the network up?\" answers the way Windows does (KORG Software Pass said \"No Internet Connection\")",
          "ntdll.dll": "a plugin host can hide Wine from JUCE 8.0.13 plugins (Minimal Audio's sign-in panel and interface stayed empty), and DXVK no longer spins the CPU while it waits for the next screen refresh (SINE Player, Hammond B-3X: 40% of a core per open plugin)",
          "user32.dll": "a plugin host can be made DPI-aware on its own (Jamstix 4 will not embed its editor in an unaware host), and an embedded browser stops drawing when its page is hidden (SINE Player's Store page stayed over the Library)",
