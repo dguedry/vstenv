@@ -65,6 +65,7 @@ FIXES = {"dcomp.dll": "DirectComposition (Steinberg's VSTGUI: HALion Sonic 7, Cu
          "vstenv-crashout.exe": "when a windowed program or a plugin crashes, Wine's report of it reaches the log (it was written only for console programs)",
          "nirescan.exe": "NI controllers plugged in after Wine started are seen (Komplete Kontrol keyboards, Maschine; from ni-wine)",
          "x86_64-unix/winex11.so": "a cursor set from another process shows as an arrow, not nothing (WebView2 windows: Minimal Hub); a dropped file's dialog takes clicks, one taskbar click restores a minimized window, and closing a window ends its open menu first (Cubase 14); clicks in other programs no longer reach a Wine program behind them, and the click that brings one forward is not lost (Cubase 16 jumped in front and opened help tabs); JUCE popup menus stay open (Arturia V Collection ≡ menus closed at once, #44); a program no longer closes when the shared cursor-clipping window has gone after a partial Wine restart (the UJAM App closed as it started an installer); on Xwayland with NVIDIA, OpenGL windows with alpha bits exist again (Rust plugins on baseview such as Nyasynth crashed the DAW, #50), and such windows are copied onto the screen without closing the program (Arturia, Grind); full-screen menu windows that belong to another window are kept from the window manager (Komplete Kontrol's menus closed at once as a plugin); single-buffered OpenGL windows keep what they drew (FluxCenter was black)",
+         "x86_64-unix/ntdll.so": "a program that asks for it (WINE_FILE_BIRTH_TIME=1, set for D16 plugins) gets the real creation date of files and folders instead of the last change: D16 plugins asked to be activated again each time (#53)",
          "x86_64-unix/opengl32.so": "single-buffered OpenGL windows show what they draw instead of black (FluxCenter)",
          "x86_64-unix/win32u.so": "menu icons keep their alpha (32-bit menu bitmaps are alpha-blended); built with FreeType and fontconfig",
          "bin/wineserver": "a plugin's new threads start at normal priority, as on Windows, instead of inheriting the bridge's realtime policy (twelve SINE Players' busy workers froze the desktop and caused xruns, #41); time-critical ones get the strongest nice value; WINE_KEEP_INHERITED_RT=1 keeps the old inheritance; in a program whose audio_helpers setting is on, threads at priority 15 and up (the audio workers) run SCHED_FIFO 70-80 where RLIMIT_RTPRIO allows (Cubase on WineASIO at 64 samples dropped periods)"}
@@ -180,6 +181,9 @@ def _locate(build, r) -> tuple[Path | None, dict | None, str, str]:
     a = next((a for a in rel.get("assets", []) if a.get("name") == name), None)
     return None, a, f"{name} ({RELEASE_REPO} release {tag})" if a else "", tag
 
+# Files without which nothing starts, and the program that shows whether they work here.
+START_CHECK = {"bin/wineserver": "bin/wineserver", "x86_64-unix/ntdll.so": "bin/wine"}
+
 def _runs(exe: Path) -> bool:
     """The program starts and answers --version (the rebuilt wineserver is linked against this system's libraries)."""
     try: return subprocess.run([str(exe), "--version"], capture_output=True, timeout=10).returncode == 0
@@ -227,7 +231,7 @@ def install(build: wine.WineBuild, reporter=None, force=False) -> dict[str, str]
                 if dst.exists() and _sha(dst) == sha: done[name] = sha; continue
                 tmpf = dst.with_name(f".{dst.name}.new")
                 shutil.copy2(f, tmpf); tmpf.replace(dst)      # rename: a running program keeps its old mapping
-                if name.startswith("bin/") and not _runs(dst):   # a server that does not start breaks every program
+                if name in START_CHECK and not _runs(build.root / START_CHECK[name]):   # one that does not start breaks every program
                     r.log(f"{name} from {tgz.name} does not run here; the stock one is back")
                     if orig.exists(): shutil.copy2(orig, tmpf); tmpf.replace(dst)
                     rejected[name] = sha; continue

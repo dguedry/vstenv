@@ -3,6 +3,16 @@
   "fixes": [
     {
       "names": [
+        "Echolite",
+        "Phoscyon 2"
+      ],
+      "status": "fixed",
+      "fixed_in": "0.1.282",
+      "issue": 53,
+      "note": "D16 plugins asked to be activated again each time they were opened. Wine gave them the wrong creation date for the folder their key is kept in; they now get the real one. Tested with Echolite; not yet confirmed with Phoscyon 2. If yours still asks after updating, activate it once more."
+    },
+    {
+      "names": [
         "eLicenser Control",
         "eLicenser Control Center"
       ],

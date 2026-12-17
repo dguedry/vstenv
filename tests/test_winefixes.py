@@ -10,13 +10,14 @@ def _fake_build(tmp: Path) -> wine.WineBuild:
     b = wine.WineBuild(root)
     for name in winefixes.FIXES:
         f = winefixes.dest(b, name); f.parent.mkdir(parents=True, exist_ok=True); f.write_bytes(b"stock " + name.encode())
+    w = root / "bin/wine"; w.write_text("#!/bin/sh\n! grep -q broken \"$(dirname \"$0\")/../lib/wine/x86_64-unix/ntdll.so\"\n"); w.chmod(0o755)
     return b
 
-def _tarball(tmp: Path, version="11.17", payload=b"patched dcomp", server=b"#!/bin/sh\necho Wine 11.17\n") -> Path:
+def _tarball(tmp: Path, version="11.17", payload=b"patched dcomp", server=b"#!/bin/sh\necho Wine 11.17\n", ntdll=b"patched ntdll.so") -> Path:
     """A release tarball carrying every DLL the app expects (FIXES), dcomp with `payload`."""
     pkg = tmp / "wine-fixes"; pkg.mkdir(); files = {}
     for name in winefixes.FIXES:
-        data = payload if name == "dcomp.dll" else server if name == "bin/wineserver" else b"patched " + name.encode()
+        data = payload if name == "dcomp.dll" else server if name == "bin/wineserver" else ntdll if name == "x86_64-unix/ntdll.so" else b"patched " + name.encode()
         (pkg / name).parent.mkdir(parents=True, exist_ok=True)
         (pkg / name).write_bytes(data); files[name] = hashlib.sha256(data).hexdigest()
         if name.startswith("bin/"): (pkg / name).chmod(0o755)
@@ -79,6 +80,12 @@ class WineFixesTest(unittest.TestCase):
             self.assertNotIn("bin/wineserver", got)
             self.assertEqual((b.root / "bin/wineserver").read_bytes(), b"stock bin/wineserver")
             self.assertIn("dcomp.dll", got)
+    def test_an_ntdll_wine_does_not_start_with_is_put_back(self):
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d); b = _fake_build(tmp); tgz = _tarball(tmp, ntdll=b"broken")
+            with mock.patch.dict("os.environ", {"VSTENV_WINE_FIXES": str(tgz)}): got = winefixes.install(b)
+            self.assertNotIn("x86_64-unix/ntdll.so", got); self.assertIn("bin/wineserver", got)
+            self.assertEqual(winefixes.dest(b, "x86_64-unix/ntdll.so").read_bytes(), b"stock x86_64-unix/ntdll.so")
     def test_a_rejected_wineserver_is_not_missing_and_not_checked_again(self):
         with tempfile.TemporaryDirectory() as d:
             tmp = Path(d); b = _fake_build(tmp)

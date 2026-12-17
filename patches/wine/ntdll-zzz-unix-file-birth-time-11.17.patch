@@ -1,0 +1,61 @@
+--- a/dlls/ntdll/unix/file.c
++++ b/dlls/ntdll/unix/file.c
+@@ -1673,6 +1673,33 @@
+ static unsigned int server_get_unix_name( HANDLE handle, char **unix_name );
+ 
+ 
++/* Linux keeps a file's creation time, but stat() does not return it, and the last write
++ * time is reported instead: a folder then looks newly created whenever a file is added to it.
++ * With WINE_FILE_BIRTH_TIME=1 the real one is read with statx(), and kept here for the
++ * get_file_times() call that follows. */
++static int birth_time_enabled = -1;   /* when off, the thread-local is never touched */
++static __thread struct { BOOL valid; dev_t dev; ino_t ino; LONGLONG time; } birth_time;
++
++static void read_birth_time( int fd, const char *path, int flags, const struct stat *st )
++{
++#if defined(__linux__) && defined(STATX_BTIME)
++    struct statx stx;
++
++    if (birth_time_enabled == -1)
++    {
++        const char *env = getenv( "WINE_FILE_BIRTH_TIME" );
++        birth_time_enabled = env && *env && *env != '0';
++    }
++    if (!birth_time_enabled) return;
++    birth_time.valid = FALSE;
++    if (statx( fd, path, flags, STATX_BTIME, &stx ) || !(stx.stx_mask & STATX_BTIME)) return;
++    birth_time.dev   = st->st_dev;
++    birth_time.ino   = st->st_ino;
++    birth_time.time  = ticks_from_time_t( stx.stx_btime.tv_sec ) + stx.stx_btime.tv_nsec / 100;
++    birth_time.valid = TRUE;
++#endif
++}
++
+ /* get the stat info and file attributes for a file (by file descriptor) */
+ static int fd_get_file_info( HANDLE handle, int fd, unsigned int options,
+                              struct stat *st, ULONG *attr, ULONG *reparse_tag )
+@@ -1684,6 +1711,7 @@
+     *attr = 0;
+     ret = fstat( fd, st );
+     if (ret == -1) return ret;
++    read_birth_time( fd, "", AT_EMPTY_PATH, st );
+     *attr |= get_file_attributes( st );
+     if (reparse_tag) *reparse_tag = 0;
+     /* consider mount points to be reparse points (IO_REPARSE_TAG_MOUNT_POINT) */
+@@ -1817,6 +1845,7 @@
+ 
+         free( parent_path );
+     }
++    read_birth_time( AT_FDCWD, path, 0, st );
+     *attr |= get_file_attributes( st );
+ 
+     attr_len = xattr_get( path, XATTR_REPARSE, buffer, sizeof(buffer) );
+@@ -1981,6 +2010,8 @@
+ #endif
+ #else
+     *creation = *mtime;
++    if (birth_time_enabled == 1 && birth_time.valid && birth_time.dev == st->st_dev && birth_time.ino == st->st_ino)
++        creation->QuadPart = birth_time.time;
+ #endif
+ }
+ 

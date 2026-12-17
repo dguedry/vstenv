@@ -154,6 +154,24 @@ Test: a program that starts once, then starts three times and cleans up four tim
 Stock, and patched without the variable: the open socket is dead (10038) and a new
 one fails (10093). With it: both work, twice over. 64-bit `ws2_32.dll` only.
 
+## ntdll-zzz-unix-file-birth-time-<version>.patch
+
+On Linux, Wine reports a file's last change as its creation date: `stat()` has no
+creation date, although the file system keeps one (`statx()` returns it). A folder
+then looks newly created each time a file is added to it. D16's plugins save a key
+file in `AppData\Roaming\D16 Group\<product>`, and their support says the
+protection looks at the dates of these folders and files: the plugin asked to be
+activated again at every start (#53, Wine bugs 51870 and 36958).
+
+With `WINE_FILE_BIRTH_TIME=1` in its environment a process gets the real date, where
+the file system has one. It is opt-in because other plugins may recognise a computer
+by such dates. vstenv sets it for D16's plugin hosts and programs.
+
+Test (2026-12-17, Echolite 1.0.2, a normal activation): the same key file, reopened with
+the variable: activated; without: asks again; with: activated. This is `ntdll.so`, the
+unix half. It is built without `linux/userfaultfd.h`, as the pinned build was, and the
+app puts the stock file back when Wine does not start with it.
+
 ## powershell.exe (tools/psshim, not a patch)
 
 Wine's `powershell.exe` is a stub: it runs nothing and exits 0 for any command,

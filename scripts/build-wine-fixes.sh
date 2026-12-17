@@ -41,9 +41,10 @@ MODULES=(wbemprox.dll d2d1.dll dwrite.dll sensapi.dll dcomp.dll advapi32.dll dxg
 # (menu icons are drawn there, see patches/wine/README.md). It must be built with FreeType
 # and fontconfig, or the rebuilt library has no fonts.
 # opengl32.so is opengl32's unix half: single-buffered OpenGL windows (FluxCenter) were black.
-UNIX_MODULES=(winex11.so nsiproxy.so win32u.so opengl32.so)
+# ntdll.so is the core of Wine's unix side: a D16 plugin host reads real file creation dates from it (#53).
+UNIX_MODULES=(winex11.so nsiproxy.so win32u.so opengl32.so ntdll.so)
 # Where each is built: a graphics driver in dlls/<name>.drv, a kernel driver's unix half in dlls/<name>.sys.
-unix_module_path() { case "$1" in nsiproxy.so) echo "dlls/nsiproxy.sys/$1";; win32u.so) echo "dlls/win32u/$1";; opengl32.so) echo "dlls/opengl32/$1";; *) echo "dlls/${1%.so}.drv/$1";; esac; }
+unix_module_path() { case "$1" in nsiproxy.so) echo "dlls/nsiproxy.sys/$1";; win32u.so) echo "dlls/win32u/$1";; opengl32.so) echo "dlls/opengl32/$1";; ntdll.so) echo "dlls/ntdll/$1";; *) echo "dlls/${1%.so}.drv/$1";; esac; }
 # WINE_FIXES_WORK=<dir> keeps the patched tree (unstripped DLL for symbols).
 if [ -n "${WINE_FIXES_WORK:-}" ]; then WORK="$WINE_FIXES_WORK"; mkdir -p "$WORK"; else WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT; fi
 cd "$WORK"
@@ -92,7 +93,9 @@ echo "== configure again, with X/OpenGL/Vulkan, for the unix libraries"
 # ntsync: the server waits on kernel objects through /dev/ntsync. Wine's configure drops it
 # silently when the build machine's linux-libc-dev has no linux/ntsync.h (Ubuntu 24.04's 6.8
 # has none), and every wait then costs a round trip through the server. The header is vendored.
-CPPFLAGS="-I$HERE/patches/wine/include" ./configure --enable-win64 --disable-tests --without-alsa --without-pulse \
+# linux/userfaultfd.h: the pinned build was made without it. With it ntdll.so tracks written memory
+# through the kernel (write watches), a change for every program that nobody asked for.
+ac_cv_header_linux_userfaultfd_h=no CPPFLAGS="-I$HERE/patches/wine/include" ./configure --enable-win64 --disable-tests --without-alsa --without-pulse \
     --without-gstreamer --without-wayland --without-dbus --without-usb --without-udev \
     --without-gnutls --without-krb5 --without-sane --without-gphoto --without-cups --without-netapi \
     --without-opencl --without-pcap --without-pcsclite --without-capi --without-v4l2 --without-oss --without-ffmpeg \
@@ -110,6 +113,7 @@ for U in "${UNIX_MODULES[@]}"; do
     make -j"$(nproc)" "$(unix_module_path "$U")" >/dev/null
     strip --strip-unneeded -o "$PKG/x86_64-unix/$U" "$SRC/$(unix_module_path "$U")" 2>/dev/null || cp "$SRC/$(unix_module_path "$U")" "$PKG/x86_64-unix/$U"
 done
+! grep -qa "kernel write watches" "$PKG/x86_64-unix/ntdll.so" || { echo "ntdll.so was built with kernel write watches, which the pinned build does not have" >&2; exit 1; }
 # wineserver (bin/): a new thread that inherited a realtime policy from its creator starts at
 # normal priority (server-new-thread-not-realtime); in a program that asks for it
 # (WINE_RT_THREADS=1), time-critical threads (audio callbacks) get SCHED_FIFO where
