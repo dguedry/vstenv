@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.282" date="2026-12-17">
+      <description>
+        <p>D16 plugins stay activated: Wine reports real creation dates to them (#53)</p>
+      </description>
+    </release>
     <release version="0.1.281" date="2026-12-17">
       <description>
         <p>Crashes of windowed programs and plugins reach the log; the sharing screen has a middle choice</p>
