@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.280" date="2026-12-17">
+      <description>
+        <p>Publish the UA Connect note on the Works page</p>
+      </description>
+    </release>
     <release version="0.1.279" date="2026-12-17">
       <description>
         <p>UA Connect keeps its network connections at its iLok step</p>
