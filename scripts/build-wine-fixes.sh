@@ -215,6 +215,11 @@ x86_64-w64-mingw32-gcc -O2 -Wall -Wextra -Wno-unused-parameter -fno-builtin -ffr
 echo "== build vstenv-winsw.exe"
 x86_64-w64-mingw32-gcc -O2 -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -municode -mconsole -s \
     -o "$PKG/vstenv-winsw.exe" "$HERE/tools/winswhost/winswhost.c" -ladvapi32
+# vstenv-crashout.exe (tools/crashout): starts winedbg with the crashed program's output, as a
+# windowed program's crash report is lost otherwise. vstenv/crashlog.py copies it into the prefix.
+echo "== build vstenv-crashout.exe"
+x86_64-w64-mingw32-gcc -O2 -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -municode -mwindows -s \
+    -o "$PKG/vstenv-crashout.exe" "$HERE/tools/crashout/crashout.c"
 python3 - "$PKG" "$VERSION" "${PATCHES[@]}" <<'EOF'
 import hashlib, json, os, sys
 from pathlib import Path

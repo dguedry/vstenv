@@ -2106,26 +2106,35 @@ class Window(Adw.ApplicationWindow):
         d.connect("response", picked); d.present(self)
         threading.Thread(target=gather, daemon=True).start()
     def ask_to_share(self):
-        """The one-time screen (compat.should_ask): it waits for an answer, Yes and No alike. Closing
+        """The one-time screen (compat.should_ask): it waits for an answer, any of them. Closing
         the whole app instead is no answer, and it comes back at the next start."""
         if not compat.should_ask() or getattr(self, "_share_dialog", None) is not None: return
         had = compat.enabled()
         d = Adw.AlertDialog(heading="Help make plugins work on Linux?",
                             body=("You already share which plugins work, thank you. VST Environment can also send us the log when one fails, so we can fix it. "
+                                  "Your user name, folders and email addresses are taken out first. "
                                   if had else
-                                  "VST Environment can tell us which plugins and apps work here, and send us the log when one fails, so we can fix it. ")
-                                 + "Your user name, folders and email addresses are taken out first. You can change this at any time in Health.")
+                                  "Sharing which plugins and apps work here builds the list everyone can look in before they install one, and tells us what to fix first. "
+                                  "It sends their names, makers and versions, never your name or folders.\n\n"
+                                  "\"Share all\" also sends us the log when something fails, so we can fix it. Your user name, folders and email addresses are taken out of it first.\n\n")
+                                 + "You can change this at any time in Health.")
         see = Gtk.Button(label="See what is sent", css_classes=["flat"], halign=Gtk.Align.CENTER); see.connect("clicked", lambda *_: self.show_sharing())
         d.set_extra_child(see)
-        d.add_response("no", "No thanks"); d.add_response("yes", "Yes, share")      # both look the same, on purpose
+        d.add_response("no", "No thanks")                       # all look the same, on purpose
+        if not had: d.add_response("list", "Only which plugins work")
+        d.add_response("all", "Send logs too" if had else "Share all")
         d.set_close_response("closed"); d.set_can_close(False)
+        # an Enter meant for something else as the window comes up must not answer: an answer is for good
+        d.set_focus(see)
         def picked(_d, r):
             self._share_dialog = None
-            if r not in ("yes", "no"): return
+            if r not in ("all", "list", "no"): return
             said.append(r); d.set_can_close(True)
-            compat.answer(r == "yes")
-            if r != "yes": return
-            if checkin.enabled(): self.compat_switch.set_active(True); self.logs_switch.set_active(True)     # their handlers send the first report and look for failures
+            compat.answer(r)
+            if r == "no": return
+            if checkin.enabled():                                # their handlers send the first report and look for failures
+                self.compat_switch.set_active(True)
+                if r == "all": self.logs_switch.set_active(True)
             self.toast("Thank you! Health → Privacy turns it off.", 6)
         # Escape is no answer. Closing the window reaches only the dialog (libadwaita keeps it from _on_close)
         keys = Gtk.EventControllerKey(propagation_phase=Gtk.PropagationPhase.CAPTURE)

@@ -227,13 +227,15 @@ class CompatTest(unittest.TestCase):
         with mock.patch.object(compat, "LOGS_ON", self.tmp / "config/logs-on"):
             self.assertTrue(compat.should_ask()); self.assertTrue(compat.should_ask())      # seen, not answered
             (compat.ASKED.parent).mkdir(parents=True, exist_ok=True)
-            compat.answer(False)
+            compat.answer("no")
             self.assertFalse(compat.should_ask()); self.assertFalse(compat.enabled() or compat.logs_enabled())
-            compat.ASKED.unlink(); compat.answer(True)
+            compat.ASKED.unlink(); compat.answer("list")
+            self.assertFalse(compat.should_ask()); self.assertTrue(compat.enabled()); self.assertFalse(compat.logs_enabled())   # the middle choice: no logs
+            compat.ASKED.unlink(); compat.answer("all")
             self.assertFalse(compat.should_ask()); self.assertTrue(compat.enabled() and compat.logs_enabled())
             compat.set_logs_enabled(False); compat.ASKED.unlink()
             self.assertTrue(compat.should_ask())                           # shares the list: asked about the logs
-            compat.answer(False); self.assertTrue(compat.enabled())        # and a no leaves the list as it was
+            compat.answer("no"); self.assertTrue(compat.enabled())        # and a no leaves the list as it was
             compat.ASKED.unlink(); compat.set_logs_enabled(True); self.assertFalse(compat.should_ask())      # both on already
             compat.set_logs_enabled(False); checkin.set_enabled(False)
             self.assertFalse(compat.should_ask())                          # update check off: nothing is to be sent

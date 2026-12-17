@@ -46,6 +46,24 @@ class SettingTest(unittest.TestCase):
         for v in ("0", "0x0", "dword:00000000"): reg["ShowCrashDialog"] = v; self.assertFalse(crashlog.apply(p), v)
 
 
+class WindowedCrashTest(unittest.TestCase):
+    """winedbg writes a windowed program's report where nobody sees it, unless the helper starts it."""
+    def test_the_helper_is_put_in_place_once_and_a_chosen_debugger_stays(self):
+        with tempfile.TemporaryDirectory() as t, mock.patch("vstenv.winefixes.has", return_value=True), \
+             mock.patch("vstenv.winefixes.dest", return_value=Path(t) / "src.exe"):
+            (Path(t) / "src.exe").write_bytes(b"v1"); (Path(t) / "c/windows").mkdir(parents=True)
+            reg = {crashlog.KEY: {"ShowCrashDialog": "0"}, **{k: {"Debugger": crashlog.WINES_OWN} for k in crashlog.DEBUG_KEYS}}
+            p = SimpleNamespace(build=object(), drive_c=Path(t) / "c", reg_query=lambda k: dict(reg.get(k, {})),
+                                reg_add=lambda k, n, v, kind="REG_SZ": reg.setdefault(k, {}).update({n: v}))
+            self.assertTrue(crashlog.apply(p)); self.assertFalse(crashlog.apply(p))
+            for k in crashlog.DEBUG_KEYS: self.assertEqual(reg[k]["Debugger"], r"C:\windows\vstenv-crashout.exe %ld %ld")
+            self.assertEqual(crashlog.DEBUG_KEYS[1], r"HKLM\Software\Wow6432Node\Microsoft\Windows NT\CurrentVersion\AeDebug")
+            self.assertEqual((Path(t) / "c/windows/vstenv-crashout.exe").read_bytes(), b"v1")
+            (Path(t) / "src.exe").write_bytes(b"v2"); self.assertTrue(crashlog.apply(p))       # a newer helper replaces it
+            reg[crashlog.DEBUG_KEYS[0]]["Debugger"] = "mydebugger %ld"; crashlog.apply(p)
+            self.assertEqual(reg[crashlog.DEBUG_KEYS[0]]["Debugger"], "mydebugger %ld")
+
+
 class WatchTest(unittest.TestCase):
     def run_program(self, code):
         with tempfile.TemporaryDirectory() as t:

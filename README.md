@@ -442,15 +442,15 @@ turn it off, use **Health → Check for updates**, or run
 `flatpak run --command=vstenv io.github.dguedry.vstenv updates off`.
 
 **Can I help make more plugins work?** Yes, if you want to. The first time you
-open the app, one screen asks, and waits for **Yes, share** or **No thanks**.
-Nothing about your plugins is sent before you answer, and it isn't asked again.
-With a yes, the app sends:
+open the app, one screen asks, and waits for **Share all**, **Only which plugins
+work** or **No thanks**. Nothing about your plugins is sent before you answer, and
+it isn't asked again. What the app then sends:
 
 - **Which plugins work:** once a day, each Windows plugin's name, maker and
   version, and whether it loads in your DAW; and the same for the vendors' store
   apps (such as Native Access). This is what the
   [which plugins work](https://stagerig.org/works.html) page counts.
-- **The log when something fails:** when a plugin or program crashes or won't
+- **The log when something fails**, only with **Share all**: when a plugin or program crashes or won't
   open, what Wine and the program wrote, with the versions of Linux, Wine and
   your graphics. Your user name, your computer's name, home folders, email
   addresses, serial numbers and sign-in tokens are taken out first, as far as

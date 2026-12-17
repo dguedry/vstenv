@@ -74,6 +74,21 @@ class FeedbackTest(unittest.TestCase):
             compat.LOGS_SENT.unlink(); compat.set_logs_enabled(False)
             self.assertEqual(compat.send_failures(self.p, names, self.logs), [])                               # turned off
 
+    def test_a_refused_log_does_not_hold_up_the_others(self):
+        from vstenv import library
+        compat.record_launch(("hub.exe",), "exited"); self._load("Bad Synth", self.now - 3 * 86400, ok=False)
+        no = library.LibraryError("Which plugin or app?"); no.status = 400
+        with mock.patch.object(library, "request", side_effect=[no, {}]), mock.patch.object(checkin, "check_in"), \
+             mock.patch.object(checkin, "_state", lambda: {"id": "a" * 32}), mock.patch.object(compat, "problem_log", lambda *a, **k: "the log"):
+            compat.set_logs_enabled(True)
+            self.assertEqual([x["name"] for x in compat.send_failures(self.p, {"Hub": ("hub.exe",)}, self.logs)], ["Bad Synth"])
+            self.assertEqual(compat.send_failures(self.p, {"Hub": ("hub.exe",)}, self.logs), [])        # nor is it tried for ever
+            compat.LOGS_SENT.unlink(); compat.set_logs_enabled(False)
+
+    def test_a_crash_is_seen_where_the_desktop_lists_no_windows(self):
+        (self.logs / "program-hub.log").write_text("\nX Error of failed request: BadMatch\n== ended after 9 s, exit code 1\n")
+        self.assertEqual([x["what"] for x in compat.failures(self.p, {"Hub": ("hub.exe",), "Never Started": ("x.exe",)}, self.logs)], ["Hub crashed"])
+
     def test_nothing_is_asked_with_the_update_check_off(self):
         compat.record_launch(("hub.exe",), "exited")
         with mock.patch.object(checkin, "enabled", lambda: False):

@@ -90,7 +90,8 @@ def request(method: str, path: str, body=None, *, auth=True, timeout=30) -> dict
     if not isinstance(out, dict): out = {"data": out}
     if status == 401 and auth and path != "/session":
         sign_out(); raise LibraryError("Sign in again: the library no longer knows this sign-in")
-    if status >= 400: raise LibraryError(out.get("error") or f"The library answered {status}")
+    if status >= 400:
+        e = LibraryError(out.get("error") or f"The library answered {status}"); e.status = status; raise e
     return out
 
 

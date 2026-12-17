@@ -230,21 +230,23 @@ def should_ask() -> bool:
     return not ASKED.exists() and checkin.enabled() and not (enabled() and logs_enabled())
 
 
-def answer(yes: bool):
-    """What the person picked on it. No leaves off what was off; who shared the plugin list before
-    was only asked about the logs."""
-    if yes: set_enabled(True); set_logs_enabled(True)
-    mark_asked(yes)
+def answer(what: str):
+    """What the person picked on it: "all", "list" (which plugins work, no logs) or "no". Nothing
+    that was on goes off; who shared the plugin list before was only asked about the logs."""
+    if what in ("all", "list"): set_enabled(True)
+    if what == "all": set_logs_enabled(True)
+    mark_asked(what)
 
 
-def mark_asked(yes: bool = False):
+def mark_asked(what: str = "no"):
     try:
         ASKED.parent.mkdir(parents=True, exist_ok=True)
-        ASKED.write_text("yes\n" if yes else "no\n")
+        ASKED.write_text(what + "\n")
     except OSError: pass
 
 
 WHAT_IS_SENT = """WHEN SOMETHING CRASHES OR WILL NOT OPEN
+(only if you let the logs be sent)
 
 Its log: what Wine wrote while it ran, the log files the program
 or its maker's installer wrote, and facts about this computer:
@@ -498,7 +500,8 @@ def failures(p, app_exes: dict[str, tuple], log_dir: Path | None = None, now: fl
     except (OSError, ValueError): d = {}
     for name, exes in app_exes.items():
         seen = [e for x in exes if x and isinstance(e := (d.get(x.lower()) if isinstance(d, dict) else None), dict) and e.get("at")]
-        if not seen: continue
+        if not seen:                # where the desktop does not list its windows nothing is recorded, but a crash is in the log
+            seen = [{"last": "window", "at": 0}]
         e = max(seen, key=lambda e: e["at"])
         if e.get("last") == "exited": what = f"{name} closed without opening a window"
         elif e.get("last") == "timeout" and not e.get("window"): what = f"{name} did not open a window"     # one that has opened may only be slow
@@ -566,7 +569,8 @@ def send_failures(p, app_exes: dict[str, tuple], log_dir: Path | None = None, ti
                 if not logs_enabled(): raise RuntimeError("turned off meanwhile")
                 library.request("POST", "/compat/log", {"id": install, "v": __version__, "distro": checkin.distro(), "format": x["format"], "name": x["name"],
                                                         "what": x["what"].removeprefix(x["name"]).strip()[:120], "log": log[-LOG_LIMIT:]}, auth=False, timeout=timeout)
-            except Exception:
+            except Exception as e:
+                if getattr(e, "status", 0) in (400, 413): continue      # refused for what it is: trying it again would hold up the others for ever
                 mark_offered(x, LOGS_SENT, done=False); break      # no connection, or enough for today: the next look tries again
             mark_offered(x); out.append(x)
     except Exception: pass

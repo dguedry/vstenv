@@ -8,6 +8,12 @@ report to the program's own output instead (the faulting DLL, the stack, the
 loaded modules) and the program ends: 0.5 s for a small one, 2.3 s with 80
 modules and 60 threads (measured 2026-12-15).
 
+That held for console programs only. winedbg is one itself, and started by a windowed
+program (nearly all of them, and the plugin hosts) it writes to a console of its own that
+nobody sees: no crash of those was ever noticed or sent (found 2026-12-16). So
+vstenv-crashout.exe (tools/crashout, shipped with the Wine fixes) starts it instead, with
+the crashed program's output.
+
 Wine's errors (err) were switched off for programs until then, so one that
 could not start for a missing DLL left an empty log.
 """
@@ -15,12 +21,18 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 import threading
 import time
 from collections import Counter
 
 from .progress import null_reporter
+from . import winefixes
 
+EXE = "vstenv-crashout.exe"
+DEBUGGER = rf"C:\windows\{EXE} %ld %ld"                # not system32: a 32-bit program would look in syswow64
+WINES_OWN = "winedbg --auto %ld %ld"
+DEBUG_KEYS = tuple(rf"HKLM\Software\{x}Microsoft\Windows NT\CurrentVersion\AeDebug" for x in ("", "Wow6432Node\\"))
 KEY = r"HKCU\Software\Wine\WineDbg"
 DEBUG = "fixme-all"                  # errors are written, the chatter about unimplemented details is not
 MAX_LOG = 20_000_000                 # a program repeating one error must not fill the disk
@@ -35,8 +47,24 @@ def apply(p, reporter=None) -> bool:
     """Crash reports go to the log, not to a window. True when it changed something."""
     r = null_reporter(reporter); r.step("Crash reports go to the log")
     now = {k.lower(): str(v).strip().lower() for k, v in p.reg_query(KEY).items()}.get("showcrashdialog", "")
-    if re.fullmatch(r"(dword:|0x)?0+", now): r.skip("already"); return False
-    p.reg_add(KEY, "ShowCrashDialog", "0", "REG_DWORD"); r.ok(); return True
+    changed = not re.fullmatch(r"(dword:|0x)?0+", now)
+    if changed: p.reg_add(KEY, "ShowCrashDialog", "0", "REG_DWORD")
+    changed = _windowed_too(p) or changed
+    (r.ok if changed else lambda: r.skip("already"))(); return changed
+
+
+def _windowed_too(p) -> bool:
+    """Put the helper into the prefix and have Wine start it at a crash, unless someone chose a debugger of their own."""
+    if getattr(p, "build", None) is None or not winefixes.has(p.build, EXE): return False
+    src, dst = winefixes.dest(p.build, EXE), p.drive_c / "windows" / EXE
+    if not src.is_file(): return False
+    changed = False
+    if not dst.is_file() or dst.read_bytes() != src.read_bytes():
+        tmp = dst.with_name(EXE + ".new"); shutil.copyfile(src, tmp); tmp.replace(dst); changed = True
+    for k in DEBUG_KEYS:
+        now = {n.lower(): str(v) for n, v in p.reg_query(k).items()}.get("debugger", "").strip('"')
+        if now in ("", WINES_OWN): p.reg_add(k, "Debugger", DEBUGGER); changed = True
+    return changed
 
 
 def watch(proc, out, sleep=time.sleep, now=time.monotonic) -> threading.Thread:
