@@ -567,6 +567,7 @@ class Window(Adw.ApplicationWindow):
         self._stale = set()
         self.stack.connect("notify::visible-child-name", self._refresh_stale_page)
         b = wine.installed_build(); self.prefix = wine.Prefix(paths.PREFIX, b) if b else None
+        programs.on_reopened = lambda prog, proc: ui(lambda: self._program_reopened(prog, proc))
         from . import transfer, gui_transfer
         incoming = transfer.incoming_ready()      # a copy sent here over SSH has arrived
         if incoming is not None:
@@ -1141,6 +1142,11 @@ class Window(Adw.ApplicationWindow):
         go = lambda: self._launch(prog.name, lambda: programs.run(self.prefix, prog), lambda proc: self._program_started(prog, proc))
         if storenotice.is_store(prog): self.store_notice(prog.name, go)
         else: go()
+    def _program_reopened(self, prog, proc):
+        """An installer had started this program before its fixes; vstenv opened it again."""
+        v = vendors.for_program(prog)
+        if v is not None and v.is_manager_program(prog): self._manager_started(v, proc, set())
+        else: self._program_started(prog, proc)
     def _program_started(self, prog, proc):
         exe = (prog.exe or "").rsplit("\\", 1)[-1]
         self.wait_cursor_until_window((exe,), prog.name)

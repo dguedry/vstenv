@@ -143,6 +143,11 @@ def change_signature(p: Prefix) -> str:
     return h.hexdigest()
 
 def after_change(p: Prefix, reporter=None, force=False) -> dict:
+    """_after_change, then open again what an installer had started too early."""
+    try: return _after_change(p, reporter, force)
+    finally: programs.reopen_stopped(p, reporter)
+
+def _after_change(p: Prefix, reporter=None, force=False) -> dict:
     """The epilogue of every install or removal: vendor bookkeeping (libraries
     registered, ...), plugins bridged, menu entries current. Skipped outright
     when nothing it reacts to has changed since the last completed pass -- a

@@ -235,6 +235,7 @@ def cmd_install(a):
             recipes.set_choice(p, "installs", src.name, **remedy)
             print(f"  kept for {src.name}: {remedies.label(remedy)}. Share it: {APP_NAME} recipe share install {src.name}")
     if not a.no_sync: setup.after_change(p, r)
+    else: programs.reopen_stopped(p, r)
 
 def cmd_sync(a):
     p = _prefix(); r = ConsoleReporter()

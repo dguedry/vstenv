@@ -167,6 +167,14 @@ class InstallerAutoLaunchTest(unittest.TestCase):
                  mock.patch.object(p, "is_running", return_value=running), \
                  mock.patch.object(p, "kill_exe") as kill, mock.patch.object(programs, "run") as run:
                 programs.install(p, inst)
+                run.assert_not_called()            # not before the after-install pass
+                from vstenv import setup
+                seen = []
+                with mock.patch.object(setup, "_after_change", side_effect=lambda *a: seen.append(run.call_count)), \
+                     mock.patch.object(programs, "on_reopened") as told:
+                    setup.after_change(p); setup.after_change(p)       # the second has nothing left to open
+                self.assertEqual(seen[0], 0)
+                self.assertEqual(told.call_count, run.call_count)
                 return kill, run, apply
     def test_auto_started_instance_is_replaced(self):
         kill, run, _ = self._install(running=True)

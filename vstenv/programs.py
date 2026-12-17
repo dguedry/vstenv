@@ -650,6 +650,24 @@ def _remove_installed_msi(p: Prefix, installer: Path, r) -> bool:
         r.log(f"could not check for an installed copy: {e}")
     return False
 
+# Programs install() stopped because their installer had started them too early.
+# They open again at the end of setup.after_change: settings a program reads as
+# it starts (Direct3D overrides, browser flags) are written by that pass.
+_REOPEN: dict[str, list[Program]] = {}
+# The app sets this to look after such a program as after a click on Open
+# (called with the program and its process): what it installs must be bridged.
+on_reopened = None
+
+def reopen_stopped(p: Prefix, reporter=None) -> int:
+    """Start what install() stopped. Returns how many were started."""
+    r = null_reporter(reporter); n = 0
+    for prog in _REOPEN.pop(str(p.path), []):
+        try: proc = run(p, prog, r)
+        except Exception as e: r.log(f"{prog.name} did not open again: {e}"); continue
+        n += 1
+        if on_reopened is not None: on_reopened(prog, proc)
+    return n
+
 def install(p: Prefix, installer: Path, reporter=None, remedy: dict | None = None) -> int:
     """Run any Windows installer interactively: .msi through msiexec, anything else
     as a program. Plugins it drops are bridged by the caller (yabridge.sync).
@@ -774,6 +792,6 @@ def install(p: Prefix, installer: Path, reporter=None, remedy: dict | None = Non
         if prog.exe and (done or quirks.launch_args(p, prog.name, prog.install_dir)):
             exe = prog.exe.rsplit("\\", 1)[-1]
             if p.is_running(exe):
-                r.log(f"{prog.name}: the installer started it without its fixes; restarting it with them")
-                p.kill_exe(exe); run(p, prog, r)
+                r.log(f"{prog.name}: the installer started it without its fixes; it opens again once they are in place")
+                p.kill_exe(exe); _REOPEN.setdefault(str(p.path), []).append(prog)
     return cp.returncode
