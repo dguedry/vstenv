@@ -158,7 +158,7 @@
         "VST2"
       ],
       "status": "known",
-      "note": "The VST2 version loads and plays, but opening its window freezes the DAW. Use the VST3 or CLAP version, or TX16Wx's own Linux version."
+      "note": "The VST2 version loads and plays, but opening its window freezes the DAW. For one person, version 3.8.0c's VST2 did not start at all; 3.8.0d starts in our tests. Use the VST3 or CLAP version, or TX16Wx's own Linux version."
     },
     {
       "names": [
@@ -221,6 +221,19 @@
       ],
       "status": "known",
       "note": "Universal Audio's native plugins draw their window with Microsoft WebView2, and vstenv only installed that for programs, not for plugins. Since 0.1.277 it is installed for these plugins too, also when you update. Not yet tested with the plugin itself. If the window stays white, move the mouse over it. Please answer Works? again after updating: the answer then brings the log along."
+    },
+    {
+      "names": [
+        "Addictive Keys",
+        "Addictive Drums 2",
+        "XO"
+      ],
+      "formats": [
+        "VST3",
+        "VST2"
+      ],
+      "status": "known",
+      "note": "XLN plugins can say \"Wrong computer id\" and stay locked. XLN ties a licence to an ID it works out from this computer, mostly from its name, and the ID it saw when you authorized no longer matches. We checked what it reads under VST Environment, and nothing there changes from one day to the next. If you renamed the computer or updated its BIOS, the ID changes, as it would on Windows. To fix it: on xlnaudio.com, remove the old computer from your account, open the XLN Online Installer in VST Environment, sign in and authorize again, then restart your music program."
     }
   ]
 }
