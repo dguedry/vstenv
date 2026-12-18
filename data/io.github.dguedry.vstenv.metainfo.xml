@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.285" date="2026-12-18">
+      <description>
+        <p>Release the Works page notes: XLN computer id, TX16Wx 3.8.0c, UA Connect without the iLok opinion</p>
+      </description>
+    </release>
     <release version="0.1.284" date="2026-12-18">
       <description>
         <p>Works page: what to do when XLN plugins say Wrong computer id; TX16Wx 3.8.0c VST2 did not start</p>
