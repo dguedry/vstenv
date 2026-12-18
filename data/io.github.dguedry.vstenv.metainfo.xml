@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.284" date="2026-12-18">
+      <description>
+        <p>Works page: what to do when XLN plugins say Wrong computer id; TX16Wx 3.8.0c VST2 did not start</p>
+      </description>
+    </release>
     <release version="0.1.283" date="2026-12-18">
       <description>
         <p>FluxCenter's browser sign-in comes back to it: link handlers for unquoted paths and %0</p>
