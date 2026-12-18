@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.283" date="2026-12-18">
+      <description>
+        <p>FluxCenter's browser sign-in comes back to it: link handlers for unquoted paths and %0</p>
+      </description>
+    </release>
     <release version="0.1.282" date="2026-12-17">
       <description>
         <p>D16 plugins stay activated: Wine reports real creation dates to them (#53)</p>
