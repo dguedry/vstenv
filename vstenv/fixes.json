@@ -210,7 +210,7 @@
       ],
       "status": "fixed",
       "fixed_in": "0.1.279",
-      "note": "UA Connect shut down its own network connections when you linked an iLok account, so every try ended in an error. VST Environment now keeps them open. We have not completed an iLok link ourselves yet: iLok would not accept our sign-in, on its own website either. Our opinion: iLok is trash. Check that you can sign in at ilok.com before you link."
+      "note": "UA Connect shut down its own network connections when you linked an iLok account, so every try ended in an error. VST Environment now keeps them open. We have not completed an iLok link ourselves yet: iLok would not accept our sign-in, on its own website either. Check that you can sign in at ilok.com before you link."
     },
     {
       "names": [
