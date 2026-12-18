@@ -44,6 +44,13 @@ REG = r'''WINE REGISTRY Version 2
 [Software\\Classes\\middle\\shell\\open\\command] 1
 @="\"C:\\Program Files\\Sam\\Sam.exe\" \"%1\" --then"
 
+[Software\\Classes\\Flux-center] 1
+@="URL:flux-center"
+"URL Protocol"=""
+
+[Software\\Classes\\Flux-center\\shell\\open\\command] 1
+@="C:\\Program Files\\Flux\\FluxCenter.app\\Contents\\x64\\FluxCenter.exe %0"
+
 [Software\\Classes\\.txt] 1
 @="txtfile"
 '''
@@ -53,7 +60,8 @@ class DiscoveredSchemesTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(); d = Path(self.tmp.name)
         (d / "system.reg").write_text(REG)
-        for exe in ("Program Files/KORG/KORG Software Pass.exe", "Program Files/Sam/Sam.exe"):
+        for exe in ("Program Files/KORG/KORG Software Pass.exe", "Program Files/Sam/Sam.exe",
+                    "Program Files/Flux/FluxCenter.app/Contents/x64/FluxCenter.exe"):
             f = d / "drive_c" / exe; f.parent.mkdir(parents=True, exist_ok=True); f.write_bytes(b"MZ")
         def to_host(w):
             return d / "drive_c" / w[3:].replace("\\", "/")
@@ -63,14 +71,21 @@ class DiscoveredSchemesTest(unittest.TestCase):
 
     def test_finds_program_schemes_only(self):
         got = {s.scheme: s for s in urlschemes.program_schemes(self.p)}
-        self.assertEqual(sorted(got), ["kchub", "sam"])     # not Wine's, not a missing exe, not %1 mid-line
+        self.assertEqual(sorted(got), ["flux-center", "kchub", "sam"])     # not Wine's, not a missing exe, not %1 mid-line
         self.assertEqual(got["kchub"].argv(self.p),
                          ["/w/bin/wine", str(self.p.drive_c / "Program Files/KORG/KORG Software Pass.exe")])
         self.assertEqual(got["sam"].argv(self.p)[-1], "--redirect")
         self.assertEqual(got["kchub"].title, "KORG Software Pass link handler")
 
+    def test_unquoted_path_and_percent_zero(self):
+        """FluxCenter registers its sign-in link unquoted, with %0 for the URL: the sign-in
+        hung at "You are being redirected" because no handler was made for it."""
+        got = {s.scheme: s for s in urlschemes.program_schemes(self.p)}
+        self.assertEqual(got["flux-center"].argv(self.p),
+                         ["/w/bin/wine", str(self.p.drive_c / "Program Files/Flux/FluxCenter.app/Contents/x64/FluxCenter.exe")])
+
     def test_a_vendor_declared_scheme_wins(self):
-        self.assertEqual([s.scheme for s in urlschemes.program_schemes(self.p, {"kchub"})], ["sam"])
+        self.assertEqual([s.scheme for s in urlschemes.program_schemes(self.p, {"kchub"})], ["flux-center", "sam"])
 
     def test_split_command(self):
         self.assertEqual(urlschemes._split_command(r'"C:\A B\x.exe" --r "%1"'), [r"C:\A B\x.exe", "--r", "%1"])
@@ -84,8 +99,8 @@ class DiscoveredSchemesTest(unittest.TestCase):
              mock.patch.object(urlschemes, "all_schemes",
                                lambda p: [(None, s) for s in urlschemes.program_schemes(p)]), \
              mock.patch.object(urlschemes.host, "desktop_tool", return_value=mock.Mock(stdout="", returncode=0)):
-            self.assertEqual(sorted(urlschemes.register_new(self.p)), ["kchub", "sam"])
-            self.assertEqual(urlschemes.register_new(self.p), [])          # both current now
+            self.assertEqual(sorted(urlschemes.register_new(self.p)), ["flux-center", "kchub", "sam"])
+            self.assertEqual(urlschemes.register_new(self.p), [])          # all current now
             (d / "drive_c/Program Files/UJAM/UJAM").mkdir(parents=True)
             (d / "drive_c/Program Files/UJAM/UJAM/UJAM.exe").write_bytes(b"MZ")
             with open(d / "system.reg", "a") as reg:

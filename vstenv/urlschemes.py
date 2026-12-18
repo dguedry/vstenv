@@ -178,6 +178,21 @@ def _launch_envs(p: Prefix) -> dict[str, tuple[str, ...]]:
     except Exception: pass                      # a link that opens without them beats no link
     return out
 
+_URL_ARGS = ("%1", "%0", "%l")
+
+def _exe_of(p: Prefix, argv: list[str]):
+    """(windows exe, host path, extra args) for a command line's program: an exe in
+    drive_c outside Windows' own folder. Windows accepts an unquoted path with spaces
+    (`C:\\Program Files\\Flux\\...\\FluxCenter.exe %0`), so leading words are joined,
+    shortest first as Windows tries them, until they name a file."""
+    for i in range(1, len(argv) + 1):
+        exe = " ".join(argv[:i])
+        if not exe.lower().startswith("c:\\") or exe.lower().startswith("c:\\windows\\"): continue
+        try: host_exe = p.to_host(exe)
+        except Exception: continue
+        if host_exe.is_file(): return exe, host_exe, argv[i:]
+    return None
+
 def program_schemes(p: Prefix, taken: set[str] = frozenset()) -> list[UrlScheme]:
     """URL schemes a program installed in the prefix registered for itself
     ("URL Protocol" under HKLM or HKCU Software\\Classes): a browser sign-in that
@@ -200,12 +215,11 @@ def program_schemes(p: Prefix, taken: set[str] = frozenset()) -> list[UrlScheme]
             if scheme in taken or scheme in _WINE_SCHEMES or scheme in found: continue
             if not all(c.isalnum() or c in "+.-" for c in scheme): continue
             argv = _split_command(commands.get(scheme, ""))
-            if len(argv) < 2 or argv[-1] != "%1" or "%1" in argv[:-1]: continue
-            exe = argv[0]
-            if not exe.lower().startswith("c:\\") or exe.lower().startswith("c:\\windows\\"): continue
-            host_exe = p.to_host(exe)
-            if not host_exe.is_file(): continue
-            extra = argv[1:-1]
+            # %0 and %L stand for the URL as %1 does (FluxCenter registers `...FluxCenter.exe %0`)
+            if len(argv) < 2 or argv[-1].lower() not in _URL_ARGS or any(a.lower() in _URL_ARGS for a in argv[:-1]): continue
+            found_exe = _exe_of(p, argv[:-1])
+            if found_exe is None: continue
+            exe, host_exe, extra = found_exe
             if envs is None: envs = _launch_envs(p)
             env = envs.get(exe.lower(), ())
             found[scheme] = UrlScheme(scheme, f"{host_exe.stem} link handler",
