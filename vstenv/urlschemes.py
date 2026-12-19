@@ -155,14 +155,20 @@ def _commands(text: str) -> dict[str, str]:
     """{scheme: command} from a hive's '[Software\\Classes\\<scheme>\\shell\\open\\command]'
     default values. hive_sections() drops default (@) values, so this reads them itself."""
     import re
+    from .programs import hex_string
     out, key = {}, None
-    for line in text.splitlines():
+    lines = iter(text.splitlines())
+    for line in lines:
         if line.startswith("["):
             m = re.match(r'^\[Software\\\\Classes\\\\([^\\\]]+)\\\\shell\\\\open\\\\command\]', line, re.I)
             key = m.group(1) if m else None
-        elif key and line.startswith('@="'):
+        elif key and line.startswith(('@="', '@=str(2):"')):
+            line = line.replace('@=str(2):"', '@="', 1)
             v = line[3:line.rindex('"')] if line.rstrip().endswith('"') else line[3:]
             out[key.lower()] = v.replace('\\\\', '\\').replace('\\"', '"')
+        elif key and line.startswith(("@=hex(1):", "@=hex(2):")):
+            v = hex_string(line[2:], lines)          # already plain text: no .reg escapes
+            if v is not None: out[key.lower()] = v
     return out
 
 def _launch_envs(p: Prefix) -> dict[str, tuple[str, ...]]:

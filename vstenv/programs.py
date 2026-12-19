@@ -98,9 +98,11 @@ def hive_sections(path: Path) -> dict[str, dict[str, str]]:
 
 def reg_sections(text: str) -> dict[str, dict[str, str]]:
     """{'Key\\Path': {'Name': 'string value'}} for a Wine .reg file. Only string
-    values (plain and str(2):) and dwords (as decimal strings) are kept."""
+    values (plain, str(2): and the hex(1):/hex(2): form Wine saves a string in when it
+    is empty or lacks its final NUL) and dwords (as decimal strings) are kept."""
     out: dict[str, dict[str, str]] = {}; cur = None
-    for line in text.splitlines():
+    lines = iter(text.splitlines())
+    for line in lines:
         if line.startswith("["):
             key = line[1:line.rindex("]")] if "]" in line else line[1:]
             cur = out.setdefault(_unescape(key), {}); continue
@@ -111,7 +113,20 @@ def reg_sections(text: str) -> dict[str, dict[str, str]]:
         if val.startswith('"') and val.endswith('"'): cur[name] = _unescape(val[1:-1])
         elif val.startswith('str(2):"') and val.endswith('"'): cur[name] = _unescape(val[8:-1])
         elif val.startswith("dword:"): cur[name] = str(int(val[6:], 16))
+        elif val.startswith(("hex(1):", "hex(2):")):
+            # Cradle Hub registers its sign-in scheme with "URL Protocol"=hex(1): (empty)
+            text_ = hex_string(val, lines)
+            if text_ is not None: cur[name] = text_
     return out
+
+def hex_string(val: str, lines) -> str | None:
+    """The text of a .reg value written as hex(1):/hex(2): (UTF-16LE bytes, continued
+    over lines ending in a backslash, which are taken from `lines`); None if malformed."""
+    data = val.split(":", 1)[1]
+    while data.endswith("\\"): data = data[:-1] + next(lines, "").strip()
+    try: raw = bytes(int(b, 16) for b in data.split(",") if b.strip())
+    except ValueError: return None
+    return raw.decode("utf-16-le", errors="replace").split("\0", 1)[0]
 
 def registry_programs(p: Prefix) -> list[Program]:
     out = []

@@ -9,8 +9,19 @@
         "App"
       ],
       "status": "fixed",
-      "fixed_in": "0.1.286",
-      "note": "Its window stayed black apart from the Products and Troubleshooting menus: the sign-in page inside it could not start its graphics and gave up. Fixed in 0.1.286; after updating, open UVI Portal again. We checked that the sign-in page shows and takes typing, but did not sign in ourselves."
+      "fixed_in": "0.1.287",
+      "note": "Its window stayed black apart from the Products and Troubleshooting menus: the sign-in page inside it could not start its graphics and gave up. Fixed in 0.1.286. Its sign-in link (uviportal://) was not recognised either; that is fixed in 0.1.287. After updating, open UVI Portal again. We checked that the sign-in page shows and takes typing, but did not sign in ourselves."
+    },
+    {
+      "names": [
+        "Cradle Hub"
+      ],
+      "formats": [
+        "App"
+      ],
+      "status": "fixed",
+      "fixed_in": "0.1.287",
+      "note": "Signing in opens your web browser, which then has to send you back to Cradle Hub. vstenv did not recognise the way Cradle Hub registers that link, so the browser had nowhere to send you. Fixed in 0.1.287; after updating, open Cradle Hub and press Sign in again. We checked that the link now reaches Cradle Hub, but could not test a full sign-in ourselves."
     },
     {
       "names": [

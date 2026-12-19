@@ -56,6 +56,26 @@ REG = r'''WINE REGISTRY Version 2
 '''
 
 
+# A user hive as Wine saves it: an empty string in hex(1): form, and a command in a
+# multi-line hex(2): value ("C:\\Program Files\\Cradle\\Cradle Hub.exe" --open "%1").
+def _hex(text):
+    b = ",".join(f"{x:02x}" for x in (text + "\0").encode("utf-16-le"))
+    return b[:60] + "\\\n  " + b[60:]
+USER_REG = ('''WINE REGISTRY Version 2
+
+[Software\\\\Classes\\\\app.cradle] 1797700807
+@="URL:Cradle Hub"
+"URL Protocol"=hex(1):
+
+[Software\\\\Classes\\\\app.cradle\\\\shell\\\\open\\\\command] 1797700807
+@="\\"C:\\\\Program Files\\\\Cradle\\\\Cradle Hub.exe\\" \\"%1\\""
+
+[Software\\\\Classes\\\\hexcmd] 1797700807
+"URL Protocol"=""
+
+[Software\\\\Classes\\\\hexcmd\\\\shell\\\\open\\\\command] 1797700807
+@=hex(2):''' + _hex(r'"C:\Program Files\Cradle\Cradle Hub.exe" --open "%1"') + "\n")
+
 class DiscoveredSchemesTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(); d = Path(self.tmp.name)
@@ -83,6 +103,16 @@ class DiscoveredSchemesTest(unittest.TestCase):
         got = {s.scheme: s for s in urlschemes.program_schemes(self.p)}
         self.assertEqual(got["flux-center"].argv(self.p),
                          ["/w/bin/wine", str(self.p.drive_c / "Program Files/Flux/FluxCenter.app/Contents/x64/FluxCenter.exe")])
+
+    def test_hex_url_protocol_in_user_hive(self):
+        """Cradle Hub (and UVI Portal) register their sign-in scheme under HKCU with
+        "URL Protocol"=hex(1): (an empty string Wine saves as hex): it was not seen."""
+        d = Path(self.tmp.name)
+        (d / "user.reg").write_text(USER_REG)
+        f = d / "drive_c/Program Files/Cradle/Cradle Hub.exe"; f.parent.mkdir(parents=True); f.write_bytes(b"MZ")
+        got = {s.scheme: s for s in urlschemes.program_schemes(self.p)}
+        self.assertEqual(got["app.cradle"].argv(self.p), ["/w/bin/wine", str(f)])
+        self.assertEqual(got["hexcmd"].argv(self.p), ["/w/bin/wine", str(f), "--open"])
 
     def test_a_vendor_declared_scheme_wins(self):
         self.assertEqual([s.scheme for s in urlschemes.program_schemes(self.p, {"kchub"})], ["flux-center", "sam"])
