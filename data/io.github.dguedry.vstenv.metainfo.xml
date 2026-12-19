@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.286" date="2026-12-19">
+      <description>
+        <p>WebView2 pages that need a composition swap chain draw again (UVI Portal)</p>
+      </description>
+    </release>
     <release version="0.1.285" date="2026-12-18">
       <description>
         <p>Release the Works page notes: XLN computer id, TX16Wx 3.8.0c, UA Connect without the iLok opinion</p>
