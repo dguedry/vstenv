@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.287" date="2026-12-19">
+      <description>
+        <p>Sign-in links a program saves in hex form are found (Cradle Hub, UVI Portal)</p>
+      </description>
+    </release>
     <release version="0.1.286" date="2026-12-19">
       <description>
         <p>WebView2 pages that need a composition swap chain draw again (UVI Portal)</p>
