@@ -165,3 +165,38 @@ class PresentationFlagsTest(unittest.TestCase):
             st = exe.stat()
             webview2._load_cache()[str(exe)] = [st.st_size, st.st_mtime, False]   # written by an older version
             self.assertTrue(webview2._exe_uses_webview2(exe))
+
+
+class WebView2DxvkConfTest(unittest.TestCase):
+    """Chromium's GPU process does not see DXVK_CONFIG, so each runtime folder gets
+    the same options as a dxvk.conf (UVI Portal: black page without it)."""
+    def _prefix(self, tmp):
+        p = Prefix(Path(tmp) / "prefix", WineBuild(Path(tmp) / "wine"))
+        p.drive_c.mkdir(parents=True, exist_ok=True)
+        return p
+
+    def _exe(self, path: Path):
+        path.parent.mkdir(parents=True, exist_ok=True); path.write_bytes(b"MZ")
+
+    def test_writes_beside_every_runtime_and_keeps_foreign_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = self._prefix(tmp)
+            evergreen = p.drive_c / "Program Files (x86)/Microsoft/EdgeWebView/Application/146.0.3856.62"
+            bundled = p.drive_c / "Program Files/Orchestral Tools/SINE Player/BrowserRuntime"
+            theirs = p.drive_c / "Program Files/Vendor/App/BrowserRuntime"
+            for d in (evergreen, bundled, theirs): self._exe(d / "msedgewebview2.exe")
+            (theirs / "dxvk.conf").write_text("dxgi.maxFrameRate = 30\n")
+            self.assertEqual(webview2.write_dxvk_conf(p), 2)
+            for d in (evergreen, bundled):
+                text = (d / "dxvk.conf").read_text()
+                self.assertIn("dxgi.enableDummyCompositionSwapchain = True", text)
+            self.assertEqual((theirs / "dxvk.conf").read_text(), "dxgi.maxFrameRate = 30\n")
+            self.assertEqual(webview2.write_dxvk_conf(p), 0)          # nothing to do the second time
+            newer = evergreen.parent / "147.0.1"                       # the runtime updated itself
+            self._exe(newer / "msedgewebview2.exe")
+            self.assertEqual(webview2.write_dxvk_conf(p), 1)
+            self.assertTrue((newer / "dxvk.conf").is_file())
+
+    def test_no_runtime_no_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(webview2.write_dxvk_conf(self._prefix(tmp)), 0)

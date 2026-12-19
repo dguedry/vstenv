@@ -158,6 +158,11 @@ def _exe_of(cmdline: str) -> str:
     return first.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
 
 
+# DXVK options every program gets (Prefix.wine_env). Chromium starts its GPU
+# process with a Windows environment of its own, without these, so WebView2's
+# runtime folders also get them as a dxvk.conf (webview2.write_dxvk_conf).
+DXVK_DEFAULTS = ("dxgi.enableDummyCompositionSwapchain = True", "d3d11.enableContextLock = True")
+
 class Prefix:
     """A Wine prefix driven by a specific WineBuild.
 
@@ -217,7 +222,7 @@ class Prefix:
         # many threads (Direct2D, DirectComposition, its own), and DXVK's context
         # without it corrupts its state and hangs the program.
         if "DXVK_CONFIG" not in os.environ:
-            e["DXVK_CONFIG"] = "dxgi.enableDummyCompositionSwapchain = True; d3d11.enableContextLock = True"
+            e["DXVK_CONFIG"] = "; ".join(DXVK_DEFAULTS)
         # DXVK ends each of its waits in a busy loop when ntdll tells it how
         # coarse sleeping is; JUCE waits for the next screen refresh that way
         # all the time a window is open: 40% of a core per program or plugin

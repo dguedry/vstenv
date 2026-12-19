@@ -421,6 +421,10 @@ def run(p: Prefix, prog: Program, reporter=None):
         from . import recipes, menu_colors
         if recipes.effective(p, "programs", prog.exe.rsplit("\\", 1)[-1])["desktop_menu_colors"][0] == "on": menu_colors.apply(p)
     except Exception: pass                      # colours are cosmetic: never block a launch
+    try:                                        # the runtime updates itself into a new folder between passes
+        from . import webview2
+        webview2.write_dxvk_conf(p, r)
+    except Exception: pass
     r.step(f"Starting {prog.name}")
     cwd = p.to_host(prog.workdir) if prog.workdir else None
     extra = quirks.launch_args(p, prog.name, prog.install_dir) if prog.install_dir else []

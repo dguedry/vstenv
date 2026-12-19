@@ -24,6 +24,7 @@ from pathlib import Path
 from . import paths
 from .download import fetch
 from .progress import null_reporter
+from . import wine
 from .wine import Prefix
 
 # The Evergreen *standalone* installer: the full runtime in one checksummed file,
@@ -292,6 +293,48 @@ def apply_presentation_flags(p: Prefix, reporter=None) -> int:
     (r.ok if n == len(missing) else r.fail)(", ".join(missing))
     return n
 
+# DXVK reads dxvk.conf from the current folder, and a WebView2 child process runs
+# in its runtime's folder. The GPU process gets a Windows environment of its own,
+# without the DXVK_CONFIG every program is started with (Prefix.wine_env), so
+# DXVK refused the composition swap chain there: UVI Portal's page (a composition-
+# hosted WebView2) lost its GPU process seven times, then the whole page ("GPU
+# process isn't usable. Goodbye."), and only the app's own menu bar was left on
+# black. The same options as a file beside each msedgewebview2.exe reach it.
+DXVK_CONF = "dxvk.conf"
+_DXVK_CONF_MARK = "# Written by VST Environment"
+DXVK_CONF_TEXT = (f"{_DXVK_CONF_MARK}: the options every program gets, for WebView2's own processes.\n"
+                  + "".join(f"{o}\n" for o in wine.DXVK_DEFAULTS))
+
+def runtime_dirs(p: Prefix) -> list[Path]:
+    """Folders holding a msedgewebview2.exe: each version of the installed runtime,
+    and a runtime an app brings along (a BrowserRuntime folder, up to three levels
+    under its Program Files folder)."""
+    out = set()
+    pats = ["Microsoft/EdgeWebView/Application/*/msedgewebview2.exe",
+            *(("*/" * n) + "BrowserRuntime/msedgewebview2.exe" for n in (1, 2, 3))]
+    for base in ("Program Files", "Program Files (x86)"):
+        root = p.drive_c / base
+        if not root.is_dir(): continue
+        for pat in pats:
+            out.update(f.parent for f in root.glob(pat) if f.is_file())
+    return sorted(out)
+
+def write_dxvk_conf(p: Prefix, reporter=None) -> int:
+    """Put DXVK_CONF_TEXT beside every WebView2 runtime where it is missing or out
+    of date; a dxvk.conf someone else wrote is left alone. Returns how many were written."""
+    r = null_reporter(reporter)
+    n = 0
+    for d in runtime_dirs(p):
+        f = d / DXVK_CONF
+        try: cur = f.read_text(errors="replace")
+        except FileNotFoundError: cur = None
+        except OSError: continue
+        if cur == DXVK_CONF_TEXT or (cur is not None and not cur.startswith(_DXVK_CONF_MARK)): continue
+        try: paths.write_atomic(f, DXVK_CONF_TEXT); n += 1
+        except OSError as e: r.log(f"could not write {f}: {e}")
+    if n: r.log(f"WebView2: DXVK options written beside {n} runtime folder(s)")
+    return n
+
 def needed(p: Prefix) -> bool:
     """A WebView2 program or plugin is present but no runtime is installed."""
     return not installed(p) and bool(apps_present(p) or plugins_present(p))
@@ -318,6 +361,7 @@ def install(p: Prefix, reporter=None, force=False) -> bool:
     if not installed(p):
         r.fail(f"installer exit {cp.returncode}; runtime not registered"); return False
     r.ok(p.reg_query(CLIENT_KEY).get("pv", "installed") + " (apps launch; WebView2 UI may still not render under Wine)")
+    write_dxvk_conf(p, r)
     return True
 
 def status(p: Prefix) -> dict:

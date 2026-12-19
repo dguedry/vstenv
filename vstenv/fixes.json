@@ -3,6 +3,17 @@
   "fixes": [
     {
       "names": [
+        "UVI Portal"
+      ],
+      "formats": [
+        "App"
+      ],
+      "status": "fixed",
+      "fixed_in": "0.1.286",
+      "note": "Its window stayed black apart from the Products and Troubleshooting menus: the sign-in page inside it could not start its graphics and gave up. Fixed in 0.1.286; after updating, open UVI Portal again. We checked that the sign-in page shows and takes typing, but did not sign in ourselves."
+    },
+    {
+      "names": [
         "Echolite",
         "Phoscyon 2"
       ],

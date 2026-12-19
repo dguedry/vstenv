@@ -51,6 +51,7 @@ def prepare(p: Prefix, reporter=None):
     # Also here: an update that learns of more plugins needing it reaches people who install nothing new
     _guarded(r, "Microsoft WebView2 runtime", lambda: webview2.needed(p) and webview2.install(p, r))
     _guarded(r, "WebView2 presentation flags", lambda: webview2.apply_presentation_flags(p, r))
+    _guarded(r, "WebView2 DXVK options", lambda: webview2.write_dxvk_conf(p, r))
     for v in vendors.all():
         _guarded(r, f"{v.name}: preparing", lambda v=v: v.prepare(p, r))
     # Recipes last: a person's choice, or a merged recipe, wins over detection.
@@ -179,6 +180,7 @@ def _after_change(p: Prefix, reporter=None, force=False) -> dict:
     # and a plugin (Universal Audio's) shows an error instead of its window.
     _guarded(r, "Microsoft WebView2 runtime", lambda: webview2.needed(p) and webview2.install(p, r))
     _guarded(r, "WebView2 presentation flags", lambda: webview2.apply_presentation_flags(p, r))
+    _guarded(r, "WebView2 DXVK options", lambda: webview2.write_dxvk_conf(p, r))
     _guarded(r, "Recipes", lambda: recipes.apply_all(p, r))
     _guarded(r, "Plugin DLL overrides", lambda: yabridge.write_plugin_overrides(dcomp.all_plugin_overrides(p)))
     _guarded(r, "Plugin host variables", lambda: yabridge.write_plugin_env(dcomp.all_plugin_host_env(p)))
