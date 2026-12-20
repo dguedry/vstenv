@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.290" date="2026-12-20">
+      <description>
+        <p>XLN Online Installer: separate 32-bit VST2 folder</p>
+      </description>
+    </release>
     <release version="0.1.289" date="2026-12-20">
       <description>
         <p>Ask after the DAW closes whether the plugins it used worked</p>
