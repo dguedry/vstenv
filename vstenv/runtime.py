@@ -94,6 +94,27 @@ def fonts(p: Prefix, reporter=None) -> dict:
     r.ok(f"{len(list(fdir.iterdir()))} fonts, {copied} new")
     return {"families": sorted(have), "missing": sorted(missing)}
 
+VST2_64 = r"C:\Program Files\VstPlugins"
+VST2_32 = r"C:\Program Files (x86)\VstPlugins"
+VST2_KEY_64 = r"Software\VST"
+VST2_KEY_32 = r"Software\Wow6432Node\VST"
+
+def vst2_path_changes(p: Prefix) -> dict[str, str]:
+    """{key: path} to write for the VST2 install folders. A folder already set (by the
+    user or an installer) is kept, with one exception: a 32-bit folder that is the same
+    as the 64-bit one. vstenv used to set both to VST2_64, and XLN's Online Installer
+    stops on that ("The 64-bit and 32-bit paths are the same")."""
+    from .programs import reg_sections
+    try: secs = {k.lower(): v for k, v in reg_sections((p.path / "system.reg").read_text(errors="replace")).items()}
+    except OSError: secs = {}
+    cur64 = secs.get(VST2_KEY_64.lower(), {}).get("VSTPluginsPath", "")
+    cur32 = secs.get(VST2_KEY_32.lower(), {}).get("VSTPluginsPath", "")
+    out = {}
+    if not cur64: out[VST2_KEY_64] = cur64 = VST2_64
+    if not cur32 or cur32.rstrip("\\").lower() == cur64.rstrip("\\").lower():
+        out[VST2_KEY_32] = VST2_32 if cur64.rstrip("\\").lower() != VST2_32.lower() else VST2_64
+    return out
+
 def registry(p: Prefix, reporter=None):
     r = null_reporter(reporter)
     r.step("Font substitutes and DLL overrides")
@@ -131,13 +152,12 @@ def registry(p: Prefix, reporter=None):
     # stops the raise-on-click. (A per-plugin editor is embedded by the DAW, but
     # standalone and detached editor windows hit this.)
     reg += ["", r"[HKEY_CURRENT_USER\Software\Wine\X11 Driver]", '"UseTakeFocus"="N"', ""]
-    # The default VST2 install folder. Old installers (IK's Sonik Synth, SampleTank
+    # The default VST2 install folders. Old installers (IK's Sonik Synth, SampleTank
     # standalones) ask where to put the .dll, or read this key as the default; point
-    # them at a folder yabridge already scans so the plugin is bridged with no extra
-    # step. VstPlugins is the first of yabridge.STANDARD_DIRS.
-    vst2 = r"C:\Program Files\VstPlugins"
-    for hive in (r"HKEY_LOCAL_MACHINE\Software\VST", r"HKEY_LOCAL_MACHINE\Software\Wow6432Node\VST"):
-        reg += ["", f"[{hive}]", f'"VSTPluginsPath"="{vst2}"'.replace("\\", "\\\\"), ""]
+    # them at folders yabridge already scans so the plugin is bridged with no extra
+    # step (both are in yabridge.STANDARD_DIRS).
+    for hive, path in vst2_path_changes(p).items():
+        reg += ["", f"[HKEY_LOCAL_MACHINE\\{hive}]", f'"VSTPluginsPath"="{path}"'.replace("\\", "\\\\"), ""]
     rc = p.reg_import("\r\n".join(reg), "vstenv-setup.reg")
     if rc != 0: r.fail(f"regedit exit {rc}")
     else: r.ok()

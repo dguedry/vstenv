@@ -256,6 +256,17 @@
       ],
       "status": "known",
       "note": "XLN plugins can say \"Wrong computer id\" and stay locked. XLN ties a licence to an ID it works out from this computer, mostly from its name, and the ID it saw when you authorized no longer matches. We checked what it reads under VST Environment, and nothing there changes from one day to the next. If you renamed the computer or updated its BIOS, the ID changes, as it would on Windows. To fix it: on xlnaudio.com, remove the old computer from your account, open the XLN Online Installer in VST Environment, sign in and authorize again, then restart your music program."
+    },
+    {
+      "names": [
+        "XLN Online Installer"
+      ],
+      "formats": [
+        "App"
+      ],
+      "status": "fixed",
+      "fixed_in": "0.1.290",
+      "note": "The XLN Online Installer stopped with \"The 64-bit and 32-bit paths are the same\". VST Environment had set the same VST2 folder for 64-bit and 32-bit plugins. Since 0.1.290 the 32-bit folder is C:\\Program Files (x86)\\VstPlugins, which is also bridged to your music programs. Folders you chose yourself are kept. Update, open VST Environment once, then open the XLN Online Installer again."
     }
   ]
 }

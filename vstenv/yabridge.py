@@ -22,6 +22,7 @@ STANDARD_DIRS = [
     "Program Files/Common Files/Steinberg/VST2",
     "Program Files/Common Files/VST3",
     "Program Files/Common Files/CLAP",
+    "Program Files (x86)/VstPlugins",       # the 32-bit VST2 install folder in the registry (runtime.VST2_32)
 ]
 BROAD = ("", "Program Files", "Program Files/Common Files", "Program Files (x86)")
 
