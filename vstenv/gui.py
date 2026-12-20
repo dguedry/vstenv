@@ -2048,6 +2048,9 @@ class Window(Adw.ApplicationWindow):
         self.confirm_strip.set_reveal_child(True)
     def refuse_confirm(self):
         compat.mark_confirm(no=True); self._to_confirm = []; self.confirm_strip.set_reveal_child(False)
+    def confirm_list(self, items):
+        """The list a notification sent here (afterdaw.py)."""
+        self._to_confirm = items; self.show_confirm()
     def show_confirm(self):
         """The list, ticked; what stays ticked is sent as "works"."""
         items = self._to_confirm; self.confirm_strip.set_reveal_child(False); self._to_confirm = []
@@ -2350,6 +2353,10 @@ class App(Adw.Application):
         if not getattr(self, "win", None) or self.win not in self.get_windows():
             self.win = Window(self)
         self.win.present()
+        # "Not all" on the notification after the DAW closed (afterdaw.py): its list, to untick
+        from . import afterdaw
+        found = afterdaw.take_list()
+        if found: GLib.timeout_add(1200, lambda: (self.win.confirm_list(found), False)[1])
 
     def do_open(self, files, n_files, hint):
         """A Windows installer was opened with this app (double-clicked, or

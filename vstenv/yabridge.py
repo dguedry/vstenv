@@ -525,6 +525,22 @@ if [ -z "${{DXVK_CONFIG+x}}" ]; then DXVK_CONFIG="dxgi.enableDummyCompositionSwa
 if [ -z "${{WINE_HIDE_TIMER_RESOLUTION+x}}" ]; then WINE_HIDE_TIMER_RESOLUTION=1; export WINE_HIDE_TIMER_RESOLUTION; fi
 '''
 
+# After the program that loaded the plugin closes, ask once whether the plugins it used worked
+# (afterdaw.py). The launcher only starts the app's watcher script, detached, with the pid of that
+# program (yabridge's last argument); the script keeps one watcher per program and does the rest.
+LAUNCHER_AFTER_MARK = "# vstenv: after the program that loaded plugins closes, ask whether they worked (after-daw.sh)"
+_OUR_AFTER = f'''{LAUNCHER_AFTER_MARK}
+_vstenv_after="${{XDG_DATA_HOME:-$HOME/.local/share}}/vstenv/after-daw.sh"
+if [ -n "$HOME" ] && [ -r "$_vstenv_after" ]; then
+    _vstenv_daw=
+    for _vstenv_daw in "$@"; do :; done
+    case "$_vstenv_daw" in ''|*[!0-9]*) ;; *)
+        if command -v setsid >/dev/null 2>&1; then (setsid sh "$_vstenv_after" "$_vstenv_daw" </dev/null >/dev/null 2>&1 &)
+        else (sh "$_vstenv_after" "$_vstenv_daw" </dev/null >/dev/null 2>&1 &); fi;;
+    esac
+fi
+'''
+
 def write_plugin_overrides(entries: list[tuple[str, str]]) -> Path:
     """Write the per-plugin overrides file the launcher reads (one `pattern|value` per line)."""
     PLUGIN_OVERRIDES_FILE.parent.mkdir(parents=True, exist_ok=True)
@@ -613,7 +629,7 @@ def system_installs() -> list[str]:
 def host_launchers() -> list[Path]:
     return [YAB_DIR / n for n in HOST_LAUNCHERS if (YAB_DIR / n).exists()]
 
-_BLOCKS = ((LAUNCHER_LOG_MARK, _OUR_LOG[:-len(_UPSTREAM_EXEC)]), (LAUNCHER_OVERRIDES_MARK, _OUR_OVERRIDES), (LAUNCHER_ENV_MARK, _OUR_ENV), (LAUNCHER_QUIET_MARK, _OUR_QUIET))
+_BLOCKS = ((LAUNCHER_LOG_MARK, _OUR_LOG[:-len(_UPSTREAM_EXEC)]), (LAUNCHER_OVERRIDES_MARK, _OUR_OVERRIDES), (LAUNCHER_ENV_MARK, _OUR_ENV), (LAUNCHER_QUIET_MARK, _OUR_QUIET), (LAUNCHER_AFTER_MARK, _OUR_AFTER))
 
 def _refresh_blocks(txt: str) -> str:
     """Replace a block an older app version wrote with the current text. A block
@@ -643,6 +659,8 @@ def patch_host_launcher(script: Path) -> str:
         txt = txt.replace(_UPSTREAM_EXEC, _OUR_ENV + _UPSTREAM_EXEC, 1)
     if LAUNCHER_QUIET_MARK not in txt and txt.count(_UPSTREAM_EXEC) == 1:
         txt = txt.replace(_UPSTREAM_EXEC, _OUR_QUIET + _UPSTREAM_EXEC, 1)
+    if LAUNCHER_AFTER_MARK not in txt and txt.count(_UPSTREAM_EXEC) == 1:
+        txt = txt.replace(_UPSTREAM_EXEC, _OUR_AFTER + _UPSTREAM_EXEC, 1)
     txt = _refresh_blocks(txt)
     if txt == orig: return "already"
     tmp = script.with_name(f".{script.name}.new")
@@ -657,6 +675,10 @@ def ensure_host_launchers(reporter=None) -> bool:
     ls = host_launchers()
     if not ls: r.fail(f"no yabridge-host.exe in {YAB_DIR}"); return False
     res = {l.name: patch_host_launcher(l) for l in ls}
+    try:
+        from . import afterdaw
+        afterdaw.write_script(r)                # what the launcher's after-daw block starts
+    except Exception as e: r.log(f"after-daw question: {e}")
     bad = [n for n, st in res.items() if st == "unrecognised"]
     if bad: r.fail(f"{', '.join(bad)}: not the winegcc launcher this app knows -- plugins would run with the host's wine"); return False
     (r.ok if "patched" in res.values() else r.skip)(", ".join(f"{n} {st}" for n, st in res.items()))

@@ -419,12 +419,12 @@ CONFIRM_MAX = 60         # items in one question
 SESSION_GAP = 60         # loads less than this many seconds apart belong together
 SCAN_SIZE = 8            # this many different plugins together is a DAW looking for plugins, not somebody playing
 
-def used(log_dir: Path | None = None) -> set[tuple[str, str]]:
-    """(format, lower name) of the plugins that were loaded to be used. A DAW's scan loads every
-    plugin within seconds and says nothing about whether one works (14 to 54 at a time here,
-    where real sessions load one or two); those loads are left out."""
+def used(log_dir: Path | None = None, since: float = 0) -> set[tuple[str, str]]:
+    """(format, lower name) of the plugins that were loaded to be used (at or after `since`). A DAW's
+    scan loads every plugin within seconds and says nothing about whether one works (14 to 54 at a
+    time here, where real sessions load one or two); those loads are left out."""
     loads = sorted((t, e["format"], _name(path, e["format"]).lower())
-                   for path, e in _seen(log_dir or paths.LOGS).items() for t in e["times"])
+                   for path, e in _seen(log_dir or paths.LOGS).items() for t in e["times"] if t >= since)
     out: set[tuple[str, str]] = set(); group: set[tuple[str, str]] = set(); last = None
     for t, fmt, name in loads + [(float("inf"), "", "")]:
         if last is not None and t - last >= SESSION_GAP:

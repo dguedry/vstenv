@@ -620,6 +620,13 @@ def cmd_changelog(a):
     rels = changelog.releases()
     print(changelog.as_text(rels[:a.n] if a.n else rels), end="")
 
+def cmd_after_daw(a):
+    from . import afterdaw
+    if wine.installed_build() is None: return
+    p = _prefix()
+    if not p.exists: return
+    print(afterdaw.run(p, a.since, a.by))
+
 def cmd_updates(a):
     from . import checkin, selfupdate, __version__
     state = getattr(a, "state", None)
@@ -708,6 +715,8 @@ def main(argv=None):
     s.add_argument("-n", type=int, default=0, help="only the newest N versions"); s.set_defaults(f=cmd_changelog)
     s = sp.add_parser("updates", help="the once-a-day check for a newer version (on unless turned off; it also counts this computer): on | off | check | install")
     s.add_argument("state", nargs="?", choices=["on", "off", "check", "install"], help="omit to show the current setting"); s.set_defaults(f=cmd_updates)
+    s = sp.add_parser("after-daw", help="(started by the plugin host launcher when the program that loaded plugins closes) ask once whether they worked")
+    s.add_argument("--since", type=float, required=True); s.add_argument("--by", default=""); s.set_defaults(f=cmd_after_daw)
     s = sp.add_parser("count", help="the old name of `updates`")
     s.add_argument("state", nargs="?", choices=["on", "off"]); s.set_defaults(f=cmd_updates)
     s = sp.add_parser("scripts", help="PowerShell scripts of Windows programs that this app did not understand: show | send | on | off (send new ones by itself)")
