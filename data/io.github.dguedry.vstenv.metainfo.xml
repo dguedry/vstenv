@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.289" date="2026-12-20">
+      <description>
+        <p>Ask after the DAW closes whether the plugins it used worked</p>
+      </description>
+    </release>
     <release version="0.1.288" date="2026-12-20">
       <description>
         <p>Failure prompt can turn on automatic logs; far-behind versions say so and ask every few days</p>
