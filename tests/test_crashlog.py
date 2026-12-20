@@ -123,3 +123,55 @@ class SufficientTest(unittest.TestCase):
 
 
 if __name__ == "__main__": unittest.main()
+
+
+class HelperCrashTest(unittest.TestCase):
+    """A helper a program starts (a plugin scanner) crashed with its output going nowhere: tools/crashout
+    keeps the report in drive_c/windows/vstenv-crashes, and the program's log carries it (found 2026-12-19)."""
+    def setUp(self):
+        self.t = tempfile.TemporaryDirectory(); root = Path(self.t.name)
+        self.p = SimpleNamespace(drive_c=root / "c"); self.logs = root / "logs"; self.logs.mkdir()
+        self.crashes = root / "c" / crashlog.CRASH_DIR; self.crashes.mkdir(parents=True)
+
+    def tearDown(self): self.t.cleanup()
+
+    def keep(self, name, chain, module="scanned.vst3", age=0):
+        f = self.crashes / name; f.write_text(f"crashed: {chain}\nWineDbg attached to pid 0160\n" + dump(module).split("\n", 1)[1])
+        if age: os.utime(f, (time.time() - age, time.time() - age))
+        return f
+
+    def test_the_chain_names_the_crashed_program_first(self):
+        self.assertEqual(crashlog.chain("crashed: GPScanner.exe pid 352 < Gig Performer 5.exe pid 344 < start.exe pid 30\n"),
+                         ["gpscanner.exe", "gig performer 5.exe", "start.exe"])
+        self.assertEqual(crashlog.chain("crashed: (process gone)\n"), [])
+
+    def test_only_the_programs_own_line_of_descent(self):
+        self.keep("1-GPScanner.exe-352.txt", "GPScanner.exe pid 352 < GigPerformer5.exe pid 344 < start.exe pid 30")
+        self.keep("2-other.exe-9.txt", "other.exe pid 9 < explorer.exe pid 8")
+        got = crashlog.reports_for(self.p, r"C:\Program Files\Gig Performer 5\GigPerformer5.exe")
+        self.assertEqual([w for _, w, _ in got], ["gpscanner.exe"])
+        self.assertEqual(crashlog.reports_for(self.p, "GigPerformer5.exe", since=time.time() + 60), [])
+
+    def test_the_program_log_carries_the_helpers_report(self):
+        (self.logs / "program-GigPerformer5.log").write_text("wine: Unhandled page fault ... starting debugger...\n== ended after 400 s, exit code 0\n")
+        self.keep("1-GPScanner.exe-352.txt", "GPScanner.exe pid 352 < GigPerformer5.exe pid 344")
+        self.keep("0-GPScanner.exe-12.txt", "GPScanner.exe pid 12 < GigPerformer5.exe pid 10", module="before.vst3", age=3 * 3600)
+        log = compat.crash_log("App", "Gig Performer 5", self.logs, exe=r"C:\x\GigPerformer5.exe", p=self.p)
+        self.assertIn("crash report of gpscanner.exe, which it started", log)
+        self.assertIn("scanned.vst3 (+0x1399)", log)
+        self.assertNotIn("before.vst3", log)                   # a crash from before this run is not its
+        self.assertNotIn("ntdll", log)                          # condensed like the rest
+        self.assertNotIn("(+0x1399)", compat.crash_log("App", "Gig Performer 5", self.logs, exe=r"C:\x\GigPerformer5.exe"))
+
+    def test_its_own_crash_is_not_told_twice(self):
+        (self.logs / "program-Prog.log").write_text(dump("prog.exe") + "== ended after 3 s, exit code 5\n")
+        self.keep("1-Prog.exe-5.txt", "Prog.exe pid 5 < start.exe pid 4", module="prog.exe")
+        log = compat.crash_log("App", "Prog", self.logs, exe="Prog.exe", p=self.p)
+        self.assertEqual(log.count("Backtrace:"), 1); self.assertNotIn("kept apart", log)
+
+    def test_old_and_surplus_reports_go(self):
+        for i in range(crashlog.KEEP_FILES + 5): self.keep(f"{i:03}-x.exe-1.txt", "x.exe pid 1", age=1000 - i)
+        self.keep("old-x.exe-1.txt", "x.exe pid 1", age=(crashlog.KEEP_DAYS + 1) * 86400)
+        crashlog.prune(self.p)
+        left = sorted(f.name for f in self.crashes.glob("*.txt"))
+        self.assertEqual(len(left), crashlog.KEEP_FILES); self.assertEqual(left[0], "005-x.exe-1.txt")

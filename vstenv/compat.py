@@ -613,7 +613,7 @@ LOG_LIMIT = 60000        # characters of a plugin's log that may go with a "does
 LOG_SECTIONS = 3         # its last few starts
 _SECTION = re.compile(r"^== \S+ \S+ pid \d+: (VST2|VST3|CLAP) (.+)$")
 
-def crash_log(fmt: str, name: str, log_dir: Path | None = None, exe: str | None = None) -> str:
+def crash_log(fmt: str, name: str, log_dir: Path | None = None, exe: str | None = None, p=None) -> str:
     """What the plugin hosts wrote the last few times they loaded this plugin, with the person's
     name, folders, e-mail addresses and serials removed (report.scrub): what a "does not work" answer
     may carry, if the person says so. For a program ("App"), what Wine wrote the last two times it was
@@ -622,11 +622,23 @@ def crash_log(fmt: str, name: str, log_dir: Path | None = None, exe: str | None 
     if fmt == "App":
         if not exe: return ""
         from . import programs
-        base = programs.program_log_name(exe); parts = []
+        base = programs.program_log_name(exe); parts = []; since = None
         for f in (base + ".1", base):                    # the launch before, then the last one
-            try: parts.append(f"== {f}\n" + crashlog.condense((log_dir / f).read_text(encoding="utf-8", errors="replace")[-10 * LOG_LIMIT:]))
+            try:
+                text = (log_dir / f).read_text(encoding="utf-8", errors="replace")[-10 * LOG_LIMIT:]
+                parts.append(f"== {f}\n" + crashlog.condense(text))
+                if since is None: since = _run_start(log_dir / f, text)
             except OSError: continue
         if not parts: return ""
+        if p is not None:
+            # a helper it started (a plugin scanner) crashed with its output going to the program or nowhere:
+            # the report reached only the crash folder (tools/crashout)
+            own = "".join(parts)
+            for when, who, text in crashlog.reports_for(p, exe, since or 0)[-3:]:
+                itself = who == exe.replace("/", "\\").rsplit("\\", 1)[-1].lower()
+                if itself and "Backtrace:" in own: continue          # already in its own log
+                head = "its crash report, kept apart" if itself else f"crash report of {who}, which it started"
+                parts.append(f"\n== {head} ({_ago(when)})\n" + crashlog.condense(text)[:LOG_LIMIT // 3])
         from . import report
         text = report.scrub("".join(parts))
         return "".join(c if c.isprintable() or c in "\n\t" else " " for c in text)[-LOG_LIMIT:]
@@ -660,6 +672,15 @@ def crash_log(fmt: str, name: str, log_dir: Path | None = None, exe: str | None 
     text = report.scrub(crashlog.condense(text))
     text = "".join(c if c.isprintable() or c in "\n\t" else " " for c in text)
     return text[-LOG_LIMIT:]
+
+def _run_start(f: Path, text: str) -> float:
+    """When the launch that wrote this program log began: its last write less how long it ran,
+    0 when it has not ended: still running, its start is unknown (the crash folder keeps 30 days)."""
+    try: mtime = f.stat().st_mtime
+    except OSError: return 0
+    m = None
+    for m in re.finditer(r"^== ended after (\d+) s", text, re.M): pass
+    return mtime - int(m.group(1)) - 5 if m else 0
 
 def _crashes(log_dir: Path) -> list[tuple[str, set[str]]]:
     """Wine's crash reports in the plugin hosts' logs, oldest first: (report, the vendor's modules loaded then)."""
@@ -926,7 +947,7 @@ def problem_log(p, fmt: str, name: str, exe: str | None = None, log_dir: Path | 
     try: files = own_log_files(p, fmt, name, exe, log_dir)
     except Exception as e: files = f"(its log files unavailable: {str(e)[:100]})\n"
     if files: head += "\n" + files
-    try: own = crash_log(fmt, name, log_dir, exe=exe)
+    try: own = crash_log(fmt, name, log_dir, exe=exe, p=p)
     except Exception: own = ""
     if fmt == "App" and not own and _vendors_of(p, fmt, name, exe):
         # a vendor's manager is started by vstenv's launcher, which keeps Wine's output as <slug>-launch.log
@@ -941,7 +962,7 @@ def problem_log(p, fmt: str, name: str, exe: str | None = None, log_dir: Path | 
         from . import report
         for v in _vendors_of(p, fmt, name, exe):
             for x in v.manager_exe_names():
-                t = crash_log("App", v.manager_name or "", log_dir, exe=x)
+                t = crash_log("App", v.manager_name or "", log_dir, exe=x, p=p)
                 if t: own += f"(not started from VST Environment; this is {v.manager_name}'s log, which may have opened it)\n" + t; break
     if fmt == "App" and not own:
         own = "(no log of its own: it was not started from VST Environment's Run button since 2026-12-13)\n"

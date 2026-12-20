@@ -34,6 +34,8 @@ DEBUGGER = rf"C:\windows\{EXE} %ld %ld"                # not system32: a 32-bit 
 WINES_OWN = "winedbg --auto %ld %ld"
 DEBUG_KEYS = tuple(rf"HKLM\Software\{x}Microsoft\Windows NT\CurrentVersion\AeDebug" for x in ("", "Wow6432Node\\"))
 KEY = r"HKCU\Software\Wine\WineDbg"
+CRASH_DIR = "windows/vstenv-crashes"   # under drive_c: every report, also of helper processes whose output reached no log
+KEEP_FILES, KEEP_DAYS = 50, 30
 DEBUG = "fixme-all"                  # errors are written, the chatter about unimplemented details is not
 MAX_LOG = 20_000_000                 # a program repeating one error must not fill the disk
 KEEP = 2_000_000                     # what stays of a log that reached it: the end
@@ -50,6 +52,7 @@ def apply(p, reporter=None) -> bool:
     changed = not re.fullmatch(r"(dword:|0x)?0+", now)
     if changed: p.reg_add(KEY, "ShowCrashDialog", "0", "REG_DWORD")
     changed = _windowed_too(p) or changed
+    prune(p)
     (r.ok if changed else lambda: r.skip("already"))(); return changed
 
 
@@ -87,6 +90,49 @@ def watch(proc, out, sleep=time.sleep, now=time.monotonic) -> threading.Thread:
             try: out.close()
             except OSError: pass
     t = threading.Thread(target=work, daemon=True, name="program-log"); t.start(); return t
+
+
+# ---- the reports kept as files (tools/crashout) ----
+_CHAIN = re.compile(r"^crashed: (.*)$", re.M)
+_LINK = re.compile(r"(.+?) pid \d+$")
+
+
+def prune(p, now=time.time):
+    """The crash folder keeps the newest KEEP_FILES reports of the last KEEP_DAYS days."""
+    if getattr(p, "drive_c", None) is None: return
+    d = p.drive_c / CRASH_DIR
+    try: files = sorted((f.stat().st_mtime, f) for f in d.glob("*.txt"))
+    except OSError: return
+    old = now() - KEEP_DAYS * 86400
+    for i, (mtime, f) in enumerate(files):
+        if mtime < old or i < len(files) - KEEP_FILES:
+            try: f.unlink()
+            except OSError: pass
+
+
+def chain(text: str) -> list[str]:
+    """The crashed program and the ones that started it, lower-case file names, the crashed one first."""
+    m = _CHAIN.search(text[:2000])
+    if not m: return []
+    return [x.group(1).strip().lower() for part in m.group(1).split(" < ") if (x := _LINK.match(part.strip()))]
+
+
+def reports_for(p, exe: str, since: float = 0) -> list[tuple[float, str, str]]:
+    """Kept reports of crashes in `exe` or in a program it started (directly or further down),
+    written at or after `since`, oldest first: (when, the crashed program's name, the report)."""
+    name = exe.replace("/", "\\").rsplit("\\", 1)[-1].lower()
+    out = []
+    try: files = list((p.drive_c / CRASH_DIR).glob("*.txt"))
+    except OSError: return []
+    for f in files:
+        try:
+            st = f.stat()
+            if st.st_mtime < since: continue
+            with open(f, encoding="utf-8", errors="replace") as fh: text = fh.read(4_000_000)
+        except OSError: continue
+        c = chain(text)
+        if c and name in c: out.append((st.st_mtime, c[0], text))
+    return sorted(out)
 
 
 # ---- reading and shortening winedbg's report ----
