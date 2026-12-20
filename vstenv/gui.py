@@ -658,8 +658,14 @@ class Window(Adw.ApplicationWindow):
             elif self._update["installing"]:
                 b.set_title(f"Installing VST Environment {latest}…"); b.set_button_label(None)
             else:
-                b.set_title(f"VST Environment {latest} is out.")
+                behind = checkin.releases_behind(latest)
+                b.set_title(f"VST Environment {latest} is out. This one is {behind} releases behind: it misses fixes for plugins and programs that crash or will not open."
+                            if behind >= checkin.FAR_BEHIND else f"VST Environment {latest} is out.")
                 b.set_button_label("Install…" if selfupdate.can_install() else "Download…")
+                # far behind: the banner alone goes unnoticed (some computers sat 30 releases back), so now and then it asks
+                if (behind >= checkin.FAR_BEHIND and selfupdate.can_install() and not self.busy and not compat.should_ask()
+                        and not getattr(self, "_reminding", False) and checkin.remind_due()):
+                    self._reminding = True; GLib.timeout_add_seconds(5, lambda: (self.update_pressed(), setattr(self, "_reminding", False), False)[-1])
             b.set_revealed(True)
         ui(go)
     def update_pressed(self):
@@ -2081,6 +2087,11 @@ class Window(Adw.ApplicationWindow):
         box.append(Gtk.Label(label="The address is used for that one email, then deleted.", xalign=0, wrap=True, css_classes=["dim-label", "caption"]))
         see = Gtk.Button(label="Gathering the log…", css_classes=["flat"], sensitive=False); box.append(see)
         see.connect("clicked", lambda *_: self._show_text(f"{x['name']}: the log that would be sent", found["log"]))
+        # who said no to sharing at the start may still want this to go by itself, having just seen what goes
+        always = Gtk.CheckButton(label="From now on, send such logs without asking")
+        box.append(always)
+        box.append(Gtk.Label(label="Only the log of something that crashed or would not open. Health → Send the log when something fails turns it off again.",
+                             xalign=0, wrap=True, css_classes=["dim-label", "caption"]))
         d.set_extra_child(box)
         d.add_response("cancel", "Cancel"); d.add_response("send", "Send")
         d.set_response_appearance("send", Adw.ResponseAppearance.SUGGESTED); d.set_close_response("cancel"); d.set_response_enabled("send", False)
@@ -2094,6 +2105,9 @@ class Window(Adw.ApplicationWindow):
             ui(lambda: (found.update(log=text), see.set_label("See the log first…"), see.set_sensitive(True), ready()))
         def picked(_d, r):
             if r != "send": return
+            if always.get_active():
+                compat.set_logs_enabled(True); compat.mark_offered(x, compat.LOGS_SENT)     # this one goes with the answer below
+                if hasattr(self, "logs_switch"): self.logs_switch.set_active(True)
             email = mail.get_text().strip(); said = saw.get_text().strip()
             note = x["what"].removeprefix(x["name"]).strip() + (f": {said}" if said else "")
             def work():

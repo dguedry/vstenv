@@ -79,6 +79,35 @@ def update_available() -> bool:
     return enabled() and is_newer(latest()[0], __version__)
 
 
+FAR_BEHIND = 10                                    # releases: from here the app says so, and asks now and then
+REMINDED = paths.CONFIG / "update-reminded"        # the day the app last asked by itself
+
+
+def releases_behind(candidate: str, current: str | None = None) -> int:
+    """How many releases `current` is behind `candidate` (0.1.287 vs 0.1.254: 33); 0 when it is not."""
+    current = current or __version__
+    if not is_newer(candidate, current): return 0
+    a = [int(x) if x.isdigit() else 0 for x in candidate.strip().lstrip("vV").split(".")]
+    b = [int(x) if x.isdigit() else 0 for x in (current or "").strip().lstrip("vV").split(".")]
+    if a[:-1] != b[:-1] or len(a) != len(b): return 99
+    return a[-1] - b[-1]
+
+
+def remind_due(days: int = 3, today=None) -> bool:
+    """Far behind and not asked in the last few days: the app asks once by itself, and remembers the day."""
+    if not update_available() or releases_behind(latest()[0]) < FAR_BEHIND: return False
+    import datetime
+    today = today or datetime.date.today()
+    try:
+        last = datetime.date.fromisoformat(REMINDED.read_text().strip())
+        if (today - last).days < days: return False
+    except (OSError, ValueError): pass
+    try:
+        REMINDED.parent.mkdir(parents=True, exist_ok=True); REMINDED.write_text(today.isoformat() + "\n")
+    except OSError: return False           # better never than every time
+    return True
+
+
 def first_time() -> bool:
     """True once: before the first check, so the app can say that it looks and where to stop it."""
     if SAID.exists() or not enabled(): return False

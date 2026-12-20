@@ -140,6 +140,37 @@ class CheckInTest(unittest.TestCase):
         self.assertFalse(checkin.is_newer("garbage", "0.1.1"))
 
 
+class FarBehindTest(unittest.TestCase):
+    """Some computers sat 30 releases back with the banner showing: from FAR_BEHIND the app says so and asks every few days."""
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.p = [mock.patch.object(checkin, "REMINDED", self.tmp / "config/update-reminded"),
+                  mock.patch.object(checkin, "update_available", lambda: True),
+                  mock.patch.object(checkin, "latest", lambda: (self.latest, checkin.RELEASES))]
+        for x in self.p: x.start()
+
+    def tearDown(self):
+        for x in self.p: x.stop()
+
+    def test_how_far(self):
+        self.assertEqual(checkin.releases_behind("0.1.287", "0.1.254"), 33)
+        self.assertEqual(checkin.releases_behind("0.1.287", "0.1.287"), 0)
+        self.assertEqual(checkin.releases_behind("0.1.280", "0.1.287"), 0)
+        self.assertEqual(checkin.releases_behind("0.2.1", "0.1.287"), 99)
+
+    def test_asks_every_few_days_only_when_far_behind(self):
+        import datetime
+        d = datetime.date(2026, 12, 20)
+        with mock.patch.object(checkin, "__version__", "0.1.280"):
+            self.latest = "0.1.287"; self.assertFalse(checkin.remind_due(today=d))        # 7 behind: the banner is enough
+            self.latest = "0.1.289"; self.assertFalse(checkin.remind_due(today=d))        # 9
+            self.latest = "0.1.290"
+            self.assertTrue(checkin.remind_due(today=d))
+            self.assertFalse(checkin.remind_due(today=d))
+            self.assertFalse(checkin.remind_due(today=d + datetime.timedelta(days=2)))
+            self.assertTrue(checkin.remind_due(today=d + datetime.timedelta(days=3)))
+
+
 class SelfUpdateTest(unittest.TestCase):
     def test_installation_from_the_app_path(self):
         self.assertEqual(selfupdate.installation("[Instance]\napp-path=/home/u/.local/share/flatpak/app/x/files\n"), "user")
