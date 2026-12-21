@@ -434,6 +434,44 @@ def overrides_key(exe_name: str) -> str:
     return rf"HKCU\Software\Wine\AppDefaults\{exe_name}\DllOverrides"
 
 
+# A program that imports these itself cannot start with d3d11 and dxgi disabled: the loader
+# stops it at once with exit 53 (SINE Player and Splice INSTRUMENT, both JUCE 8, after a person
+# picked "No Direct3D 11" in Troubleshoot, 2026-12-21). d2d1 and dcomp load dxgi in turn.
+_NEEDS_D3D11 = {"d3d11.dll", "dxgi.dll", "d2d1.dll", "dcomp.dll", "d3d10.dll", "d3d10_1.dll", "d3d10core.dll"}
+
+def needs_d3d11(exe_path) -> bool:
+    """Whether the program imports Direct3D 11 (or what loads it) in its import table."""
+    if exe_path is None: return False
+    from . import pe
+    try: return bool(_NEEDS_D3D11 & set(pe.imports(Path(exe_path))))
+    except Exception: return False
+
+
+def drop_impossible_gdi(p: Prefix, exe_name: str, exe_path, reporter=None) -> bool:
+    """Undo "No Direct3D 11" for a program that cannot start without it: forget the
+    person's choice (it can only stop the program), take the disabled DLLs out and put
+    back what detection finds. True when something changed."""
+    if exe_path is None or not needs_d3d11(exe_path): return False
+    from . import dcomp, fmx
+    changed = False
+    mine = choices(p)["programs"].get(exe_name, {})
+    if mine.get("rendering") == "gdi": set_choice(p, "programs", exe_name, record=False, rendering="auto"); changed = True
+    cur = {}
+    try: cur = p.reg_query(overrides_key(exe_name))
+    except Exception: pass
+    if any(cur.get(d) == "disabled" for d in _D3D):
+        for d in _D3D:
+            if d in cur: p.reg_delete_value(overrides_key(exe_name), d)
+        changed = True
+        try:
+            if fmx.is_fmx(Path(exe_path)): fmx.apply(p, exe_name)
+            elif dcomp.imports_dcomp(Path(exe_path)): dcomp.apply_program_overrides(p, [exe_name])
+        except Exception: pass
+    if changed:
+        r = null_reporter(reporter); r.step(f"{exe_name}: No Direct3D 11 taken back"); r.ok("it needs Direct3D 11 to start")
+    return changed
+
+
 def apply_program(p: Prefix, exe_name: str, settings: dict, reporter=None, exe_path: Path | None = None) -> list[str]:
     """Write a program's settings to the registry. 'auto' for rendering removes
     the per-exe Direct3D values and lets detection put back what it finds, when
@@ -441,10 +479,14 @@ def apply_program(p: Prefix, exe_name: str, settings: dict, reporter=None, exe_p
     from . import unmanaged, webview2, dcomp, fmx
     r = null_reporter(reporter); done = []
     rend = settings.get("rendering", "auto")
+    if rend == "gdi" and needs_d3d11(exe_path):
+        if drop_impossible_gdi(p, exe_name, exe_path, r): done.append("rendering=auto (it needs Direct3D 11)")
+        rend = None                                   # nothing more to do for rendering
     cur = {}
     try: cur = p.reg_query(overrides_key(exe_name))
     except Exception: pass
-    if rend != "auto":
+    if rend is None: pass
+    elif rend != "auto":
         want = _PROGRAM_RENDERING[rend]
         if any(cur.get(d) != v for d, v in want.items()):
             for d, v in want.items(): p.reg_add(overrides_key(exe_name), d, v)
@@ -510,11 +552,17 @@ def apply_all(p: Prefix, reporter=None) -> list[str]:
     through plugin_overrides() into the host launcher's file instead."""
     r = null_reporter(reporter); done = []
     mine, theirs = choices(p)["programs"], table()["programs"]
+    exes = {}
+    if any(s.get("rendering") == "gdi" for s in list(mine.values()) + list(theirs.values())):
+        try:
+            from . import programs
+            exes = {pr.exe.rsplit("\\", 1)[-1]: p.to_host(pr.exe) for pr in programs.installed(p) if pr.exe}
+        except Exception: pass
     for exe_name in sorted(set(mine) | set(theirs)):
         settings = dict(theirs.get(exe_name, {})); settings.update(mine.get(exe_name, {}))
         settings = {k: v for k, v in settings.items() if k in KNOBS["programs"]}
         try:
-            for what in apply_program(p, exe_name, settings, r): done.append(f"{exe_name}: {what}")
+            for what in apply_program(p, exe_name, settings, r, exes.get(exe_name)): done.append(f"{exe_name}: {what}")
         except Exception as e:
             r.step(f"Recipe for {exe_name}"); r.fail(str(e)[:80])
     return done

@@ -120,6 +120,26 @@ class ApplyTest(unittest.TestCase):
             recipes.apply_program(p, "Fmx.exe", {}, exe_path=exe)
             self.assertEqual(p.values[key].get("d3d11"), "disabled")     # fmx's detection put its value back
 
+    def test_no_direct3d_is_never_given_to_a_program_that_imports_it(self):
+        # SINE Player and Splice INSTRUMENT died at once (exit 53) after a person picked it
+        with tempfile.TemporaryDirectory() as tmp:
+            p = FakePrefix(tmp); key = recipes.overrides_key("SINE Player.exe"); exe = Path(tmp) / "SINE Player.exe"
+            exe.write_bytes(b"MZ")
+            recipes.set_choice(p, "programs", "SINE Player.exe", rendering="gdi")
+            p.reg_add(key, "d3d11", "disabled"); p.reg_add(key, "dxgi", "disabled")   # what an earlier version wrote
+            with mock.patch("vstenv.pe.imports", return_value=["kernel32.dll", "d2d1.dll", "dcomp.dll"]), \
+                 mock.patch("vstenv.dcomp.imports_dcomp", return_value=False):
+                self.assertTrue(recipes.needs_d3d11(exe))
+                done = recipes.apply_program(p, "SINE Player.exe", {"rendering": "gdi"}, exe_path=exe)
+                self.assertEqual(done, ["rendering=auto (it needs Direct3D 11)"])
+                self.assertNotIn("disabled", p.values[key].values())
+                self.assertNotIn("SINE Player.exe", recipes.choices(p)["programs"])     # the choice is forgotten
+                self.assertFalse(recipes.drop_impossible_gdi(p, "SINE Player.exe", exe))  # and stays so
+            with mock.patch("vstenv.pe.imports", return_value=["kernel32.dll", "gdiplus.dll"]):
+                self.assertFalse(recipes.needs_d3d11(exe))                    # a FireMonkey program still gets it
+                recipes.apply_program(p, "SINE Player.exe", {"rendering": "gdi"}, exe_path=exe)
+                self.assertEqual(p.values[key]["dxgi"], "disabled")
+
     def test_window_manager_and_browser_knobs(self):
         with tempfile.TemporaryDirectory() as tmp:
             p = FakePrefix(tmp)

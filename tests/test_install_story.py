@@ -82,6 +82,19 @@ class InstallStoryTest(unittest.TestCase):
         with mock.patch.object(vendors, "all", return_value=[NativeInstruments()]):
             self.assertEqual(compat.install_story(self.p, "App", "Arturia Software Center", exe, self.logs), "")
 
+    def test_a_plugin_in_common_files_gets_only_its_makers_logs(self):
+        # UJAM Virtual Pianist's report carried a Massive X tuning table: "Common Files" matched
+        # every maker's folder there, and "Pelog2 MT.txt" looked like a log
+        tables = self.p.path / "drive_c/Program Files/Common Files/Native Instruments/Massive X/Harmonizations"
+        tables.mkdir(parents=True); (tables / "(7) Pelog2 MT CZ-1b2b.txt").write_text("-5.115\n0\n")
+        nilog = tables.parent / "NI.log"; nilog.write_text("not theirs")
+        ujam = self.p.path / "drive_c/ProgramData/UJAM/Virtual Pianist"; ujam.mkdir(parents=True)
+        (ujam / "PluginLog.txt").write_text("asset provider gone\n")
+        exe = "C:\\Program Files\\Common Files\\VST2\\UJAM\\VirtualPianist.dll"
+        text = compat.own_log_files(self.p, "VST2", "UJAM Virtual Pianist", exe, self.logs)
+        self.assertIn("asset provider gone", text)
+        self.assertNotIn("5.115", text); self.assertNotIn("not theirs", text)
+
 
 if __name__ == "__main__":
     unittest.main()

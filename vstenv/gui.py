@@ -223,7 +223,9 @@ class TroubleshootDialog(Adw.Dialog):
         g = Adw.PreferencesGroup(description=recipes.UNNECESSARY + (" Changes apply the next time the program starts."
                                                                      if kind == "programs" else " Changes apply the next time your DAW loads the plugin."))
         self.rows = {}
-        self.rows["rendering"] = self._combo(g, "Direct3D", _RENDERING_LABELS, recipes.RENDERING_TEXT, eff["rendering"])
+        rendering = dict(_RENDERING_LABELS)
+        if kind == "programs" and recipes.needs_d3d11(exe_path): rendering.pop("gdi")   # it would not start (exit 53)
+        self.rows["rendering"] = self._combo(g, "Direct3D", rendering, recipes.RENDERING_TEXT, eff["rendering"])
         if kind == "plugins":
             self.rows["hide_wine"] = self._combo(g, "Hide Wine from the plugin", _TRI_LABELS, _HIDE_WINE_TEXT, eff["hide_wine"])
             self.rows["force_dnd"] = self._combo(g, "Fix dropping files onto the plugin", _TRI_LABELS, _DND_TEXT, eff["force_dnd"])

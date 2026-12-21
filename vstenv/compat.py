@@ -876,7 +876,8 @@ OWN_FILES_LIMIT = 12000   # characters of the logs a program or plugin writes it
 _GENERIC = {"program", "files", "common", "vst3", "vst2", "vst", "clap", "vstplugins", "plugins", "plugin", "steinberg",
             "audio", "software", "music", "sound", "studio", "users", "public", "documents", "appdata", "local",
             "roaming", "programdata", "windows", "system32", "drive_c", "bit", "x86", "x64", "the", "free", "editor"}
-_LOG_FILE = re.compile(r"(\.log|log[^/\\]*\.txt|\.log\.txt)$", re.I)
+# "log" starts a word ("App log.txt", "AppLog.txt", "LOG_2.txt"), not "Pelog2 MT.txt" (a tuning table)
+_LOG_FILE = re.compile(r"((?i:\.log)|(?:^|(?<=[^A-Za-z])|(?<=[a-z])(?=L))(?:log|Log|LOG)[^/\\]*(?i:\.txt))$")
 _SKIP_DIRS = re.compile(r"ebwebview|webview2|cache|crashpad|gpucache|code cache|service worker|blob_storage|indexeddb|"
                         r"session storage|local storage|leveldb|_cookies", re.I)
 
@@ -892,7 +893,8 @@ def _vendor_words(fmt: str, name: str, exe: str | None, log_dir: Path) -> set[st
             except Exception: continue
     first = name.split()[0] if name.split() else ""
     words = {x.lower() for x in parts[-4:] + [first] if len(x) >= 4}
-    return {w for w in words if w not in _GENERIC and not re.fullmatch(r"[a-z]:|.*\.(vst3|dll|clap|exe)", w)}
+    # "Common Files" is generic too: every word of the folder name must not be
+    return {w for w in words if not set(re.findall(r"[a-z0-9_]+", w)) <= _GENERIC and not re.fullmatch(r"[a-z]:|.*\.(vst3|dll|clap|exe)", w)}
 
 def own_log_files(p, fmt: str, name: str, exe: str | None = None, log_dir: Path | None = None) -> str:
     """The log files the program, plugin or its maker's helper apps write themselves (Arturia's
@@ -931,7 +933,7 @@ def own_log_files(p, fmt: str, name: str, exe: str | None = None, log_dir: Path 
             with open(fp, "rb") as fh:
                 size = fh.seek(0, 2); fh.seek(max(0, size - 3000)); t = fh.read().decode("utf-8", "replace")
         except OSError: continue
-        out.append(f"-- {fp.relative_to(p.drive_c)} ({time.strftime('%Y-%m-%d %H:%M', time.localtime(mtime))})\n" + t.split("\n", 1)[-1])
+        out.append(f"-- {fp.relative_to(p.drive_c)} ({time.strftime('%Y-%m-%d %H:%M', time.localtime(mtime))})\n" + (t.split("\n", 1)[-1] if size > 3000 else t))   # a cut first line only
     from . import report
     text = report.scrub("== log files it writes itself (newest last)\n" + "\n".join(out))
     return _tail_lines("".join(c if c.isprintable() or c in "\n\t" else " " for c in text), OWN_FILES_LIMIT) + "\n"

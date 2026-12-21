@@ -432,6 +432,10 @@ def run(p: Prefix, prog: Program, reporter=None):
     if prog.install_dir: quirks.apply(p, prog.name, prog.install_dir, r)
     try: fmx.apply_if_fmx(p, p.to_host(prog.exe), r)      # a FireMonkey GUI draws right only with GDI+
     except Exception: pass
+    try:                                        # "No Direct3D 11" stops a program that imports it (exit 53)
+        from . import recipes
+        recipes.drop_impossible_gdi(p, prog.exe.rsplit("\\", 1)[-1], p.to_host(prog.exe), r)
+    except Exception: pass
     try:
         from . import recipes, menu_colors
         if recipes.effective(p, "programs", prog.exe.rsplit("\\", 1)[-1])["desktop_menu_colors"][0] == "on": menu_colors.apply(p)

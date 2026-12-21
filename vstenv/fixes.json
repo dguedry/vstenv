@@ -267,6 +267,18 @@
       "status": "fixed",
       "fixed_in": "0.1.290",
       "note": "The XLN Online Installer stopped with \"The 64-bit and 32-bit paths are the same\". VST Environment had set the same VST2 folder for 64-bit and 32-bit plugins. Since 0.1.290 the 32-bit folder is C:\\Program Files (x86)\\VstPlugins, which is also bridged to your music programs. Folders you chose yourself are kept. Update, open VST Environment once, then open the XLN Online Installer again."
+    },
+    {
+      "names": [
+        "SINE Player",
+        "Splice INSTRUMENT"
+      ],
+      "formats": [
+        "App"
+      ],
+      "status": "fixed",
+      "fixed_in": "0.1.293",
+      "note": "After choosing \"No Direct3D 11\" under Troubleshoot, the program closed at once without a window. These programs cannot start without Direct3D 11. Since 0.1.293 VST Environment no longer offers that choice for such programs, and takes it back if it was chosen. Update and open VST Environment once; the program starts again."
     }
   ]
 }
