@@ -1117,6 +1117,29 @@ def rate(fmt: str, name: str, stars: int, vendor: str = "", timeout: float = 20)
     return avg, count
 
 
+RANK_WEIGHT = 3          # ratings' worth of "average plugin" each one starts with when sorting
+
+def rank_score(avg: float, count: int, mean: float = 3.5) -> float:
+    """For "best rated first": the average pulled toward everyone's mean until enough people
+    rated it, so one 5 does not outrank 4.8 from fifty. Nobody rated it: everyone's mean, so an
+    unknown plugin sits above one many found poor."""
+    if not count: return mean
+    return (RANK_WEIGHT * mean + avg * count) / (RANK_WEIGHT + count)
+
+
+def rated_order(items, key):
+    """`items` best rated first (rank_score); among equal scores the more rated first, then their own order.
+    `key(item)` gives (format, name)."""
+    table = _ratings_table()
+    total = sum(c for _a, c in table.values())
+    mean = sum(a * c for a, c in table.values()) / total if total else 3.5
+    def score(x):
+        fmt, name = key(x) or ("", "")
+        avg, count = table.get(f"{fmt}:{name.lower()}", (0.0, 0))
+        return (-rank_score(avg, count, mean), -count)
+    return sorted(items, key=score)       # stable: equal scores keep their order
+
+
 def stars_text(avg: float, count: int) -> str:
     """'★ 4.3 from 27 ratings', or '' when nobody rated it."""
     if not count: return ""

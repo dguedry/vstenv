@@ -928,6 +928,12 @@ class Window(Adw.ApplicationWindow):
             g = Adw.PreferencesGroup(title=f"{v.name} products", description=f"Installed through {v.manager_name}." if v.manager_name else "")
             page.add(g); self.product_groups[v.id] = g
         self.bridged_group = Adw.PreferencesGroup(title="Bridged plugins", description="Available to Linux DAWs through yabridge (~/.vst, ~/.vst3, ~/.clap).")
+        self.bridged_sort = Gtk.DropDown.new_from_strings(["By name", "Best rated first"])
+        self.bridged_sort.set_valign(Gtk.Align.CENTER)
+        self.bridged_sort.set_tooltip_text("Best rated first: by the stars people gave in VST Environment and StageRig; "
+                                           "a plugin rated by many counts for more than one rated once")
+        self.bridged_sort.connect("notify::selected", lambda *_: self.refresh_plugins(cached=True))
+        self.bridged_group.set_header_suffix(self.bridged_sort)
         page.add(self.bridged_group)
         return box
     def _plugin_filter(self) -> Filter:
@@ -989,6 +995,8 @@ class Window(Adw.ApplicationWindow):
             g = next(iter(self.product_groups.values()), None)
             if g: g.set_visible(True); self._fill(g, [Adw.ActionRow(title="Nothing installed yet", subtitle="Open a vendor's manager from the Install tab")])
         shown = self._plugin_filter().apply(bridged, lambda b: (b.get("name"), b.get("info")))
+        if getattr(self, "bridged_sort", None) is not None and self.bridged_sort.get_selected() == 1:
+            shown = compat.rated_order(shown, lambda b: compat.item_of(b["name"]))
         def brow(b):
             r = Adw.ActionRow(title=GLib.markup_escape_text(b["name"]), subtitle=GLib.markup_escape_text(b["info"]))
             t = Gtk.Button(icon_name="preferences-system-symbolic", valign=Gtk.Align.CENTER, css_classes=["flat"],

@@ -307,6 +307,18 @@ class CompatTest(unittest.TestCase):
             with self.assertRaises(RuntimeError): compat.rate("VST3", "Good Synth", 4)
             self.assertEqual(len(self.sent), n, "nothing is sent while the update check is off")
 
+    def test_best_rated_first_weighs_how_many_rated(self):
+        from unittest import mock
+        cache = self.tmp / "cache/plugin-ratings.json"; cache.parent.mkdir(parents=True, exist_ok=True)
+        cache.write_text(json.dumps({"at": time.time(), "ratings": [
+            {"format": "VST3", "name": "Once Five", "stars": 5.0, "ratings": 1},
+            {"format": "VST3", "name": "Many Good", "stars": 4.8, "ratings": 50},
+            {"format": "VST3", "name": "Many Poor", "stars": 2.0, "ratings": 40}]}))
+        with mock.patch.object(compat, "RATINGS_CACHE", cache):
+            got = compat.rated_order(["Unrated", "Once Five", "Many Poor", "Many Good"], lambda n: ("VST3", n))
+        self.assertEqual(got, ["Many Good", "Once Five", "Unrated", "Many Poor"])     # unknown: neither good nor poor
+        self.assertEqual(compat.rank_score(0, 0, 3.5), 3.5)
+
     def test_an_address_goes_only_with_does_not_work(self):
         from unittest import mock
         checkin.STATE.parent.mkdir(parents=True, exist_ok=True)
