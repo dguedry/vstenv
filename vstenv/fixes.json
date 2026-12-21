@@ -279,6 +279,19 @@
       "status": "fixed",
       "fixed_in": "0.1.293",
       "note": "After choosing \"No Direct3D 11\" under Troubleshoot, the program closed at once without a window. These programs cannot start without Direct3D 11. Since 0.1.293 VST Environment no longer offers that choice for such programs, and takes it back if it was chosen. Update and open VST Environment once; the program starts again."
+    },
+    {
+      "names": [
+        "ValhallaSupermassive"
+      ],
+      "formats": [
+        "VST3",
+        "VST2",
+        "CLAP"
+      ],
+      "status": "fixed",
+      "fixed_in": "0.1.294",
+      "note": "On Mango and other desktops built on wlroots, the plugin's menus closed the moment they opened. The desktop gave the menu the keyboard focus, and the plugin closed the menu when its own window lost it. Since 0.1.294 Wine marks these menus as a kind of window those desktops leave alone. Update and open VST Environment once."
     }
   ]
 }

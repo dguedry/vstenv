@@ -1582,3 +1582,28 @@ colour after. NVIDIA (headless weston Xwayland): its colour before and after.
 Double-buffered: unchanged on both. FluxCenter 25.11 (installed from its
 extracted MSI with `SETUPEXEDIR` set; the bootstrapper's `/exenoui /qn` still
 shows Bonjour's wizard) draws its licence screen after the fix.
+
+## winex11-zzzzzzzzzzzz-override-redirect-utility-type-<version>.patch
+
+Valhalla Supermassive's Mode menu closed the moment it opened in REAPER on Mango,
+a wlroots compositor (#54, 2026-12-21). The reporter's `_NET_ACTIVE_WINDOW` spy
+showed REAPER's window, then on the click `0x200005`: 1x1, override-redirect, no
+name, owned by the first X client. That is wlroots' `no_focus_window`
+(`xwayland/xwm.c`, `xwm_create_no_focus_window`), which wlroots makes the active
+window when keyboard focus goes to no X window. So the compositor took focus from
+REAPER as the menu mapped, and JUCE closed the menu it had lost focus for.
+
+`set_style_hints()` types every window, override-redirect ones too, `NORMAL`, or
+`DIALOG` when owned. `wlr_xwayland_surface_override_redirect_wants_focus()` is
+false only for COMBO, DND, DROPDOWN_MENU, MENU, NOTIFICATION, POPUP_MENU, SPLASH,
+DESKTOP, TOOLTIP and UTILITY, so a compositor that asks it (Mango does on map)
+focuses Wine's menus. The patch types unmanaged windows `UTILITY`. mutter maps an
+override-redirect UTILITY to OVERRIDE_OTHER, as it did NORMAL and DIALOG; KWin
+and other X window managers do not manage override-redirect windows at all.
+Not upstream (checked master, 12.0-rc3).
+
+Test: `scratchpad sw/t/pop.c` (an owned `WS_POPUP|WS_SYSMENU`, `WS_EX_TOOLWINDOW`
+popup shown `SW_SHOWNA`, as JUCE makes its menus) on Xvfb, `xprop
+_NET_WM_WINDOW_TYPE` of its X window: DIALOG before, UTILITY after, override
+redirect both times, owner keeps focus both times. Mango itself was not run here;
+the reporter confirms.
