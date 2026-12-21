@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.293" date="2026-12-21">
+      <description>
+        <p>Never give "No Direct3D 11" to a program that imports it; reports attach only the maker's logs</p>
+      </description>
+    </release>
     <release version="0.1.292" date="2026-12-21">
       <description>
         <p>Bridged plugins: sort best rated first</p>
