@@ -1022,3 +1022,102 @@ def vote(p, fmt: str, name: str, verdict: str, problem: str = "", note: str = ""
         VOTES.parent.mkdir(parents=True, exist_ok=True)
         paths.write_atomic(VOTES, json.dumps(d))
     except OSError: pass
+
+
+# --- stars: how good a plugin is, 1 to 5, shared through the library ---------------------
+RATINGS = paths.CONFIG / "plugin-ratings.json"   # this person's stars: {"VST3:name": n}
+RATINGS_CACHE = paths.CACHE / "plugin-ratings.json"   # everyone's: {"at": epoch, "ratings": [{format, name, stars, ratings}]}
+RATINGS_EVERY = 6 * 3600     # fetch everyone's stars again after this long
+RATED_FORMATS = ("VST2", "VST3", "CLAP")
+_ratings_lock = threading.Lock()
+_ratings_fetching = False
+
+def my_rating(fmt: str, name: str) -> int:
+    d = _read_json(RATINGS)
+    n = d.get(f"{fmt}:{name.lower()}", 0) if isinstance(d, dict) else 0
+    return n if isinstance(n, int) and 0 < n <= 5 else 0
+
+
+def _ratings_table() -> dict:
+    d = _read_json(RATINGS_CACHE)
+    rows = d.get("ratings") if isinstance(d, dict) else None
+    out = {}
+    for x in rows if isinstance(rows, list) else ():
+        try: out[f"{x['format']}:{str(x['name']).lower()}"] = (float(x["stars"]), int(x["ratings"]))
+        except (KeyError, TypeError, ValueError): pass
+    return out
+
+
+def rating_of(fmt: str, name: str) -> tuple[float, int]:
+    """Everyone's average and how many rated it, from the last fetch: (0, 0) when nobody has."""
+    return _ratings_table().get(f"{fmt}:{name.lower()}", (0.0, 0))
+
+
+def refresh_ratings(timeout: float = 15, force: bool = False) -> bool:
+    """Fetch everyone's stars when the copy here is old; True when a new copy was saved."""
+    global _ratings_fetching
+    d = _read_json(RATINGS_CACHE)
+    if not force and isinstance(d, dict) and time.time() - float(d.get("at") or 0) < RATINGS_EVERY: return False
+    with _ratings_lock:
+        if _ratings_fetching: return False
+        _ratings_fetching = True
+    try:
+        from . import library
+        try: got = library.request("GET", "/ratings", auth=False, timeout=timeout)
+        except Exception: return False
+        rows = got.get("ratings")
+        if not isinstance(rows, list): return False
+        try:
+            RATINGS_CACHE.parent.mkdir(parents=True, exist_ok=True)
+            paths.write_atomic(RATINGS_CACHE, json.dumps({"at": time.time(), "ratings": rows}))
+        except OSError: return False
+        return True
+    finally:
+        with _ratings_lock: _ratings_fetching = False
+
+
+def _remember_average(fmt: str, name: str, vendor: str, stars: float, count: int):
+    """Put the library's new average for one plugin into the saved copy, so the button shows it at once."""
+    d = _read_json(RATINGS_CACHE)
+    d = dict(d) if isinstance(d, dict) else {"at": 0}
+    rows = [x for x in (d.get("ratings") or []) if isinstance(x, dict)
+            and not (x.get("format") == fmt and str(x.get("name", "")).lower() == name.lower())]
+    if count: rows.append({"format": fmt, "name": name, "vendor": vendor, "stars": stars, "ratings": count})
+    d["ratings"] = rows
+    try:
+        RATINGS_CACHE.parent.mkdir(parents=True, exist_ok=True)
+        paths.write_atomic(RATINGS_CACHE, json.dumps(d))
+    except OSError: pass
+
+
+def rate(fmt: str, name: str, stars: int, vendor: str = "", timeout: float = 20) -> tuple[float, int]:
+    """Give a plugin 1 to 5 stars (0 takes them back). Answers everyone's new average and count.
+    Raises RuntimeError with a sentence for the person when it cannot be sent."""
+    if fmt not in RATED_FORMATS: raise ValueError(fmt)
+    if not isinstance(stars, int) or not 0 <= stars <= 5: raise ValueError(stars)
+    if not can_vote(): raise RuntimeError("Turn on Health → Check for updates first: stars are tied to it")
+    checkin.check_in()
+    install = checkin._state().get("id", "")
+    if not install: raise RuntimeError("Could not reach the library to count this computer. Try again in a minute")
+    body = {"app": "vstenv", "id": install, "v": __version__, "format": fmt, "name": " ".join(name.split())[:80],
+            "vendor": _clean(vendor, 60), "stars": stars}
+    from . import library
+    try: got = library.request("POST", "/ratings", body, auth=False, timeout=timeout)
+    except Exception as e: raise RuntimeError(str(e)) from None
+    avg, count = float(got.get("stars") or 0), int(got.get("ratings") or 0)
+    d = _read_json(RATINGS); d = dict(d) if isinstance(d, dict) else {}
+    k = f"{fmt}:{name.lower()}"
+    if stars: d[k] = stars
+    else: d.pop(k, None)
+    try:
+        RATINGS.parent.mkdir(parents=True, exist_ok=True)
+        paths.write_atomic(RATINGS, json.dumps(d))
+    except OSError: pass
+    _remember_average(fmt, name, vendor, avg, count)
+    return avg, count
+
+
+def stars_text(avg: float, count: int) -> str:
+    """'★ 4.3 from 27 ratings', or '' when nobody rated it."""
+    if not count: return ""
+    return f"★ {avg:.1f} from {count} rating{'s' if count != 1 else ''}"

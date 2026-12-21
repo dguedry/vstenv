@@ -995,6 +995,10 @@ class Window(Adw.ApplicationWindow):
                            tooltip_text=f"Troubleshoot… — {recipes.UNNECESSARY}")
             t.connect("clicked", lambda *_, name=b["name"]: self.troubleshoot_plugin(name))
             item = compat.item_of(b["name"])
+            avg, count = compat.rating_of(*item) if item else (0.0, 0)
+            if count:                                   # everyone's stars (compat.refresh_ratings)
+                r.add_suffix(Gtk.Label(label=f"★ {avg:.1f}", css_classes=["dim-label"], valign=Gtk.Align.CENTER,
+                                       tooltip_text=compat.stars_text(avg, count) + ", given by people using VST Environment or StageRig"))
             w = self._works_button(*item) if item else None
             if w: r.add_suffix(w)
             r.add_suffix(t)
@@ -1032,6 +1036,8 @@ class Window(Adw.ApplicationWindow):
             try: dl = downloadslib.status(self.prefix)
             except Exception: dl = None
             try: self._use_counts = compat.use_counts()          # for the "Works?" buttons (compat.ask_after)
+            except Exception: pass
+            try: compat.refresh_ratings(timeout=8)               # everyone's stars, fetched again every few hours
             except Exception: pass
             ui(lambda: (self._draw_plugins(prods, notes, progs, bridged, dc, state, sysyab, dl), self._draw_store_votes(), self.done_loading(), self.check_feedback(force=True)))
         self._read_page(work, "the plugins", self.bridged_group, *self.product_groups.values())
@@ -1884,6 +1890,42 @@ class Window(Adw.ApplicationWindow):
         if mine is None and uses < compat.ask_after(fmt): return None
         return ("Works?" if mine is None else "Works now?" if compat.ask_again(fmt, name) else "Works for you" if mine["verdict"] == "works"
                 else compat.PROBLEMS.get(mine.get("problem"), "Doesn't work"))
+    def _stars_row(self, fmt, name, pop):
+        """'How good is it?': five stars, shared without a name; the same star again takes them back.
+        Under it, everyone's average from the library."""
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, margin_top=8)
+        box.append(Gtk.Separator())
+        box.append(Gtk.Label(label="How good is it? (optional)", xalign=0, css_classes=["dim-label"], margin_top=4))
+        row = Gtk.Box(spacing=0); box.append(row)
+        everyone = Gtk.Label(xalign=0, css_classes=["dim-label", "caption"]); box.append(everyone)
+        mine = compat.my_rating(fmt, name)
+        def show(avg, count):
+            everyone.set_label(compat.stars_text(avg, count) or "Nobody has given it stars yet")
+        show(*compat.rating_of(fmt, name))
+        names = ("Poor", "Fair", "Good", "Very good", "Excellent")
+        for n in range(1, 6):
+            bt = Gtk.Button(label="★" if n <= mine else "☆", css_classes=["flat"],
+                            tooltip_text=f"{n} star{'s' if n > 1 else ''}: {names[n - 1]}" + (" (click again to take back)" if n == mine else ""))
+            bt.connect("clicked", lambda *_, n=n: give(0 if n == mine else n)); row.append(bt)
+        def give(n):
+            pop.popdown()
+            def work():
+                try: avg, count = compat.rate(fmt, name, n, vendor=self._plugin_vendor(fmt, name)); err = None
+                except Exception as e: avg, count, err = 0.0, 0, str(e)
+                def done():
+                    self.toast(err if err else f"Thanks: your {n} star{'s' if n > 1 else ''} for {name} are shared, without your name." if n
+                               else "Your stars are taken back.")
+                    if not err: self.refresh_plugins(cached=True)
+                ui(done)
+            threading.Thread(target=work, daemon=True).start()
+        return box
+    def _plugin_vendor(self, fmt, name):
+        """The maker of a plugin from the last read of the prefix, '' when not known."""
+        try:
+            for x in compat.plugins(self.prefix):
+                if x["format"] == fmt and x["name"].lower() == name.lower(): return x["vendor"]
+        except Exception: pass
+        return ""
     def _works_button(self, fmt, name, uses=None):
         """A small button beside a plugin or store app that loaded (opened) a few times:
         "Works?" until answered, then the answer, to change or take back. None when not offered."""
@@ -1930,6 +1972,7 @@ class Window(Adw.ApplicationWindow):
         entry.connect("activate", lambda e: offer_log("other", e.get_text()) if e.get_text().strip() else None); box.append(entry)
         if mine is not None:
             back = Gtk.Button(label="Take back my answer", css_classes=["flat"], margin_top=6); back.connect("clicked", lambda *_: send("none")); box.append(back)
+        if fmt in compat.RATED_FORMATS: box.append(self._stars_row(fmt, name, pop))
         # Any "does not work" for a plugin or program goes with its log: without it nobody can find the cause (a crash,
         # or a window that never opens: an OpenGL error, the plugin's own panic). A second step says so; the
         # person can read it first, or not answer, but not ask for help without it. Nothing is sent until they say.

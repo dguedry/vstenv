@@ -270,6 +270,43 @@ class CompatTest(unittest.TestCase):
         compat.vote(self.p, "VST3", "Good Synth", "none")
         self.assertIsNone(compat.my_vote("VST3", "Good Synth"))
 
+    def test_stars_are_sent_kept_shown_and_taken_back(self):
+        from unittest import mock
+        checkin.STATE.parent.mkdir(parents=True, exist_ok=True)
+        checkin.STATE.write_text(json.dumps({"id": "c" * 32, "day": checkin._today()}))
+        answers = {"POST": {"ok": True, "stars": 4.5, "ratings": 2}, "GET": {"ratings": [
+            {"format": "VST3", "name": "Other Synth", "vendor": "", "stars": 3.0, "ratings": 1}]}}
+        def fake(method, path, body=None, *, auth=True, timeout=30):
+            self.sent.append((method, path, body, auth)); return answers[method]
+        with mock.patch.object(compat, "RATINGS", self.tmp / "config/plugin-ratings.json"), \
+             mock.patch.object(compat, "RATINGS_CACHE", self.tmp / "cache/plugin-ratings.json"), \
+             mock.patch.object(library, "request", side_effect=fake):
+            self.assertEqual(compat.rating_of("VST3", "Other Synth"), (0.0, 0))
+            self.assertTrue(compat.refresh_ratings())
+            self.assertEqual(self.sent[-1][:2], ("GET", "/ratings"))
+            self.assertEqual(compat.rating_of("VST3", "other synth"), (3.0, 1))
+            self.assertFalse(compat.refresh_ratings(), "fetched again only after a few hours")
+            self.assertEqual(compat.rate("VST3", "Good Synth", 5, vendor="Maker Inc."), (4.5, 2))
+            method, path, body, auth = self.sent[-1]
+            self.assertEqual((method, path, auth), ("POST", "/ratings", False))
+            self.assertEqual((body["app"], body["id"], body["format"], body["name"], body["stars"], body["vendor"]),
+                             ("vstenv", "c" * 32, "VST3", "Good Synth", 5, "Maker Inc."))
+            self.assertEqual(compat.my_rating("VST3", "good synth"), 5)
+            self.assertEqual(compat.rating_of("VST3", "Good Synth"), (4.5, 2), "the new average shows at once")
+            self.assertEqual(compat.rating_of("VST3", "Other Synth"), (3.0, 1), "the others stay")
+            self.assertEqual(compat.stars_text(4.5, 2), "★ 4.5 from 2 ratings")
+            self.assertEqual(compat.stars_text(0, 0), "")
+            answers["POST"] = {"ok": True, "stars": 0, "ratings": 0}
+            compat.rate("VST3", "Good Synth", 0)
+            self.assertEqual(compat.my_rating("VST3", "Good Synth"), 0)
+            self.assertEqual(compat.rating_of("VST3", "Good Synth"), (0.0, 0))
+            with self.assertRaises(ValueError): compat.rate("App", "Native Access", 3)
+            with self.assertRaises(ValueError): compat.rate("VST3", "Good Synth", 6)
+            checkin.OFF.parent.mkdir(parents=True, exist_ok=True); checkin.OFF.write_text("")
+            n = len(self.sent)
+            with self.assertRaises(RuntimeError): compat.rate("VST3", "Good Synth", 4)
+            self.assertEqual(len(self.sent), n, "nothing is sent while the update check is off")
+
     def test_an_address_goes_only_with_does_not_work(self):
         from unittest import mock
         checkin.STATE.parent.mkdir(parents=True, exist_ok=True)
