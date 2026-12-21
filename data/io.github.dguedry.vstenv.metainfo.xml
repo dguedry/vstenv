@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.291" date="2026-12-21">
+      <description>
+        <p>Stars for plugins: rate 1 to 5 in the Works? drop-down, everyone's average beside bridged plugins</p>
+      </description>
+    </release>
     <release version="0.1.290" date="2026-12-20">
       <description>
         <p>XLN Online Installer: separate 32-bit VST2 folder</p>
