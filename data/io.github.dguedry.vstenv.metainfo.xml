@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.297" date="2026-12-22">
+      <description>
+        <p>Works note: the input-device fix shipped in 0.1.296 (0.1.295 was not published)</p>
+      </description>
+    </release>
     <release version="0.1.296" date="2026-12-22">
       <description>
         <p>Test: start the second after-DAW watcher once the first holds the lock</p>
