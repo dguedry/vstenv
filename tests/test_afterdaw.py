@@ -35,7 +35,10 @@ class WatcherScriptTest(unittest.TestCase):
     def test_once_per_program_and_only_after_it_ended(self):
         daw = subprocess.Popen(["sleep", "30"])
         try:
-            first, second = self.start(daw.pid), self.start(daw.pid)
+            first = self.start(daw.pid)
+            # the second starts once the first holds the lock: started together, either may win it
+            self.assertTrue(wait_for((self.root / "run" / f"vstenv-after-daw-{daw.pid}").is_dir))
+            second = self.start(daw.pid)
             self.assertEqual(second.wait(10), 0)                     # the second watcher leaves at once
             time.sleep(1); self.assertFalse(self.out.exists())       # nothing while the DAW runs
             daw.terminate(); daw.wait()
