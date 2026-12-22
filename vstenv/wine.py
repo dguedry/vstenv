@@ -329,14 +329,27 @@ class Prefix:
         return proc
 
     # -- lifecycle ---------------------------------------------------------------
+    # Files wineboot writes into every prefix. drive_c/windows appears at its very start, so
+    # a creation that was cut off (setup closed, the session ended) left a prefix that
+    # "exists" with none of Wine's programs in it, and every later step failed (regedit exit 53).
+    MADE_BY_WINEBOOT = ("regedit.exe", "system32/reg.exe", "system32/kernel32.dll", "system32/wineboot.exe")
+
+    @property
+    def complete(self) -> bool:
+        return all((self.drive_c / "windows" / f).exists() for f in self.MADE_BY_WINEBOOT)
+
     def create(self, reporter=None, windows_version="win10"):
         r = null_reporter(reporter)
         r.step("Creating Wine prefix")
-        if self.exists: r.skip("exists"); return
+        if self.exists and self.complete: r.skip("exists"); return
+        finishing = self.exists
         self.path.mkdir(parents=True, exist_ok=True)
+        if finishing: (self.path / ".update-timestamp").unlink(missing_ok=True)   # or wineboot -u thinks it is up to date
         self.run(["wineboot", "-u"], timeout=900)
         self.run(["winecfg", "/v", windows_version], timeout=120)
-        self.wait_idle(force=True); r.ok(str(self.path))
+        self.wait_idle(force=True)
+        if not self.complete: r.fail(f"Wine did not finish making it: {self.path}"); return
+        r.ok(f"finished one that was cut off: {self.path}" if finishing else str(self.path))
 
     def wait_idle(self, timeout=120, force=False):
         """Wait for wineserver to exit so registry hives are flushed. Unless
