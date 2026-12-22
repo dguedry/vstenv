@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.296" date="2026-12-22">
+      <description>
+        <p>Test: start the second after-DAW watcher once the first holds the lock</p>
+      </description>
+    </release>
     <release version="0.1.295" date="2026-12-22">
       <description>
         <p>winex11: a click from an input device that has gone no longer ends the program</p>
