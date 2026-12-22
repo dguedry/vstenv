@@ -1607,3 +1607,31 @@ popup shown `SW_SHOWNA`, as JUCE makes its menus) on Xvfb, `xprop
 _NET_WM_WINDOW_TYPE` of its X window: DIALOG before, UTILITY after, override
 redirect both times, owner keeps focus both times. Mango itself was not run here;
 the reporter confirms.
+
+## winex11-zzzzzzzzzzzzz-xinput-vanished-device-<version>.patch
+
+The Spitfire Audio app closed after an hour, just after it finished installing
+Kepler Orchestra (auto log 2026-12-22, CachyOS, KDE Wayland, exit code 1). The
+log ended with three identical `X Error of failed request: XI_BadDevice`,
+`X_OpenDevice`, device `0x13d`: three Wine processes died on the same request.
+
+`X11DRV_RawButtonEvent()` and `X11DRV_DeviceChanged()` call
+`update_device_mapping()` for the event's source device, which opens it with
+`XOpenDevice` to read its button map, with no error expected. When the device is
+gone by the time Wine reads the event (Xwayland adds and removes devices as the
+compositor's seat changes; id 0x13d shows a lot of that), the server answers
+BadDevice, Wine's handler passes it to Xlib's default one, and that exits. Raw
+button events are selected on the root window by every thread whose window has
+the X focus, and device-changed events by every thread, so each Wine process of
+the program sees the same click. The patch expects errors around the open, the
+button-map query and the close, and keeps the previous mapping. wintab's
+`set_button_state()` had the same unguarded `XOpenDevice` and then passed the NULL
+device on; it is guarded the same way (the device is still not closed there:
+`XCloseDevice` would drop the tablet event selection). Not upstream (checked
+master 2026-12-22: same code).
+
+Test: `scratchpad xvan/vanish.c` on Xvfb creates a master pointer, sets it as its
+client pointer, clicks through its XTEST slave and removes the master at once.
+With the focus on notepad (`xdotool windowfocus`), the shipped winex11.so (v0.1.292):
+notepad exits with the same XI_BadDevice / X_OpenDevice message. Patched: notepad
+stays after three such clicks, and an ordinary click still opens its File menu.

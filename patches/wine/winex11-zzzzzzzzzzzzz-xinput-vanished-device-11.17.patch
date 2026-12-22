@@ -1,0 +1,92 @@
+winex11: a click from an input device that is gone must not end the process.
+
+The raw button and device-changed handlers open the event's source device with
+XOpenDevice to read its button map, with no X error expected. When the device
+was removed before Wine reads the event (Xwayland adds and removes devices as
+the compositor's seat changes), the server answers BadDevice, Xlib's default
+handler prints "X Error of failed request: XI_BadDevice" and exits(1), and every
+Wine process with the focus selection sees the same click and dies with it
+(Spitfire Audio app, auto log 2026-12-22: three processes, device 0x13d).
+Expect the error and keep the previous mapping. The wintab button handler had
+the same unguarded XOpenDevice, and then dereferenced the NULL device.
+
+--- a/dlls/winex11.drv/mouse.c
++++ b/dlls/winex11.drv/mouse.c
+@@ -275,31 +275,48 @@
+     free( InterlockedExchangePointer( (void**)&pointer_mapping, tmp ) );
+ }
+ 
++static int device_mapping_error( Display *display, XErrorEvent *event, void *arg )
++{
++    return 1;
++}
++
+ static void update_device_mapping( Display *display, int deviceid )
+ {
+     struct mouse_button_mapping *tmp;
+     XDevice *device;
++    int error;
++
++    if (!deviceid) return;
+ 
+-    if (!deviceid || !(device = pXOpenDevice( display, deviceid )))
++    if (!(tmp = malloc( sizeof(*tmp) )))
+     {
+-        WARN( "Unable to open cursor device %d\n", deviceid );
++        WARN( "Unable to allocate device mapping.\n" );
+         return;
+     }
+ 
+-    if (!(tmp = malloc( sizeof(*tmp) )))
++    /* The source of an event may be gone by the time it is read: input devices come and
++     * go (Xwayland adds and removes them as the compositor's seat changes). Opening it
++     * then fails with BadDevice, which must not reach Xlib's default handler: that ends
++     * the process, and every Wine process with the focus selection sees the same click. */
++    X11DRV_expect_error( display, device_mapping_error, NULL );
++    if ((device = pXOpenDevice( display, deviceid )))
+     {
+-        WARN( "Unable to allocate device mapping.\n" );
++        tmp->button_count = ARRAY_SIZE( tmp->buttons );
++        tmp->button_count = pXGetDeviceButtonMapping( display, device, tmp->buttons, tmp->button_count );
+         pXCloseDevice( display, device );
++    }
++    XSync( display, False );
++    error = X11DRV_check_error();
++
++    if (error || !device)
++    {
++        WARN( "Unable to open cursor device %d\n", deviceid );
++        free( tmp );
+         return;
+     }
+ 
+     tmp->deviceid = deviceid;
+-    tmp->button_count = ARRAY_SIZE( tmp->buttons );
+-    tmp->button_count = pXGetDeviceButtonMapping( display, device, tmp->buttons, tmp->button_count );
+-
+     free( InterlockedExchangePointer( (void**)&device_mapping, tmp ) );
+-
+-    pXCloseDevice( display, device );
+ }
+ 
+ /***********************************************************************
+--- a/dlls/winex11.drv/wintab.c
++++ b/dlls/winex11.drv/wintab.c
+@@ -805,8 +805,16 @@
+     int loop;
+     int rc = 0;
+ 
++    /* the device may be gone by now: an unexpected X error would end the process */
++    X11DRV_expect_error(data->display, Tablet_ErrorHandler, NULL);
+     device = pXOpenDevice(data->display,deviceid);
+-    state = pXQueryDeviceState(data->display,device);
++    state = device ? pXQueryDeviceState(data->display,device) : NULL;
++    XSync(data->display, False);
++    if (X11DRV_check_error() && state)
++    {
++        pXFreeDeviceState(state);
++        state = NULL;
++    }
+ 
+     if (state)
+     {

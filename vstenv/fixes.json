@@ -292,6 +292,17 @@
       "status": "fixed",
       "fixed_in": "0.1.294",
       "note": "On Mango and other desktops built on wlroots, the plugin's menus closed the moment they opened. The desktop gave the menu the keyboard focus, and the plugin closed the menu when its own window lost it. Since 0.1.294 Wine marks these menus as a kind of window those desktops leave alone. Update and open VST Environment once."
+    },
+    {
+      "names": [
+        "Spitfire Audio"
+      ],
+      "formats": [
+        "App"
+      ],
+      "status": "fixed",
+      "fixed_in": "0.1.295",
+      "note": "The Spitfire Audio app could close by itself after a while, often right after a download finished. On Wayland desktops, input devices such as a pen, touchpad or touchscreen are added and removed now and then, and a click that came from a device that had just been removed closed every Windows program that had the focus. Since 0.1.295 Wine ignores such a click instead of closing. Update and open VST Environment once."
     }
   ]
 }
