@@ -301,8 +301,8 @@
         "App"
       ],
       "status": "fixed",
-      "fixed_in": "0.1.295",
-      "note": "The Spitfire Audio app could close by itself after a while, often right after a download finished. On Wayland desktops, input devices such as a pen, touchpad or touchscreen are added and removed now and then, and a click that came from a device that had just been removed closed every Windows program that had the focus. Since 0.1.295 Wine ignores such a click instead of closing. Update and open VST Environment once."
+      "fixed_in": "0.1.296",
+      "note": "The Spitfire Audio app could close by itself after a while, often right after a download finished. On Wayland desktops, input devices such as a pen, touchpad or touchscreen are added and removed now and then, and a click that came from a device that had just been removed closed every Windows program that had the focus. Since 0.1.296 Wine ignores such a click instead of closing. Update and open VST Environment once."
     }
   ]
 }
