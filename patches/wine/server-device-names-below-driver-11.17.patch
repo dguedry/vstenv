@@ -1,0 +1,163 @@
+--- a/server/device.c
++++ b/server/device.c
+@@ -52,6 +52,8 @@
+     struct iosb           *iosb;          /* I/O status block */
+     int                    canceled;      /* the call was canceled */
+     client_ptr_t           user_ptr;      /* client side pointer */
++    void                  *name;          /* IRP_CALL_CREATE: name below the device, sent as the request data */
++    data_size_t            name_len;      /* its length in bytes */
+ };
+ 
+ static void irp_call_dump( struct object *obj, int verbose );
+@@ -290,6 +292,7 @@
+         release_object( irp->async );
+     }
+     if (irp->iosb) release_object( irp->iosb );
++    free( irp->name );
+     if (irp->file) release_object( irp->file );
+     if (irp->thread) release_object( irp->thread );
+ }
+@@ -314,6 +317,8 @@
+         irp->iosb     = NULL;
+         irp->canceled = 0;
+         irp->user_ptr = 0;
++        irp->name     = NULL;
++        irp->name_len = 0;
+ 
+         if (async) irp->iosb = async_get_iosb( async );
+     }
+@@ -384,10 +389,9 @@
+     if (list_head( &manager->requests ) == &irp->mgr_entry) signal_sync( manager->sync );
+ }
+ 
+-static struct object *device_open_file( struct object *obj, unsigned int access,
+-                                        unsigned int sharing, unsigned int options )
++static struct object *device_open_file_name( struct device *device, const WCHAR *name, data_size_t name_len,
++                                             unsigned int access, unsigned int sharing, unsigned int options )
+ {
+-    struct device *device = (struct device *)obj;
+     struct device_file *file;
+     struct unicode_str nt_name;
+     WCHAR *fullname;
+@@ -436,6 +440,7 @@
+ 
+         if ((irp = create_irp( file, &params, NULL )))
+         {
++            if (name_len && (irp->name = memdup( name, name_len ))) irp->name_len = name_len;
+             add_irp_to_queue( device->manager, irp, current );
+             release_object( irp );
+         }
+@@ -443,6 +448,24 @@
+     return &file->obj;
+ }
+ 
++static struct object *device_open_file( struct object *obj, unsigned int access,
++                                        unsigned int sharing, unsigned int options )
++{
++    return device_open_file_name( (struct device *)obj, NULL, 0, access, sharing, options );
++}
++
++/* Open a driver's device by a name below it ("\\PIPE00" of "\\.\\usb#...#{guid}\\PIPE00"): as on
++ * Windows, the driver is told that name in the create request's FileObject->FileName. NULL when
++ * obj is not a device a driver serves. */
++struct object *open_device_below( struct object *obj, const WCHAR *name, data_size_t name_len,
++                                  unsigned int access, unsigned int sharing, unsigned int options )
++{
++    struct device *device = (struct device *)obj;
++
++    if (obj->ops != &device_ops || !device->manager || device->unix_path || !name_len) return NULL;
++    return device_open_file_name( device, name, name_len, access, sharing, options );
++}
++
+ static struct list *device_get_kernel_obj_list( struct object *obj )
+ {
+     struct device *device = (struct device *)obj;
+@@ -959,8 +982,10 @@
+         iosb = irp->iosb;
+         if (iosb)
+             reply->in_size = iosb->in_size;
++        else if (irp->name)
++            reply->in_size = irp->name_len;
+ 
+-        if (iosb && iosb->in_size > get_reply_max_size())
++        if ((iosb && iosb->in_size > get_reply_max_size()) || (!iosb && irp->name_len > get_reply_max_size()))
+             set_error( STATUS_BUFFER_OVERFLOW );
+         else if (!irp->file || (reply->next = alloc_handle_no_access_check( current->process, irp, 0, 0 )))
+         {
+@@ -972,6 +997,12 @@
+                     iosb->in_data = NULL;
+                     iosb->in_size = 0;
+                 }
++                else if (irp->name)
++                {
++                    set_reply_data_ptr( irp->name, irp->name_len );
++                    irp->name = NULL;
++                    irp->name_len = 0;
++                }
+                 list_remove( &irp->mgr_entry );
+                 list_init( &irp->mgr_entry );
+                 if (list_empty( &manager->requests )) reset_sync( manager->sync );
+--- a/server/fd.c
++++ b/server/fd.c
+@@ -3054,6 +3054,32 @@
+     release_object( fd );
+ }
+ 
++/* A device interface name with more after it ("\\??\\usb#vid_0819&pid_0101#...#{guid}\\PIPE00"):
++ * on Windows the driver behind the interface is opened and told the rest of the name. Only
++ * interface names (a '#' and a "{guid}"): a volume or drive path below mountmgr's devices must
++ * still fail as before. */
++static struct object *open_below_device_interface( const struct unicode_str *name, unsigned int attr,
++                                                   unsigned int access, unsigned int sharing, unsigned int options )
++{
++    static const WCHAR prefix[] = {'\\','?','?','\\'};
++    struct object_params params = { .attr = attr };
++    const WCHAR *str = name->str, *elem, *end = name->str + name->len / sizeof(WCHAR), *p;
++    struct object *obj, *result;
++    int hash = 0;
++
++    if (name->len <= sizeof(prefix) || memcmp( str, prefix, sizeof(prefix) )) return NULL;
++    elem = str + ARRAY_SIZE(prefix);
++    for (p = elem; p < end && *p != '\\'; p++) if (*p == '#') hash = 1;
++    if (!hash || p >= end - 1 || p - elem < 3 || p[-1] != '}') return NULL;   /* no interface, or nothing below it */
++
++    params.name.str = str;
++    params.name.len = (p - str) * sizeof(WCHAR);
++    if (!(obj = open_named_object( &params ))) return NULL;
++    result = open_device_below( obj, p, (end - p) * sizeof(WCHAR), access, sharing, options );
++    release_object( obj );
++    return result;
++}
++
+ /* open a file object */
+ DECL_HANDLER(open_file_object)
+ {
+@@ -3064,6 +3090,17 @@
+ 
+     obj = open_named_object( &params );
+     if (params.root) release_object( params.root );
++    if (!obj && !req->rootdir && get_error() == STATUS_OBJECT_NAME_NOT_FOUND)
++    {
++        if ((result = open_below_device_interface( &params.name, req->attributes, req->access, req->sharing, req->options )))
++        {
++            clear_error();
++            reply->handle = alloc_handle( current->process, result, req->access, req->attributes );
++            release_object( result );
++            return;
++        }
++        set_error( STATUS_OBJECT_NAME_NOT_FOUND );
++    }
+     if (!obj) return;
+ 
+     if (!obj->ops->open_file) set_error( STATUS_OBJECT_TYPE_MISMATCH );
+--- a/server/file.h
++++ b/server/file.h
+@@ -79,6 +79,8 @@
+ 
+ /* file descriptor functions */
+ 
++extern struct object *open_device_below( struct object *obj, const WCHAR *name, data_size_t name_len,
++                                         unsigned int access, unsigned int sharing, unsigned int options );
+ extern struct fd *alloc_pseudo_fd( const struct fd_ops *fd_user_ops, struct object *user,
+                                    unsigned int options );
+ extern struct fd *open_fd( struct fd *root, const char *name, struct unicode_str nt_name,

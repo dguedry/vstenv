@@ -1,0 +1,90 @@
+--- a/dlls/ntoskrnl.exe/ntoskrnl.c
++++ b/dlls/ntoskrnl.exe/ntoskrnl.c
+@@ -565,6 +565,18 @@
+     file->Size = sizeof(*file);
+     file->DeviceObject = device;
+ 
++    /* The rest of the name the file was opened by, below the device ("\\PIPE00" for
++     * "\\.\usb#...#{guid}\PIPE00"); the driver reads it in IRP_MJ_CREATE. As on Windows it is
++     * pool memory, freed with the file object (dispatch_free), which also frees one a driver
++     * put in its place. */
++    if (context->in_size && context->in_buff && context->in_size <= 0xfffe && !(context->in_size & 1)
++        && (file->FileName.Buffer = ExAllocatePool( NonPagedPool, context->in_size )))
++    {
++        memcpy( file->FileName.Buffer, context->in_buff, context->in_size );
++        file->FileName.Length = file->FileName.MaximumLength = context->in_size;
++        TRACE( "file name %s\n", debugstr_us( &file->FileName ));
++    }
++
+     device = IoGetAttachedDevice( device );
+ 
+     if (!(irp = IoAllocateIrp( device->StackSize, FALSE ))) return STATUS_NO_MEMORY;
+@@ -856,7 +868,10 @@
+ static NTSTATUS dispatch_free( struct dispatch_context *context )
+ {
+     void *obj = wine_server_get_ptr( context->params.free.obj );
++    struct object_header *header = (struct object_header *)obj - 1;
+     TRACE( "freeing %p object\n", obj );
++    if (header->type == IoFileObjectType && ((FILE_OBJECT *)obj)->FileName.Buffer)
++        ExFreePool( ((FILE_OBJECT *)obj)->FileName.Buffer );
+     free_kernel_object( obj );
+     return STATUS_SUCCESS;
+ }
+@@ -1270,6 +1285,36 @@
+ }
+ 
+ 
++/***********************************************************************
++ *           IoBuildPartialMdl  (NTOSKRNL.EXE.@)
++ *
++ * Describe part of another MDL's buffer: a driver that sends a long transfer in
++ * pieces (the Steinberg eLicenser's USB driver) builds one for each piece. A
++ * driver's buffers are the process's own memory here, so the part maps where it lies.
++ */
++void WINAPI IoBuildPartialMdl( MDL *source, MDL *target, void *va, ULONG length )
++{
++    char *start = (char *)source->StartVa + source->ByteOffset;
++
++    TRACE( "(%p, %p, %p, %lu)\n", source, target, va, length );
++
++    if (!length) length = source->ByteCount - ((char *)va - start);
++
++    target->Process    = source->Process;
++    target->StartVa    = (void *)PAGE_ALIGN( va );
++    target->ByteOffset = BYTE_OFFSET( va );
++    target->ByteCount  = length;
++    target->MdlFlags   = (target->MdlFlags & (MDL_ALLOCATED_FIXED_SIZE | MDL_ALLOCATED_MUST_SUCCEED)) | MDL_PARTIAL
++                         | (source->MdlFlags & (MDL_SOURCE_IS_NONPAGED_POOL | MDL_IO_SPACE));
++    if (source->MdlFlags & (MDL_MAPPED_TO_SYSTEM_VA | MDL_SOURCE_IS_NONPAGED_POOL))
++    {
++        target->MappedSystemVa = va;
++        if (source->MdlFlags & MDL_MAPPED_TO_SYSTEM_VA) target->MdlFlags |= MDL_PARTIAL_HAS_BEEN_MAPPED;
++    }
++    else target->MappedSystemVa = NULL;
++}
++
++
+ /***********************************************************************
+  *           IoFreeMdl  (NTOSKRNL.EXE.@)
+  */
+--- a/dlls/ntoskrnl.exe/ntoskrnl.exe.spec
++++ b/dlls/ntoskrnl.exe/ntoskrnl.exe.spec
+@@ -345,7 +345,7 @@
+ @ stub IoAttachDeviceToDeviceStackSafe
+ @ stdcall IoBuildAsynchronousFsdRequest(long ptr ptr long ptr ptr)
+ @ stdcall IoBuildDeviceIoControlRequest(long ptr ptr long ptr long long ptr ptr)
+-@ stub IoBuildPartialMdl
++@ stdcall IoBuildPartialMdl(ptr ptr ptr long)
+ @ stdcall IoBuildSynchronousFsdRequest(long ptr ptr long ptr ptr ptr)
+ @ stdcall IoCallDriver(ptr ptr)
+ @ stub IoCancelFileOpen
+--- a/include/ddk/wdm.h
++++ b/include/ddk/wdm.h
+@@ -1899,6 +1899,7 @@
+ PDEVICE_OBJECT WINAPI IoAttachDeviceToDeviceStack(PDEVICE_OBJECT,PDEVICE_OBJECT);
+ PIRP      WINAPI IoBuildAsynchronousFsdRequest(ULONG,DEVICE_OBJECT*,void*,ULONG,LARGE_INTEGER*,IO_STATUS_BLOCK*);
+ PIRP      WINAPI IoBuildDeviceIoControlRequest(ULONG,DEVICE_OBJECT*,PVOID,ULONG,PVOID,ULONG,BOOLEAN,PKEVENT,IO_STATUS_BLOCK*);
++void      WINAPI IoBuildPartialMdl(MDL*,MDL*,void*,ULONG);
+ PIRP      WINAPI IoBuildSynchronousFsdRequest(ULONG,DEVICE_OBJECT*,PVOID,ULONG,PLARGE_INTEGER,PKEVENT,IO_STATUS_BLOCK*);
+ NTSTATUS  WINAPI IoCallDriver(DEVICE_OBJECT*,IRP*);
+ BOOLEAN   WINAPI IoCancelIrp(IRP*);

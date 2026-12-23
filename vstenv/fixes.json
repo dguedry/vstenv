@@ -42,7 +42,7 @@
         "App"
       ],
       "status": "known",
-      "note": "Steinberg's USB-eLicenser key is not read yet. With work in progress on Wine's USB support, the licences on a key can be read, but eLicenser Control Center then closes itself, so it is not fixed yet. Steinberg closed the eLicenser service in May 2025; programs that use the newer Steinberg Licensing work."
+      "note": "Steinberg's USB-eLicenser key is not read yet. Since 0.1.306 VST Environment has the Wine fixes that let eLicenser Control Center talk to the key (and since 0.1.304 it offers the permission Linux needs to open it), but the program then closes itself inside its copy protection, so it is not fixed. Steinberg closed the eLicenser service in May 2025; programs that use the newer Steinberg Licensing work."
     },
     {
       "names": [

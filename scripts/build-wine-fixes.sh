@@ -28,7 +28,7 @@ PATCHES=("$HERE"/patches/wine/*-"$VERSION".patch)
 [ -f "${PATCHES[0]}" ] || { echo "no patches for Wine $VERSION under $HERE/patches/wine" >&2; exit 1; }
 # PE modules to rebuild, by file name. Wine keeps a DLL in dlls/<name> and a
 # driver in dlls/<name>.sys, so the source folder is the name minus a .dll suffix.
-MODULES=(wbemprox.dll d2d1.dll dwrite.dll sensapi.dll dcomp.dll advapi32.dll dxgi.dll ole32.dll wined3d.dll win32u.dll ntdll.dll user32.dll hidparse.sys iphlpapi.dll sechost.dll windows.globalization.dll msi.dll propsys.dll mshtml.dll winhttp.dll ws2_32.dll)
+MODULES=(wbemprox.dll d2d1.dll dwrite.dll sensapi.dll dcomp.dll advapi32.dll dxgi.dll ole32.dll wined3d.dll win32u.dll ntdll.dll user32.dll hidparse.sys iphlpapi.dll sechost.dll windows.globalization.dll msi.dll propsys.dll mshtml.dll winhttp.dll ws2_32.dll ntoskrnl.exe)
 # Unix-side libraries to rebuild (lib/wine/x86_64-unix). winex11.so is the X11
 # driver: a cursor set from another process (WebView2's browser) must show as
 # an arrow rather than nothing. It is built in a second, X-enabled configure
@@ -114,7 +114,9 @@ for U in "${UNIX_MODULES[@]}"; do
     strip --strip-unneeded -o "$PKG/x86_64-unix/$U" "$SRC/$(unix_module_path "$U")" 2>/dev/null || cp "$SRC/$(unix_module_path "$U")" "$PKG/x86_64-unix/$U"
 done
 ! grep -qa "kernel write watches" "$PKG/x86_64-unix/ntdll.so" || { echo "ntdll.so was built with kernel write watches, which the pinned build does not have" >&2; exit 1; }
-# wineserver (bin/): a new thread that inherited a realtime policy from its creator starts at
+# wineserver (bin/): a file opened by a name below a device interface ("\\.\usb#...#{guid}\PIPE00") opens the
+# device and the driver is told the rest of the name, as on Windows (the eLicenser's USB driver picks its pipe by it,
+# server-device-names-below-driver); a new thread that inherited a realtime policy from its creator starts at
 # normal priority (server-new-thread-not-realtime); in a program that asks for it
 # (WINE_RT_THREADS=1), time-critical threads (audio callbacks) get SCHED_FIFO where
 # RLIMIT_RTPRIO allows (server-realtime-priority). Built from the second configure, which keeps inotify (the

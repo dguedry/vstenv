@@ -1635,3 +1635,47 @@ client pointer, clicks through its XTEST slave and removes the master at once.
 With the focus on notepad (`xdotool windowfocus`), the shipped winex11.so (v0.1.292):
 notepad exits with the same XI_BadDevice / X_OpenDevice message. Patched: notepad
 stays after three such clicks, and an ordinary click still opens its File menu.
+
+## server-device-names-below-driver-<version>.patch and ntoskrnl-device-file-name-and-partial-mdl-<version>.patch
+
+Steinberg's eLicenser Control Center could not read the USB-eLicenser key
+(2026-12-13). Its driver (SYNSOPOS, loaded into winedevice) and the program talk
+over named pipes below the key's device interface: the program opens
+`\\.\usb#vid_0819&pid_0101#...#{guid}\PIPE00`, and on Windows the I/O manager
+opens the device and puts `\PIPE00` in `FileObject->FileName` for the driver,
+which picks the pipe by it. Wine's object lookup stopped at the device with a
+name left over and failed the open (`STATUS_OBJECT_NAME_NOT_FOUND`).
+
+server: when `open_file_object` fails that way for a name of the form
+`\??\<something with a '#'>...{guid}\<more>` (a device interface name with more
+after it), the interface is looked up alone, and if it is a device a driver
+serves (not a unix device), that device is opened and the create request carries
+the rest of the name as its data. Only interface names: a first version took any
+name below any driver's device (a `lookup_name` on the device), which made
+`\\?\Volume{...}\path` "open" mountmgr's volume device instead of failing
+(kernel32 file.c:1572) and changed `CreateNamedPipe` with a relative name
+(pipe.c:193, through `\??\C:`). In 11.17, opening a device does not wait for the
+driver's create to finish, so this cannot be filtered on the driver's side.
+NtQueryObject still names the device alone (Windows asks the driver; Wine does
+not).
+
+ntoskrnl: `dispatch_create` copies that data into `FileObject->FileName` (pool
+memory, freed with the file object in `dispatch_free`), and `IoBuildPartialMdl`
+is implemented (the driver splits a transfer into parts with it; it was a stub
+that crashed). The first version freed the name from a release callback on the
+file type, which kept `ObDereferenceObject` from releasing the server's object:
+file objects leaked on every open.
+
+Not upstream (checked master 2026-12-22: nothing opens a name below a device,
+and `IoBuildPartialMdl` is still a stub). Master now waits for the driver's
+create (an `fd_ops->create` async in `open_file_object`), so at the next Wine bump
+the server part needs rebasing onto that. Test: Wine's conformance tests (ntoskrnl, ntdll om/file/pipe,
+kernel32 file/pipe, hid, dinput hid/joystick8/hotplug) in fresh prefixes give
+the same failures with and without the two patches; counts differ only where
+they differ between two runs of stock Wine. A local addition to the PnP test
+(driver_pnp.c records `FileName` at create, an ioctl returns it) opens
+`<interface path>\PIPE00` and `\a\b`: stock Wine fails both with error 2;
+patched, the driver gets `\PIPE00` and `\a\b`, and the device itself an empty
+name. 30,000 opens and closes of a subname leave winedevice's and wineserver's
+memory flat. The eLicenser Control Center itself still stops later, inside its
+copy protection (a POSException in SYNSOACC), which is not Wine's to fix.
