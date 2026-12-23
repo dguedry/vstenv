@@ -165,10 +165,6 @@ class NativeInstruments(Vendor):
     def checks(self, p) -> list[Check]:
         from ... import prefixes, urlschemes
         c = []
-        from . import hidaccess
-        try: ok, detail = hidaccess.summary(hidaccess.status())
-        except Exception as e: ok, detail = True, f"not checked: {str(e)[:70]}"
-        c.append(Check(hidaccess.CHECK, ok, detail, fix="vstenv ni-access enable"))
         loc, ok = na.download_location_status(p)
         c.append(Check("NA download location writable", ok, loc if ok else (f"{loc}: not writable from here" if loc else "unset: every download fails"),
                        fix="vstenv manager ni launch (re-applies) or vstenv setup"))

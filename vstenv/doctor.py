@@ -268,6 +268,12 @@ def run(p: wine.Prefix | None = None, on_check=None) -> list[Check]:
                        fix="vstenv setup"))
     from . import downloadslib, psscripts
     c.append(downloadslib.check(p))
+    from . import devaccess
+    try: st = devaccess.status()
+    except Exception as e: st = None; c.append(Check("USB devices Windows programs need", True, f"not checked: {str(e)[:70]}"))
+    for k in devaccess.KINDS if st else ():
+        ok, detail = devaccess.summary(k, st[k.id])
+        c.append(Check(k.check, ok, detail, fix=f"vstenv device-access enable {k.id}"))
     from . import winid
     try: ok, detail, fix = winid.status(p); c.append(Check(winid.CHECK, ok, detail, fix=fix))
     except Exception as e: c.append(Check(winid.CHECK, True, f"not checked: {str(e)[:80]}"))

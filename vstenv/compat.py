@@ -756,10 +756,10 @@ def problem_context(p, fmt: str, name: str, exe: str | None = None, log_dir: Pat
     fact("graphics", gpu)
     fact("audio", lambda: (host.sh("pactl info 2>/dev/null | grep -E '^Server (Name|Version)' | cut -d: -f2- | tr '\\n' ' '", timeout=5).strip() or "pactl gave nothing"))
     fact("ntsync", lambda: "yes" if Path("/dev/ntsync").exists() else "no")
-    def ni():
-        from .vendors.ni import hidaccess
-        return hidaccess.facts()
-    fact("NI devices", ni)
+    def usb():
+        from . import devaccess
+        return devaccess.facts()
+    fact("USB devices", usb)
     b = wine_mod.installed_build()
     fact("wine", lambda: (str(b.root.name) if b else "not provisioned"))
     def fixes():
