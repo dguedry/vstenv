@@ -330,6 +330,20 @@
       "status": "fixed",
       "fixed_in": "0.1.301",
       "note": "The XLN Online Installer could not authorize this computer (it answered with error 422). XLN works out a computer code from the Windows install date and product number, and Wine gives every setup the same ones, so XLN saw every VST Environment user as the same computer. Since 0.1.301 each setup gets its own install date. If you have not authorized XLN yet, update and open VST Environment once, then sign in in the XLN Online Installer. If you already tried: open Health, press \"Give it its own\" next to the XLN line, then sign in and authorize again."
+    },
+    {
+      "names": [
+        "Maschine MK3 Driver",
+        "Maschine 3",
+        "Maschine 2",
+        "Komplete Kontrol"
+      ],
+      "formats": [
+        "App"
+      ],
+      "status": "fixed",
+      "fixed_in": "0.1.302",
+      "note": "A Maschine Mikro MK3 was not found. Many Linux systems do not let programs open a controller's device files, and Windows programs in Wine need that to see it. Since 0.1.302, when a Native Instruments controller is plugged in and cannot be opened, VST Environment asks once whether to allow it (it needs your password, and it covers Native Instruments devices only). You can also do it from Health: \"Native Instruments controllers can be used\" → Allow. Then close Maschine or Komplete Kontrol and open it again. Not yet tested with this controller: please answer Works? again afterwards."
     }
   ]
 }

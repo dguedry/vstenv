@@ -132,6 +132,18 @@ def cmd_helpers(a):
     if not any_: print("Nothing holds a vendor's files: no vendor helper is running and no vendor plugin is loaded.")
     elif a.action != "close": print(f"Stop the helpers with: {APP_NAME} helpers close (plugins in a DAW are left alone)")
 
+def cmd_ni_access(a):
+    """Native Instruments controllers whose device files this user cannot open."""
+    from .vendors.ni import hidaccess
+    if a.action == "enable":
+        ok, msg = hidaccess.enable(); print(msg)
+        if not ok: raise SystemExit(1)
+        return
+    s = hidaccess.status()
+    for n in s["nodes"]: print(f"  {n.path:<22} {'ok' if n.usable else 'NO ACCESS'}  {n.name}")
+    ok, line = hidaccess.summary(s); print(line)
+    if not ok and not s["rule"]: print(f"Allow it with: {APP_NAME} ni-access enable (asks for your password once)")
+
 def cmd_winid(a):
     """This setup's own Windows install date: XLN Audio's computer code is made from it."""
     from . import winid
@@ -778,6 +790,7 @@ def main(argv=None):
     s = sp.add_parser("report", help="write a diagnostic bundle to send with a bug report"); s.add_argument("-o", "--output"); s.add_argument("--summary-only", action="store_true"); s.set_defaults(f=cmd_report)
     s = sp.add_parser("ntsync", help="Wine's fast thread synchronization (kernel ntsync driver): show it, or turn it on"); s.add_argument("action", nargs="?", default="status", choices=["status", "enable"]); s.set_defaults(f=cmd_ntsync)
     s = sp.add_parser("helpers", help="what keeps a vendor's update from replacing its files: its helpers and loaded plugins; close stops the helpers"); s.add_argument("action", nargs="?", default="status", choices=["status", "close"]); s.set_defaults(f=cmd_helpers)
+    s = sp.add_parser("ni-access", help="Native Instruments controllers Wine cannot open: show them, or allow them (udev rule, asks for the password)"); s.add_argument("action", nargs="?", default="status", choices=["status", "enable"]); s.set_defaults(f=cmd_ni_access)
     s = sp.add_parser("winid", help="this setup's own Windows install date (XLN Audio computer code): show it, or give it one"); s.add_argument("action", nargs="?", default="status", choices=["status", "new"]); s.set_defaults(f=cmd_winid)
     s = sp.add_parser("wedge", help="DirectComposition programs all hang windowless: show it, or restart the Wine session"); s.add_argument("action", nargs="?", default="status", choices=["status", "clear"]); s.set_defaults(f=cmd_wedge)
     sp.add_parser("rescue-install", help="an installer has stopped responding: stop it and finish the install from its payload").set_defaults(f=cmd_rescue)

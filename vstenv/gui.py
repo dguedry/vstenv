@@ -85,6 +85,7 @@ class TaskPage(Gtk.Box):
         self.logbuf.set_text(""); self.details.set_visible(False)
         if title: self.group.set_title(title)
 
+from .vendors.ni.hidaccess import CHECK as NI_ACCESS_CHECK
 RESTART_WINE = "Restart Wine"     # Health → Repair; launchguard and doctor name it
 WORKS_URL = "https://stagerig.org/works.html"   # what other users share and say (compat.py sends it)
 CLOSE_HELPERS = "Close vendor helpers"   # Health → Repair; the notification and doctor name it
@@ -2283,6 +2284,35 @@ class Window(Adw.ApplicationWindow):
             ok, msg = ntsync.enable()
             (r.ok if ok else r.fail)(msg); return ok, msg
         self.run_bg("Speeding up plugins", fn, lambda res, err: None if err or not res else self.toast(res[1], 8))
+    def enable_ni_access(self):
+        from .vendors.ni import hidaccess
+        def fn(r):
+            r.step("Letting Windows programs use Native Instruments controllers")
+            ok, msg = hidaccess.enable()
+            (r.ok if ok else r.fail)(msg); return ok, msg
+        self.run_bg("Native Instruments controllers", fn, lambda res, err: None if err or not res else self.toast(res[1], 8))
+    def offer_ni_access(self):
+        """Once per launch, in the background: an NI controller is plugged in but this
+        user cannot open its device files (hidaccess.py). A "no" is remembered. Then
+        the ntsync offer, so two questions never open at once."""
+        if getattr(self, "_ni_access_checked", False): return self.offer_ntsync()
+        self._ni_access_checked = True
+        from .vendors.ni import hidaccess
+        def work():
+            if not hidaccess.should_offer(): ui(self.offer_ntsync); return
+            who = ", ".join(hidaccess.names(hidaccess.status())) or "A Native Instruments controller"
+            def ask():
+                d = Adw.AlertDialog(heading="Let Windows programs use your controller?",
+                                    body=f"{who} is plugged in, but this computer does not let programs open it, so "
+                                         "Native Access, Komplete Kontrol and Maschine cannot find it.\n\nAllowing it asks for "
+                                         "your password once and stays after a restart. It covers Native Instruments "
+                                         "devices only.")
+                d.add_response("never", "Don't ask again"); d.add_response("later", "Not now"); d.add_response("enable", "Allow")
+                d.set_response_appearance("enable", Adw.ResponseAppearance.SUGGESTED); d.set_default_response("enable"); d.set_close_response("later")
+                d.connect("response", lambda _d, resp: self.enable_ni_access() if resp == "enable" else (hidaccess.decline() if resp == "never" else None))
+                d.present(self)
+            ui(ask)
+        threading.Thread(target=work, daemon=True).start()
     def offer_ntsync(self):
         """Once per launch, in the background: offer the driver when the kernel has
         it and nobody loaded it. A "no" is remembered."""
@@ -2334,6 +2364,9 @@ class Window(Adw.ApplicationWindow):
             if c.name == psscripts.CHECK and not c.ok:
                 row.set_subtitle(GLib.markup_escape_text(c.detail))
                 see = Gtk.Button(label="See and send\u2026", valign=Gtk.Align.CENTER); see.connect("clicked", lambda *_: self.show_scripts()); row.add_suffix(see)
+            if c.name == NI_ACCESS_CHECK and not c.ok and "rule is in place" not in c.detail:
+                row.set_subtitle(GLib.markup_escape_text(c.detail))
+                b = Gtk.Button(label="Allow\u2026", valign=Gtk.Align.CENTER); b.connect("clicked", lambda *_: self.enable_ni_access()); row.add_suffix(b)
             if c.name == winid.CHECK and not c.ok:
                 row.set_subtitle(GLib.markup_escape_text(c.detail))
                 b = Gtk.Button(label="Give it its own\u2026", valign=Gtk.Align.CENTER); b.connect("clicked", lambda *_: self.new_winid()); row.add_suffix(b)
@@ -2389,7 +2422,7 @@ class Window(Adw.ApplicationWindow):
                      "programs": "refresh_programs", "health": "refresh_health"}
 
     def refresh_all(self):
-        if self.is_ready() and not self.busy: self.offer_ntsync()
+        if self.is_ready() and not self.busy: self.offer_ni_access()
         self.refresh_notices()                     # cheap, and drives the header
         current = self.stack.get_visible_child_name()
         self._stale = set(self._PAGE_REFRESH) - {current}
