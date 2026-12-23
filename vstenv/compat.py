@@ -491,6 +491,17 @@ def confirm(p, works: list[dict], rest: list[dict] = ()) -> int:
 
 # ---- "Tell us about this": something would not open or load ----
 OFFERED = paths.CONFIG / "failure-offers.json"   # {"App:name": app version it was offered in}
+VERSION_SINCE = paths.DATA / "version-since.json"  # {"v": this app version, "at": when it first ran}
+
+def version_since(now: float | None = None) -> float:
+    """When this app version first ran here. A failure from before it happened on the old version:
+    after an update it is neither offered nor sent as this one's (try it again first)."""
+    d = _read_json(VERSION_SINCE)
+    if isinstance(d, dict) and d.get("v") == __version__ and isinstance(d.get("at"), (int, float)): return float(d["at"])
+    at = time.time() if now is None else now
+    try: VERSION_SINCE.parent.mkdir(parents=True, exist_ok=True); paths.write_atomic(VERSION_SINCE, json.dumps({"v": __version__, "at": at}))
+    except OSError: pass
+    return at
 FRESH = 86400            # only what failed in the last day
 
 def failures(p, app_exes: dict[str, tuple], log_dir: Path | None = None, now: float | None = None,
@@ -526,9 +537,10 @@ def failures(p, app_exes: dict[str, tuple], log_dir: Path | None = None, now: fl
             name = _clean(_name(path, e["format"]), 80)
             if here and name: out.append({"format": e["format"], "name": name, "what": f"{name} ({e['format']}) " + ("crashed" if crash else "did not finish loading"), "at": e["last"], "exe": None})
     offered = _read_json(done or OFFERED); offered = offered if isinstance(offered, dict) else {}
+    since = version_since()
     def wanted(x):
         mine = my_vote(x["format"], x["name"])
-        return (now - x["at"] < fresh and offered.get(f"{x['format']}:{x['name'].lower()}") != __version__
+        return (now - x["at"] < fresh and x["at"] >= since and offered.get(f"{x['format']}:{x['name'].lower()}") != __version__
                 and not (mine and mine.get("verdict") == "broken"))
     return sorted((x for x in out if wanted(x)), key=lambda x: -x["at"]) if can_vote() else []
 
@@ -563,6 +575,7 @@ def send_failures(p, app_exes: dict[str, tuple], log_dir: Path | None = None, ti
     if p is None or not logs_enabled() or not _sending.acquire(blocking=False): return []
     out = []
     try:
+        if update_first(p) is not None: return []      # the library refuses them too: after the update, a new failure is sent
         from . import library
         for x in failures(p, app_exes, log_dir, fresh=LOGS_FRESH, done=LOGS_SENT)[:LOGS_AT_ONCE]:
             mark_offered(x, LOGS_SENT)                  # before it goes: the launcher's process looks at the same time
@@ -1021,6 +1034,43 @@ def notify_email() -> str:
 def looks_like_email(text: str) -> bool:
     return bool(re.fullmatch(r"[^\s@<>\"',;]+@[^\s@<>\"',;]+\.[^\s@<>\"',;.]{2,}", text.strip())) and len(text.strip()) <= 254
 
+# A "does not work" is taken from the newest version only (the user, 2026-12-23): reports came from
+# 0.1.292 for things fixed in 0.1.296, and their logs describe code that has changed since. Before the
+# report step the app says what to update; the library refuses them from older versions as well.
+_BEHIND_FOR = 120.0
+_behind_cache: tuple[float, dict | None] | None = None
+
+def update_first(p=None, name: str = "it", fresh: bool = False) -> dict | None:
+    """What has to be brought up to date before a "does not work" for `name` is taken:
+    {"what": "app" | "restart" | "fixes", "version", "text"}, or None when this is the newest.
+    Asks the network (latest.json, the release list) at most every two minutes; never raises."""
+    global _behind_cache
+    if not fresh and _behind_cache and time.monotonic() - _behind_cache[0] < _BEHIND_FOR: got = _behind_cache[1]
+    else:
+        got = None
+        try:
+            checkin.check_in(); checkin.refresh_latest(force=True)
+            latest = checkin.latest()[0]
+            if checkin.is_newer(latest, __version__):
+                from . import selfupdate
+                try: on_disk = selfupdate.installed_version() if selfupdate.can_install() else ""
+                except Exception: on_disk = ""
+                got = {"what": "restart" if on_disk and not checkin.is_newer(latest, on_disk) else "app", "version": latest}
+            elif p is not None and getattr(p, "build", None) is not None:
+                from . import winefixes, published
+                have = (winefixes.marker(p.build) or {}).get("release", "")
+                a = published.find(name=winefixes.asset_name(p.build))
+                if a is not None and have and checkin.is_newer(a["tag"], have): got = {"what": "fixes", "version": a["tag"]}
+        except Exception: got = None
+        _behind_cache = (time.monotonic(), got)
+    if got is None: return None
+    v = got["version"]
+    text = {"app": f"VST Environment {v} is out. Please update first, then try {name} again: it may already be fixed. If it still does not work, tell us then.",
+            "restart": f"VST Environment {v} is installed, but this window is still {__version__}. Restart it, then try {name} again. If it still does not work, tell us then.",
+            "fixes": f"Newer Wine fixes ({v}) are out and not in yet. Put them in, then try {name} again. If it still does not work, tell us then."}[got["what"]]
+    return {**got, "text": text}
+
+
 def vote(p, fmt: str, name: str, verdict: str, problem: str = "", note: str = "", vendor: str = "", version: str = "",
          timeout: float = 20, log_dir: Path | None = None, email: str = "", log: str = ""):
     """Send what the person says ('works', 'broken' with a problem, or 'none' to take it back).
@@ -1028,6 +1078,7 @@ def vote(p, fmt: str, name: str, verdict: str, problem: str = "", note: str = ""
     if verdict not in ("works", "broken", "none"): raise ValueError(verdict)
     if verdict == "broken" and problem not in PROBLEMS: raise ValueError(problem)
     if not can_vote(): raise RuntimeError("Turn on Health → Check for updates first: answers are tied to it")
+    if verdict == "broken" and (behind := update_first(p, name)) is not None: raise RuntimeError(behind["text"])
     checkin.check_in()
     install = checkin._state().get("id", "")
     if not install: raise RuntimeError("Could not reach the library to count this computer. Try again in a minute")

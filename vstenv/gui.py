@@ -5,7 +5,7 @@ from pathlib import Path
 import gi
 gi.require_version("Gtk", "4.0"); gi.require_version("Adw", "1")
 from gi.repository import Adw, GLib, Gtk, Gio, Gdk, Pango
-from . import __version__, APP_ID, APP_NAME, selfupdate, paths, wine, yabridge, doctor, programs, setup, vendors, menu, runtime, dcomp, unmanaged, recipes, webview2, plugfiles, library, downloadslib, checkin, compat, storenotice, psscripts, winid, devaccess
+from . import __version__, APP_ID, APP_NAME, selfupdate, paths, wine, yabridge, doctor, programs, setup, vendors, menu, runtime, dcomp, unmanaged, recipes, webview2, plugfiles, library, downloadslib, checkin, compat, storenotice, psscripts, winid, devaccess, winefixes
 from .progress import Reporter, OK, FAIL, SKIP, RUN
 from .filtering import Filter
 
@@ -1999,6 +1999,14 @@ class Window(Adw.ApplicationWindow):
         see.connect("clicked", lambda *_: (pop.popdown(), self._show_text(f"{name}: the log that would be sent", found["log"],
                                                                          confirm=lambda: sent(found["log"])))); step.append(see)
         cancel = Gtk.Button(label="Cancel", css_classes=["flat"]); cancel.connect("clicked", lambda *_: stack.set_visible_child_name("ask")); step.append(cancel)
+        # not the newest version (or Wine fixes): update and try again first (compat.update_first)
+        upd = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, margin_start=10, margin_end=10, margin_top=10, margin_bottom=10)
+        upd.append(Gtk.Label(label="Please update first", xalign=0, css_classes=["heading"]))
+        upd_text = Gtk.Label(xalign=0, wrap=True, max_width_chars=44); upd.append(upd_text)
+        upd_go = Gtk.Button(css_classes=["suggested-action"]); upd.append(upd_go)
+        later = Gtk.Button(label="Not now", css_classes=["flat"]); later.connect("clicked", lambda *_: pop.popdown()); upd.append(later)
+        behind_now = {}
+        upd_go.connect("clicked", lambda *_: (pop.popdown(), self._do_update_first(behind_now)))
         def offer_log(problem, note=""):
             email = mail.get_text().strip()
             if email and not compat.looks_like_email(email): mail.add_css_class("error"); mail.grab_focus(); return
@@ -2012,10 +2020,18 @@ class Window(Adw.ApplicationWindow):
                            f"It shows what the {'program' if fmt == 'App' else 'plugin'} did when it last ran")
                           + ", and the facts we need about this computer (versions of Linux, Wine, graphics and sound, screens, memory and disk space). Without it we cannot "
                           "find the cause, so it is sent with every \"does not work\".")
-            with_log.set_sensitive(False); see.set_sensitive(False); with_log.set_label("Gathering the log…")
+            with_log.set_sensitive(False); see.set_sensitive(False); with_log.set_label("Checking for updates…")
             stack.set_visible_child_name("log")
             prefix = self.prefix
             def gather():                                 # off the main loop: it reads files and asks a few programs
+                behind = compat.update_first(prefix, name, fresh=True)
+                if behind is not None:
+                    def to_update():
+                        behind_now.clear(); behind_now.update(behind)
+                        upd_text.set_label(behind["text"]); upd_go.set_label(self._update_first_label(behind))
+                        stack.set_visible_child_name("update")
+                    ui(to_update); return
+                ui(lambda: with_log.set_label("Gathering the log…"))
                 try: text = compat.problem_log(prefix, fmt, name, exe=exe)
                 except Exception as e: text = f"(the log could not be gathered: {e})"
                 def show():
@@ -2025,7 +2041,7 @@ class Window(Adw.ApplicationWindow):
                     with_log.set_label("Send with the log"); with_log.set_sensitive(True); see.set_sensitive(True)
                 ui(show)
             threading.Thread(target=gather, daemon=True).start()
-        stack.add_named(box, "ask"); stack.add_named(step, "log")
+        stack.add_named(box, "ask"); stack.add_named(step, "log"); stack.add_named(upd, "update")
         pop.connect("closed", lambda *_: stack.set_visible_child_name("ask"))
         return b
     def _draw_store_votes(self):
@@ -2129,10 +2145,33 @@ class Window(Adw.ApplicationWindow):
         d.connect("response", picked); d.present(self)
     def drop_failure(self):
         self._failure = None; self.fail_strip.set_reveal_child(False)
+    def _update_first_label(self, behind):
+        return {"app": "Install the update…" if selfupdate.can_install() else "Download the update…",
+                "restart": "Restart now…", "fixes": "Put in the Wine fixes"}[behind["what"]]
+    def _do_update_first(self, behind):
+        if not behind: return
+        if behind["what"] == "app": self.update_pressed()
+        elif behind["what"] == "restart": self.ask_restart(behind["version"])
+        elif behind["what"] == "fixes" and self.prefix is not None:
+            b = self.prefix.build
+            self.run_bg("Putting in the newest Wine fixes", lambda r: winefixes.install(b, r),
+                        done=lambda _res, err: None if err else self.toast("The newest Wine fixes are in. Close the program or the DAW and open it again, then try once more.", 10))
+    def _ask_update_first(self, behind):
+        d = Adw.AlertDialog(heading="Please update first", body=behind["text"])
+        d.add_response("later", "Not now"); d.add_response("go", self._update_first_label(behind))
+        d.set_response_appearance("go", Adw.ResponseAppearance.SUGGESTED); d.set_default_response("go"); d.set_close_response("later")
+        d.connect("response", lambda _d, r: r == "go" and self._do_update_first(behind)); d.present(self)
     def tell_failure(self):
-        """What failed, with its log: the same answer as Works? → "does not work"."""
+        """What failed, with its log: the same answer as Works? → "does not work". From the
+        newest version only: otherwise it says what to update, then to try again."""
         x = self._failure; self.drop_failure()
         if x is None: return
+        prefix = self.prefix
+        def check():
+            behind = compat.update_first(prefix, x["name"], fresh=True)
+            ui(lambda: self._ask_update_first(behind) if behind is not None else self._tell_failure(x))
+        threading.Thread(target=check, daemon=True).start()
+    def _tell_failure(self, x):
         prefix = self.prefix; found = {"log": ""}
         d = Adw.AlertDialog(heading=f"Tell us about {x['name']}",
                             body=f"{x['what']}. Its log goes with your answer, with the facts we need about this computer: versions of Linux, Wine, graphics and sound, screens, memory and disk space. "

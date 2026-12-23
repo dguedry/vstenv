@@ -167,7 +167,7 @@ def _fallback_latest(timeout: float) -> str:
 REFRESH_SECONDS = 3600     # between the day's ask and the next day's, the repository's latest.json is read again this often
 
 
-def refresh_latest(timeout: float = 10, now=None) -> bool:
+def refresh_latest(timeout: float = 10, now=None, force: bool = False) -> bool:
     """Between daily asks, read the repository's latest.json again (it counts
     nothing): a version released after the day's ask was otherwise not offered
     until the next day (2026-12-13: asked while the site still said 0.1.231,
@@ -177,7 +177,7 @@ def refresh_latest(timeout: float = 10, now=None) -> bool:
     s = _state()
     try: last = float(s.get("latest_at", 0))
     except (TypeError, ValueError): last = 0.0
-    if now() - last < REFRESH_SECONDS or not s.get("id"): return False
+    if (not force and now() - last < REFRESH_SECONDS) or not s.get("id"): return False
     v = _fallback_latest(timeout)
     s["latest_at"] = now()
     newer = v[:1].isdigit() and is_newer(v, s.get("latest", ""))

@@ -20,6 +20,8 @@ class CompatTest(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
         self.p = FakePrefix(self.tmp / "prefix")
+        for k, v in (("update_first", lambda *a, **k: None), ("VERSION_SINCE", self.tmp / "version-since"), ("version_since", lambda now=None: 0.0)):
+            m = mock.patch.object(compat, k, v); m.start(); self.addCleanup(m.stop)      # the newest version, and no network
         self.vst3 = self.p.drive_c / "Program Files/Common Files/VST3"
         self.good = self.vst3 / "Good Synth.vst3/Contents/x86_64-win/Good Synth.vst3"
         self.bad = self.vst3 / "Maker/Bad Verb.vst3"

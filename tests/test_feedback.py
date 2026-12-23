@@ -21,6 +21,8 @@ class FeedbackTest(unittest.TestCase):
         for k in ("CONFIRM", "OFFERED", "VOTES", "ASKED", "LAUNCHES", "CACHE", "LOGS_ON", "LOGS_SENT"):
             m = mock.patch.object(compat, k, self.tmp / k.lower()); m.start(); self.addCleanup(m.stop)
         m = mock.patch.object(checkin, "enabled", lambda: True); m.start(); self.addCleanup(m.stop)
+        for k, v in (("update_first", lambda *a, **k: None), ("VERSION_SINCE", self.tmp / "version-since"), ("version_since", lambda now=None: 0.0)):
+            m = mock.patch.object(compat, k, v); m.start(); self.addCleanup(m.stop)      # the newest version, and no network
         self.text = ""
 
     def _load(self, name, at, ok=True):
