@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.311" date="2026-12-23">
+      <description>
+        <p>Problem reports only from the newest version: update first, then try again</p>
+      </description>
+    </release>
     <release version="0.1.310" date="2026-12-23">
       <description>
         <p>Native Access reports say who holds the NTK daemon's ports</p>
