@@ -303,6 +303,17 @@
       "status": "fixed",
       "fixed_in": "0.1.296",
       "note": "The Spitfire Audio app could close by itself after a while, often right after a download finished. On Wayland desktops, input devices such as a pen, touchpad or touchscreen are added and removed now and then, and a click that came from a device that had just been removed closed every Windows program that had the focus. Since 0.1.296 Wine ignores such a click instead of closing. Update and open VST Environment once."
+    },
+    {
+      "names": [
+        "SINE Player"
+      ],
+      "formats": [
+        "App"
+      ],
+      "status": "fixed",
+      "fixed_in": "0.1.299",
+      "note": "On some Linux systems (Fedora KDE, for example) typing in SINE Player's sign-in boxes seemed to do nothing: the letters, and the grey hint text, were never drawn. The fonts VST Environment adds were in the Windows Fonts folder but not on Windows' list of installed fonts, so the newer way Windows programs draw text could not find them. Since 0.1.299 VST Environment lists them. Update and open VST Environment once, then start SINE Player again."
     }
   ]
 }

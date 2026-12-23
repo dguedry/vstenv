@@ -113,6 +113,43 @@ def rename(ttf: bytes, family: str, style: str, postscript: str, typographic_fam
 # --- install into the prefix ---------------------------------------------------------
 def fonts_dir(p: Prefix) -> Path: return p.drive_c / "windows/Fonts"
 
+# --- the Windows font list ---------------------------------------------------------------
+# GDI uses every file in the Fonts folder, but DirectWrite's system collection
+# holds only the fonts listed in this key (Wine adds the host's own fonts there
+# as Z:\ paths). A file in the folder without an entry is invisible to it: JUCE 8
+# lets GDI replace a missing "Verdana" with DejaVu Sans and asks DirectWrite
+# which font that is; when DejaVu is not one of the host's fonts (Fedora KDE),
+# the answer is "none" and SINE Player's sign-in boxes show no typed text.
+FONTS_KEY = r"Software\Microsoft\Windows NT\CurrentVersion\Fonts"
+
+def registry_entry(f: Path) -> str | None:
+    """The Fonts-key name Windows gives a font file ("DejaVu Sans Bold (TrueType)")."""
+    try: full = read_names(f.read_bytes()).get(4, "").strip()
+    except (OSError, ValueError, struct.error): return None
+    if not full: return None
+    return f"{full} ({'OpenType' if f.suffix.lower() == '.otf' else 'TrueType'})"
+
+def registered(p: Prefix) -> dict[str, str]:
+    """The Fonts key as Wine last saved it: {entry: file}."""
+    from .programs import reg_sections
+    try: secs = reg_sections((p.path / "system.reg").read_text(errors="replace"))
+    except OSError: return {}
+    return next((v for k, v in secs.items() if k.lower() == FONTS_KEY.lower()), {})
+
+def register(p: Prefix, entries: dict[str, str], name="vstenv-fonts.reg") -> int | None:
+    """Add {entry: file} to the Fonts key where neither the entry nor the file is
+    listed yet (an entry the host's own copy holds is left alone). None when nothing
+    was missing, else regedit's exit code."""
+    have = registered(p)
+    names = {n.lower() for n in have}
+    files = {v.replace("/", "\\").rsplit("\\", 1)[-1].lower() for v in have.values()}
+    todo = {e: f for e, f in entries.items() if e.lower() not in names and f.lower() not in files}
+    if not todo: return None
+    esc = lambda v: v.replace("\\", "\\\\").replace('"', '\\"')
+    reg = ["Windows Registry Editor Version 5.00", "", f"[HKEY_LOCAL_MACHINE\\{FONTS_KEY}]"]
+    reg += [f'"{esc(e)}"="{esc(f)}"' for e, f in sorted(todo.items())] + [""]
+    return p.reg_import("\r\n".join(reg), name)
+
 def installed(p: Prefix) -> list[str]:
     """The alias faces present in the prefix (by their installed file names)."""
     return [dst for dst, *_ in FACES.values() if (fonts_dir(p) / dst).exists()]
@@ -129,7 +166,10 @@ def install(p: Prefix, reporter=None, force=False) -> list[str]:
     r.step("Segoe UI font family for DirectWrite (dialog text)")
     fdir = fonts_dir(p); fdir.mkdir(parents=True, exist_ok=True)
     if not force and not status(p)["missing"]:
-        r.skip(f"{len(FACES)} faces in place"); return installed(p)
+        rc = register(p, {entry: dst for dst, _, _, _, entry in FACES.values()}, "vstenv-segoe.reg")
+        if rc is None: r.skip(f"{len(FACES)} faces in place")
+        else: (r.ok if rc == 0 else r.fail)("registered the faces already in place" + ("" if rc == 0 else f" failed (regedit exit {rc})"))
+        return installed(p)
     zpath = fetch(SELAWIK_URL, paths.DOWNLOADS / "Selawik_Release.zip", sha256=SELAWIK_SHA256, reporter=r, label="Selawik fonts")
     written = []
     with zipfile.ZipFile(zpath) as z:
@@ -138,7 +178,7 @@ def install(p: Prefix, reporter=None, force=False) -> list[str]:
             typo_style = {"selawksb.ttf": "Semibold", "selawkl.ttf": "Light", "selawksl.ttf": "Semilight"}.get(src, style)
             out = rename(data, family, style, psname, typographic_family=FAMILY, typographic_style=typo_style)
             (fdir / dst).write_bytes(out); written.append(dst)
-    reg = ["Windows Registry Editor Version 5.00", "", r"[HKEY_LOCAL_MACHINE\Software\Microsoft\Windows NT\CurrentVersion\Fonts]"]
+    reg = ["Windows Registry Editor Version 5.00", "", f"[HKEY_LOCAL_MACHINE\\{FONTS_KEY}]"]
     reg += [f'"{entry}"="{dst}"' for dst, _, _, _, entry in FACES.values()] + [""]
     rc = p.reg_import("\r\n".join(reg), "vstenv-segoe.reg")
     (r.ok if rc == 0 else r.fail)(f"{len(written)} faces from Selawik" + ("" if rc == 0 else f"; registering them failed (regedit exit {rc})"))
@@ -168,7 +208,11 @@ def install_tahoma(p: Prefix, reporter=None) -> bool:
     from . import tools
     r = null_reporter(reporter)
     r.step("Tahoma font (plugin labels at Windows widths)")
-    if tahoma_installed(p): r.skip("in place"); return True
+    if tahoma_installed(p):
+        rc = register(p, {entry: name for name, entry in TAHOMA_FACES.items()}, "vstenv-tahoma.reg")
+        if rc is None: r.skip("in place")
+        else: (r.ok if rc == 0 else r.fail)("registered the faces already in place" + ("" if rc == 0 else f" failed (regedit exit {rc})"))
+        return rc in (None, 0)
     cab = fetch(TAHOMA_URL, paths.DOWNLOADS / "IELPKTH.CAB", sha256=TAHOMA_SHA256, reporter=r, label="Tahoma font")
     fdir = fonts_dir(p); fdir.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as t:

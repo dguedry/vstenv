@@ -39,7 +39,8 @@ class FontAliasTest(unittest.TestCase):
         import tempfile
         from unittest import mock
         d = Path(tempfile.mkdtemp())
-        p = mock.Mock(drive_c=d); fonts = d / "windows/Fonts"; fonts.mkdir(parents=True)
+        p = mock.Mock(drive_c=d, path=d); p.reg_import.return_value = 0
+        fonts = d / "windows/Fonts"; fonts.mkdir(parents=True)
         self.assertFalse(fontalias.tahoma_installed(p))
         wine_like = fontalias.rename(self.src.read_bytes(), "Tahoma", "Regular", "Tahoma", note="Wine Tahoma")
         ms_like = fontalias.rename(self.src.read_bytes(), "Tahoma", "Regular", "Tahoma", note="Microsoft Tahoma Regular")
@@ -49,5 +50,59 @@ class FontAliasTest(unittest.TestCase):
         self.assertTrue(fontalias.tahoma_installed(p))
         with mock.patch.object(fontalias, "fetch") as fetch:
             self.assertTrue(fontalias.install_tahoma(p)); fetch.assert_not_called()
+        self.assertIn('"Tahoma (TrueType)"="tahoma.ttf"', p.reg_import.call_args[0][0], "files in place but unlisted: listed now")
+
+    def _prefix(self, d, system_reg=""):
+        from unittest import mock
+        (d / "system.reg").write_text(system_reg)
+        p = mock.Mock(drive_c=d / "drive_c", path=d); p.reg_import.return_value = 0
+        return p
+
+    def test_registry_entry_is_the_full_name(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as t:
+            f = Path(t) / "x.ttf"; f.write_bytes(fontalias.rename(self.src.read_bytes(), "Foo Sans", "Bold", "FooSans-Bold"))
+            self.assertEqual(fontalias.registry_entry(f), "Foo Sans Bold (TrueType)")
+            (Path(t) / "y.otf").write_bytes(f.read_bytes())
+            self.assertEqual(fontalias.registry_entry(Path(t) / "y.otf"), "Foo Sans Bold (OpenType)")
+            (Path(t) / "bad.ttf").write_bytes(b"not a font")
+            self.assertIsNone(fontalias.registry_entry(Path(t) / "bad.ttf"))
+
+    def test_register_adds_only_what_is_missing(self):
+        import tempfile
+        reg = ('WINE REGISTRY Version 2\n\n[Software\\\\Microsoft\\\\Windows NT\\\\CurrentVersion\\\\Fonts] 1700000000\n'
+               '"Arial (TrueType)"="arial.ttf"\n'
+               '"DejaVu Sans (TrueType)"="Z:\\\\usr\\\\share\\\\fonts\\\\truetype\\\\dejavu\\\\DejaVuSans.ttf"\n'
+               '"Some Other Name"="LiberationSans-Regular.ttf"\n')
+        with tempfile.TemporaryDirectory() as t:
+            p = self._prefix(Path(t), reg)
+            self.assertEqual(fontalias.registered(p)["Arial (TrueType)"], "arial.ttf")
+            rc = fontalias.register(p, {"DejaVu Sans (TrueType)": "DejaVuSans.ttf",          # the host's copy is listed
+                                        "Liberation Sans (TrueType)": "LiberationSans-Regular.ttf",  # file listed
+                                        "DejaVu Sans Bold (TrueType)": "DejaVuSans-Bold.ttf"})
+            self.assertEqual(rc, 0)
+            text = p.reg_import.call_args[0][0]
+            self.assertIn(r"[HKEY_LOCAL_MACHINE\Software\Microsoft\Windows NT\CurrentVersion\Fonts]", text)
+            self.assertIn('"DejaVu Sans Bold (TrueType)"="DejaVuSans-Bold.ttf"', text)
+            self.assertNotIn("Liberation", text); self.assertNotIn('"DejaVu Sans (TrueType)"', text)
+            p.reg_import.reset_mock()
+            self.assertIsNone(fontalias.register(p, {"Arial (TrueType)": "arial.ttf"})); p.reg_import.assert_not_called()
+
+    def test_fonts_step_registers_the_files_it_places(self):
+        import tempfile
+        from unittest import mock
+        from vstenv import runtime
+        with tempfile.TemporaryDirectory() as t:
+            t = Path(t); src = t / "src"; src.mkdir()
+            have = {}
+            for fam in (f for f, req in runtime.FAMILIES.items() if req):
+                f = src / (fam.replace(" ", "") + ".ttf"); f.write_bytes(fontalias.rename(self.src.read_bytes(), fam, "Regular", fam.replace(" ", "")))
+                have[fam] = [f]
+            p = self._prefix(t)
+            with mock.patch.object(runtime, "host_fonts", return_value=have):
+                runtime.fonts(p)
+            text = p.reg_import.call_args[0][0]
+            self.assertIn('"DejaVu Sans (TrueType)"="DejaVuSans.ttf"', text)
+            self.assertIn('"Liberation Mono (TrueType)"="LiberationMono.ttf"', text)
 
 if __name__ == "__main__": unittest.main()

@@ -91,7 +91,12 @@ def fonts(p: Prefix, reporter=None) -> dict:
         if any(f.name.startswith(x) for x in PURGE): f.unlink()
     still = [f for f, req in FAMILIES.items() if req and f not in have]
     if still: r.fail(f"missing required fonts: {', '.join(still)}"); return {"missing": still}
-    r.ok(f"{len(list(fdir.iterdir()))} fonts, {copied} new")
+    # Listed in the Fonts key too, or DirectWrite does not see them (see fontalias.FONTS_KEY)
+    placed = {f.name for files in have.values() for f in files if (fdir / f.name).exists()}
+    entries = {e: n for n in sorted(placed) if (e := fontalias.registry_entry(fdir / n))}
+    rc = fontalias.register(p, entries)
+    if rc: r.fail(f"registering the fonts failed (regedit exit {rc})"); return {"missing": []}
+    r.ok(f"{len(list(fdir.iterdir()))} fonts, {copied} new" + ("" if rc is None else ", registered"))
     return {"families": sorted(have), "missing": sorted(missing)}
 
 VST2_64 = r"C:\Program Files\VstPlugins"
