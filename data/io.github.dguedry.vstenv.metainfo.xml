@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.300" date="2026-12-23">
+      <description>
+        <p>Give host Wine the desktop's display when the session helper has none</p>
+      </description>
+    </release>
     <release version="0.1.299" date="2026-12-23">
       <description>
         <p>List the fonts vstenv adds in the Windows font registry</p>
