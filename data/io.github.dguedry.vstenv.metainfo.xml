@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.307" date="2026-12-23">
+      <description>
+        <p>eLicenser entry: point key owners to Steinberg Licensing</p>
+      </description>
+    </release>
     <release version="0.1.306" date="2026-12-23">
       <description>
         <p>Ship the Wine fixes that let eLicenser Control Center reach the USB key</p>
