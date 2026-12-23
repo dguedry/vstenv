@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.308" date="2026-12-23">
+      <description>
+        <p>New Wine fixes land without opening the window: after a menu program or the DAW closes</p>
+      </description>
+    </release>
     <release version="0.1.307" date="2026-12-23">
       <description>
         <p>eLicenser entry: point key owners to Steinberg Licensing</p>
