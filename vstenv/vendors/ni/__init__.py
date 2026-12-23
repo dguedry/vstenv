@@ -138,6 +138,19 @@ class NativeInstruments(Vendor):
                 w("-- setups running now")
                 for pid in pids: w(f"{pid}  {procs.get(pid, '')[:200]}")
         except Exception: pass
+        # "Exception thrown instantiating the Daemon: Address in use" and Native Access never opens
+        # (Fedora KDE, 2026-12-23): the report has to say who holds the daemon's ports
+        try:
+            from ... import prefixes
+            o = prefixes.port_owner(na.NTK_PORTS)
+            if o["busy"]:
+                mine = bool(o["prefix"]) and Path(o["prefix"]).resolve() == p.path.resolve()
+                w(f"-- NTK daemon ports {o['busy']}: held by " + (f"{o['exe'] or '?'} (pid {o['pid']}), " + ("this prefix" if mine else f"prefix {prefixes.short(o['prefix'])}") if o["pid"] else "a process this sandbox cannot see")
+                  + f"; NTKDaemon.exe in this prefix: {'running' if p.is_running('NTKDaemon.exe') else 'not running'}")
+            else: w(f"-- NTK daemon ports {list(na.NTK_PORTS)}: free")
+            ws = prefixes.wineservers()
+            w("-- wineservers: " + (", ".join(f"pid {x['pid']} " + ("this prefix" if x["prefix"] and Path(x["prefix"]).resolve() == p.path.resolve() else prefixes.short(x["prefix"]) or "?") for x in ws) if ws else "none running"))
+        except Exception as e: w(f"-- NTK daemon ports: unknown ({str(e)[:80]})")
         return "\n".join(out)
 
     # -- installs ------------------------------------------------------------------------------
