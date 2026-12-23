@@ -314,6 +314,22 @@
       "status": "fixed",
       "fixed_in": "0.1.299",
       "note": "On some Linux systems (Fedora KDE, for example) typing in SINE Player's sign-in boxes seemed to do nothing: the letters, and the grey hint text, were never drawn. The fonts VST Environment adds were in the Windows Fonts folder but not on Windows' list of installed fonts, so the newer way Windows programs draw text could not find them. Since 0.1.299 VST Environment lists them. Update and open VST Environment once, then start SINE Player again."
+    },
+    {
+      "names": [
+        "XLN Online Installer",
+        "Addictive Keys",
+        "Addictive Drums 2",
+        "XO"
+      ],
+      "formats": [
+        "App",
+        "VST3",
+        "VST2"
+      ],
+      "status": "fixed",
+      "fixed_in": "0.1.301",
+      "note": "The XLN Online Installer could not authorize this computer (it answered with error 422). XLN works out a computer code from the Windows install date and product number, and Wine gives every setup the same ones, so XLN saw every VST Environment user as the same computer. Since 0.1.301 each setup gets its own install date. If you have not authorized XLN yet, update and open VST Environment once, then sign in in the XLN Online Installer. If you already tried: open Health, press \"Give it its own\" next to the XLN line, then sign in and authorize again."
     }
   ]
 }

@@ -2,7 +2,7 @@
 every vendor module's own, in one idempotent pass."""
 import time
 from pathlib import Path
-from . import paths, runtime, dxvk, yabridge, menu, urlschemes, vendors, tools, winefixes, wineasio, shim, dcomp, desktopfix, webview2, programs, runtimedir, recipes, filemanager, desktoplinks, winsw, crashlog
+from . import paths, runtime, dxvk, yabridge, menu, urlschemes, vendors, tools, winefixes, winid, wineasio, shim, dcomp, desktopfix, webview2, programs, runtimedir, recipes, filemanager, desktoplinks, winsw, crashlog
 from .progress import null_reporter
 from .wine import Prefix
 
@@ -35,6 +35,7 @@ def prepare(p: Prefix, reporter=None):
     _guarded(r, "7-Zip", lambda: tools.ensure(r))
     _timed(r, "Wine prefix", lambda: p.create(r)); _timed(r, "Wine version", lambda: p.declare_wine(r))
     _timed(r, "Wine's own DLLs", lambda: p.refresh_builtins(r)); _timed(r, "C runtime", lambda: runtime.install(p, r))
+    _guarded(r, "Windows install date", lambda: winid.ensure(p, r))   # XLN's computer code: one per setup, not one for all
     _guarded(r, "Wine fixes (patched DLLs)", lambda: winefixes.install(p.build, r))   # dcomp for Steinberg; needs the release asset
     _guarded(r, "Windows Runtime classes", lambda: winefixes.register_classes(p, r))   # classes a fix adds (Calendar: Cubase Pro, #48)
     _guarded(r, "WineASIO", lambda: wineasio.refresh(p, r))   # opt-in: only an existing registration is kept current

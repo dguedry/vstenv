@@ -268,6 +268,9 @@ def run(p: wine.Prefix | None = None, on_check=None) -> list[Check]:
                        fix="vstenv setup"))
     from . import downloadslib, psscripts
     c.append(downloadslib.check(p))
+    from . import winid
+    try: ok, detail, fix = winid.status(p); c.append(Check(winid.CHECK, ok, detail, fix=fix))
+    except Exception as e: c.append(Check(winid.CHECK, True, f"not checked: {str(e)[:80]}"))
     try: ok, detail, fix = psscripts.status(p); c.append(Check(psscripts.CHECK, ok, detail, fix=fix))
     except Exception as e: c.append(Check(psscripts.CHECK, True, f"not checked: {str(e)[:80]}"))
     for v in vendors.all():

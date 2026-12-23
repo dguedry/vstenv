@@ -132,6 +132,19 @@ def cmd_helpers(a):
     if not any_: print("Nothing holds a vendor's files: no vendor helper is running and no vendor plugin is loaded.")
     elif a.action != "close": print(f"Stop the helpers with: {APP_NAME} helpers close (plugins in a DAW are left alone)")
 
+def cmd_winid(a):
+    """This setup's own Windows install date: XLN Audio's computer code is made from it."""
+    from . import winid
+    p = _prefix()
+    if a.action == "new":
+        if not winid.shared(p): print("This setup already has its own Windows install date."); return
+        rc = winid.set_own(p)
+        if rc != 0: raise SystemExit(f"regedit exit {rc}")
+        print("Done. Open the XLN Online Installer, sign in and authorize this computer again."); return
+    ok, detail, _ = winid.status(p)
+    print("shared with every Wine setup" if winid.shared(p) else "its own")
+    if detail: print(detail)
+
 def cmd_wedge(a):
     """The DirectComposition wedge: every dcomp GUI hangs until Wine restarts."""
     from . import wedge
@@ -765,6 +778,7 @@ def main(argv=None):
     s = sp.add_parser("report", help="write a diagnostic bundle to send with a bug report"); s.add_argument("-o", "--output"); s.add_argument("--summary-only", action="store_true"); s.set_defaults(f=cmd_report)
     s = sp.add_parser("ntsync", help="Wine's fast thread synchronization (kernel ntsync driver): show it, or turn it on"); s.add_argument("action", nargs="?", default="status", choices=["status", "enable"]); s.set_defaults(f=cmd_ntsync)
     s = sp.add_parser("helpers", help="what keeps a vendor's update from replacing its files: its helpers and loaded plugins; close stops the helpers"); s.add_argument("action", nargs="?", default="status", choices=["status", "close"]); s.set_defaults(f=cmd_helpers)
+    s = sp.add_parser("winid", help="this setup's own Windows install date (XLN Audio computer code): show it, or give it one"); s.add_argument("action", nargs="?", default="status", choices=["status", "new"]); s.set_defaults(f=cmd_winid)
     s = sp.add_parser("wedge", help="DirectComposition programs all hang windowless: show it, or restart the Wine session"); s.add_argument("action", nargs="?", default="status", choices=["status", "clear"]); s.set_defaults(f=cmd_wedge)
     sp.add_parser("rescue-install", help="an installer has stopped responding: stop it and finish the install from its payload").set_defaults(f=cmd_rescue)
     s = sp.add_parser("finish-installs", help="complete installs a vendor's manager started but did not finish"); s.add_argument("--no-sync", action="store_true"); s.set_defaults(f=cmd_finish_installs)

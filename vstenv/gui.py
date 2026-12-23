@@ -5,7 +5,7 @@ from pathlib import Path
 import gi
 gi.require_version("Gtk", "4.0"); gi.require_version("Adw", "1")
 from gi.repository import Adw, GLib, Gtk, Gio, Gdk, Pango
-from . import __version__, APP_ID, APP_NAME, selfupdate, paths, wine, yabridge, doctor, programs, setup, vendors, menu, runtime, dcomp, unmanaged, recipes, webview2, plugfiles, library, downloadslib, checkin, compat, storenotice, psscripts
+from . import __version__, APP_ID, APP_NAME, selfupdate, paths, wine, yabridge, doctor, programs, setup, vendors, menu, runtime, dcomp, unmanaged, recipes, webview2, plugfiles, library, downloadslib, checkin, compat, storenotice, psscripts, winid
 from .progress import Reporter, OK, FAIL, SKIP, RUN
 from .filtering import Filter
 
@@ -2303,6 +2303,21 @@ class Window(Adw.ApplicationWindow):
                 d.present(self)
             ui(ask)
         threading.Thread(target=work, daemon=True).start()
+    def new_winid(self):
+        """Health → own Windows install date (winid.py), confirmed first: XLN then sees a new computer."""
+        d = Adw.AlertDialog(heading="Give this setup its own install date?",
+                            body="XLN Audio will see this as a new computer. Afterwards, open the XLN Online Installer, "
+                                 "sign in and authorize again. If XLN says you have no computers left, remove the old one "
+                                 "on xlnaudio.com first.")
+        d.add_response("cancel", "Cancel"); d.add_response("go", "Give it its own")
+        d.set_response_appearance("go", Adw.ResponseAppearance.SUGGESTED); d.set_close_response("cancel")
+        def fn(r):
+            r.step("Giving this setup its own Windows install date")
+            rc = winid.set_own(self.prefix)
+            if rc != 0: r.fail(f"regedit exit {rc}")
+            else: r.ok()
+        d.connect("response", lambda _d, resp: resp == "go" and self.run_bg("Windows install date", fn))
+        d.present(self)
     def save_report(self):
         from . import report
         def fn(r):
@@ -2319,6 +2334,9 @@ class Window(Adw.ApplicationWindow):
             if c.name == psscripts.CHECK and not c.ok:
                 row.set_subtitle(GLib.markup_escape_text(c.detail))
                 see = Gtk.Button(label="See and send\u2026", valign=Gtk.Align.CENTER); see.connect("clicked", lambda *_: self.show_scripts()); row.add_suffix(see)
+            if c.name == winid.CHECK and not c.ok:
+                row.set_subtitle(GLib.markup_escape_text(c.detail))
+                b = Gtk.Button(label="Give it its own\u2026", valign=Gtk.Align.CENTER); b.connect("clicked", lambda *_: self.new_winid()); row.add_suffix(b)
             row.add_suffix(Gtk.Image(icon_name="emblem-ok-symbolic" if c.ok else "dialog-warning-symbolic"))
             self.health_group.add(row); self._rows.setdefault(self.health_group, []).append(row)
         self._health_started = False
