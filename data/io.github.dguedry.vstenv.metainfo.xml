@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.305" date="2026-12-23">
+      <description>
+        <p>Failure logs say what a stuck plugin or program was doing</p>
+      </description>
+    </release>
     <release version="0.1.304" date="2026-12-23">
       <description>
         <p>Offer the eLicenser USB key's access rule too, as for NI controllers</p>
