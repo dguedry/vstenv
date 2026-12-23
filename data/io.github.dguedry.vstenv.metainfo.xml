@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.303" date="2026-12-23">
+      <description>
+        <p>Copying the environment stops Wine's background services instead of refusing</p>
+      </description>
+    </release>
     <release version="0.1.302" date="2026-12-23">
       <description>
         <p>Offer access to Native Instruments controllers Wine cannot open</p>
