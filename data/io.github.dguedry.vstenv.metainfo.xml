@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.309" date="2026-12-23">
+      <description>
+        <p>Plugin hosts started with no display get the desktop's</p>
+      </description>
+    </release>
     <release version="0.1.308" date="2026-12-23">
       <description>
         <p>New Wine fixes land without opening the window: after a menu program or the DAW closes</p>
