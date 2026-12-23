@@ -1,349 +1,364 @@
 {
-  "about": "Plugins and store apps with a fix or a known problem. Shipped with the app (Works? asks people who said 'broken' again once they run the fixed version) and published at dguedry.github.io/vstenv/fixes.json for stagerig.org/works.html. names: as the Works list shows them (case does not matter); formats: VST2, VST3, CLAP or App, all when left out; fixed_in: the first version with the fix (status fixed); note: what was wrong and what was done, in plain words; issue: the GitHub issue number, when there is one.",
-  "fixes": [
-    {
-      "names": [
-        "UVI Portal"
-      ],
-      "formats": [
-        "App"
-      ],
-      "status": "fixed",
-      "fixed_in": "0.1.287",
-      "note": "Its window stayed black apart from the Products and Troubleshooting menus: the sign-in page inside it could not start its graphics and gave up. Fixed in 0.1.286. Its sign-in link (uviportal://) was not recognised either; that is fixed in 0.1.287. After updating, open UVI Portal again. We checked that the sign-in page shows and takes typing, but did not sign in ourselves."
-    },
-    {
-      "names": [
-        "Cradle Hub"
-      ],
-      "formats": [
-        "App"
-      ],
-      "status": "fixed",
-      "fixed_in": "0.1.287",
-      "note": "Signing in opens your web browser, which then has to send you back to Cradle Hub. vstenv did not recognise the way Cradle Hub registers that link, so the browser had nowhere to send you. Fixed in 0.1.287; after updating, open Cradle Hub and press Sign in again. We checked that the link now reaches Cradle Hub, but could not test a full sign-in ourselves."
-    },
-    {
-      "names": [
-        "Echolite",
-        "Phoscyon 2"
-      ],
-      "status": "fixed",
-      "fixed_in": "0.1.282",
-      "issue": 53,
-      "note": "D16 plugins asked to be activated again each time they were opened. Wine gave them the wrong creation date for the folder their key is kept in; they now get the real one. Tested with Echolite; not yet confirmed with Phoscyon 2. If yours still asks after updating, activate it once more."
-    },
-    {
-      "names": [
-        "eLicenser Control",
-        "eLicenser Control Center"
-      ],
-      "formats": [
-        "App"
-      ],
-      "status": "known",
-      "note": "Steinberg's USB-eLicenser key is not read yet. Since 0.1.306 VST Environment has the Wine fixes that let eLicenser Control Center talk to the key (and since 0.1.304 it offers the permission Linux needs to open it), but the program then closes itself inside its copy protection, so it is not fixed. What works instead: Steinberg closed the eLicenser service in May 2025 and moves licences to Steinberg Licensing, which needs no key and works in VST Environment through the Steinberg Activation Manager. Register your key in your MySteinberg account (this needs eLicenser Control Center on a Windows or Mac computer), then open the Activation Manager here and see whether the product is listed. Some products were moved over without buying anything (people report this for Groove Agent 5 from version 5.1.10, unless it came in a bundle); for others Steinberg offers an update to the current version. Ask Steinberg support about VST Sound content that only ever came on the key."
-    },
-    {
-      "names": [
-        "Waves Central"
-      ],
-      "formats": [
-        "App"
-      ],
-      "status": "fixed",
-      "fixed_in": "0.1.265",
-      "note": "It stopped as it started with \"Waves Central cannot access PowerShell\"; it now starts, signs in and installs plugins. Since 0.1.267 its licences stay tied to the real network card and new plugins show up in your DAW. Waves leaves out plugins with no licence on this computer; Health says which."
-    },
-    {
-      "names": [
-        "Nx Ocean Way Nashville Stereo",
-        "Nx Ocean Way Nashville"
-      ],
-      "formats": [
-        "VST3"
-      ],
-      "status": "fixed",
-      "fixed_in": "0.1.271",
-      "note": "The preset browser opened empty: it is a web page, and Wine's web page support was missing from the environment and lacked WebSockets. vstenv now installs it and adds what was missing. The head tracker helper (WavesHeadTracker) no longer crashes with a \"Program Error\" when you close it (since 0.1.270)."
-    },
-    {
-      "names": [
-        "FluxCenter-64-bit",
-        "FluxCenter",
-        "Flux Center"
-      ],
-      "formats": [
-        "App"
-      ],
-      "status": "fixed",
-      "fixed_in": "0.1.283",
-      "note": "Its window stayed black under the menu bar (fixed in 0.1.264). Signing in then stopped at \"You are being redirected to the authorized application\": FluxCenter names its sign-in link in a form vstenv did not recognise, so the browser had nowhere to send you back. Fixed in 0.1.283; after updating, open FluxCenter once and sign in again. We could not test a full sign-in ourselves."
-    },
-    {
-      "names": [
-        "Komplete Kontrol"
-      ],
-      "formats": [
-        "VST3"
-      ],
-      "status": "fixed",
-      "fixed_in": "0.1.263",
-      "note": "As a plugin, its menus appeared outside its window and closed at once. They are full-screen windows that the desktop treated as dialogs and activated, so Komplete Kontrol closed them. Wine now keeps the desktop away from such windows for plugins too (the standalone program was fixed in November)."
-    },
-    {
-      "names": [
-        "Mastering The Mix Installer Manager"
-      ],
-      "formats": [
-        "App"
-      ],
-      "status": "fixed",
-      "fixed_in": "0.1.234",
-      "note": "Activation stopped with error 28, \"enable the network adapters\". Its copy protection asks Windows for a list of network adapters that Wine did not have; Wine now has it. Not yet confirmed with a real licence."
-    },
-    {
-      "names": [
-        "Analog Lab",
-        "ARP 2600 V3",
-        "Acid",
-        "Emulator II",
-        "Grind"
-      ],
-      "status": "fixed",
-      "fixed_in": "0.1.262",
-      "note": "Closed as soon as it opened in a Wayland session (KDE Plasma, for one) with an NVIDIA card, with \"BadMatch (X_CopyArea)\" in its log. A change in 0.1.254 gave OpenGL windows there a display format that Wine could not copy onto the screen. Fixed in 0.1.262; not yet confirmed on the computer that reported it."
-    },
-    {
-      "names": [
-        "Nyasynth"
-      ],
-      "status": "fixed",
-      "fixed_in": "0.1.262",
-      "issue": 50,
-      "note": "Adding it crashed the DAW. Plugins built on the Rust \"baseview\" window library ask for a display format Wine did not offer: one with sRGB (fixed in 0.1.233), and, in a Wayland session with an NVIDIA card, one with an alpha channel (0.1.254). After 0.1.254 it still crashed there, now when its window was copied onto the screen; fixed in 0.1.262. Not yet confirmed on the computer that reported it."
-    },
-    {
-      "names": [
-        "ZTEKNO MIDI Mutator",
-        "MIDI Mutator"
-      ],
-      "formats": [
-        "VST3"
-      ],
-      "status": "fixed",
-      "fixed_in": "0.1.275",
-      "issue": 50,
-      "note": "Its window opened without any text, or all black. It asks for two fonts that are not installed (Verdana and Consolas), and a fault in Wine kept it from using the replacements. Tested with the standalone program; not yet confirmed in a DAW. If you turned on Hide Wine for it, you can leave it on or go back to automatic."
-    },
-    {
-      "names": [
-        "iZotope Trash 2"
-      ],
-      "status": "fixed",
-      "fixed_in": "0.1.215",
-      "note": "Labels were cut off (\"Heav\" for \"Heavy\"). Wine's own Tahoma font draws wider than Windows' at small sizes; VST Environment now installs Microsoft's Tahoma."
-    },
-    {
-      "names": [
-        "Trash"
-      ],
-      "status": "fixed",
-      "fixed_in": "0.1.215",
-      "note": "Reported as drawing wrong before 0.1.215, on the same computer as Trash 2's cut-off labels. Expected to be the same font fix (VST Environment now installs Microsoft's Tahoma); not yet confirmed on Trash 1."
-    },
-    {
-      "names": [
-        "Melodyne"
-      ],
-      "formats": [
-        "VST3"
-      ],
-      "status": "fixed",
-      "fixed_in": "0.1.214",
-      "note": "Melodyne now works inside the DAW (ARA): the plugin bridge is built with ARA support."
-    },
-    {
-      "names": [
-        "Scintillate"
-      ],
-      "status": "fixed",
-      "fixed_in": "0.1.208",
-      "issue": 50,
-      "note": "Knobs would not turn when dragged. Wine only sent mouse movement to the window with keyboard focus; it now does while a button is held on the plugin."
-    },
-    {
-      "names": [
-        "TX16Wx"
-      ],
-      "formats": [
-        "VST2"
-      ],
-      "status": "known",
-      "note": "The VST2 version loads and plays, but opening its window freezes the DAW. For one person, version 3.8.0c's VST2 did not start at all; 3.8.0d starts in our tests. Use the VST3 or CLAP version, or TX16Wx's own Linux version."
-    },
-    {
-      "names": [
-        "UJAM App",
-        "UJAM"
-      ],
-      "status": "fixed",
-      "fixed_in": "0.1.243",
-      "issue": 50,
-      "note": "The UJAM App said \"Could not connect to Installation Service\" and could not install plugins: its Install Service could not be set up under Wine. VST Environment now sets it up and starts it."
-    },
-    {
-      "names": [
-        "VG-CARBON",
-        "VG Carbon"
-      ],
-      "status": "fixed",
-      "fixed_in": "0.1.248",
-      "issue": 50,
-      "note": "The window stayed black. UJAM's plugins draw their interface with a small script that could not start under Wine (it could not write its output); the plugin host's output now goes where it can."
-    },
-    {
-      "names": [
-        "Finisher Micro"
-      ],
-      "status": "fixed",
-      "fixed_in": "0.1.248",
-      "issue": 50,
-      "note": "Expected to be fixed by the same change as VG Carbon (UJAM's interface script could not start); not yet confirmed."
-    },
-    {
-      "names": [
-        "Kontakt 8",
-        "Absynth 5"
-      ],
-      "formats": [
-        "App"
-      ],
-      "status": "fixed",
-      "fixed_in": "0.1.259",
-      "note": "Installing or updating through Native Access stopped half-way and Native Access said it failed. Wine's installer code garbled part of the setup's own database once it grew past 65,535 text entries; vstenv's Wine fixes now include a corrected msi.dll."
-    },
-    {
-      "names": [
-        "UA Connect"
-      ],
-      "formats": [
-        "App"
-      ],
-      "status": "fixed",
-      "fixed_in": "0.1.279",
-      "note": "UA Connect shut down its own network connections when you linked an iLok account, so every try ended in an error. VST Environment now keeps them open. We have not completed an iLok link ourselves yet: iLok would not accept our sign-in, on its own website either. Check that you can sign in at ilok.com before you link."
-    },
-    {
-      "names": [
-        "uaudio_verve_essentials"
-      ],
-      "formats": [
-        "VST3"
-      ],
-      "status": "known",
-      "note": "Universal Audio's native plugins draw their window with Microsoft WebView2, and vstenv only installed that for programs, not for plugins. Since 0.1.277 it is installed for these plugins too, also when you update. Not yet tested with the plugin itself. If the window stays white, move the mouse over it. Please answer Works? again after updating: the answer then brings the log along."
-    },
-    {
-      "names": [
-        "Addictive Keys",
-        "Addictive Drums 2",
-        "XO"
-      ],
-      "formats": [
-        "VST3",
-        "VST2"
-      ],
-      "status": "known",
-      "note": "XLN plugins can say \"Wrong computer id\" and stay locked. XLN ties a licence to an ID it works out from this computer, mostly from its name, and the ID it saw when you authorized no longer matches. We checked what it reads under VST Environment, and nothing there changes from one day to the next. If you renamed the computer or updated its BIOS, the ID changes, as it would on Windows. To fix it: on xlnaudio.com, remove the old computer from your account, open the XLN Online Installer in VST Environment, sign in and authorize again, then restart your music program."
-    },
-    {
-      "names": [
-        "XLN Online Installer"
-      ],
-      "formats": [
-        "App"
-      ],
-      "status": "fixed",
-      "fixed_in": "0.1.290",
-      "note": "The XLN Online Installer stopped with \"The 64-bit and 32-bit paths are the same\". VST Environment had set the same VST2 folder for 64-bit and 32-bit plugins. Since 0.1.290 the 32-bit folder is C:\\Program Files (x86)\\VstPlugins, which is also bridged to your music programs. Folders you chose yourself are kept. Update, open VST Environment once, then open the XLN Online Installer again."
-    },
-    {
-      "names": [
-        "SINE Player",
-        "Splice INSTRUMENT"
-      ],
-      "formats": [
-        "App"
-      ],
-      "status": "fixed",
-      "fixed_in": "0.1.293",
-      "note": "After choosing \"No Direct3D 11\" under Troubleshoot, the program closed at once without a window. These programs cannot start without Direct3D 11. Since 0.1.293 VST Environment no longer offers that choice for such programs, and takes it back if it was chosen. Update and open VST Environment once; the program starts again."
-    },
-    {
-      "names": [
-        "ValhallaSupermassive"
-      ],
-      "formats": [
-        "VST3",
-        "VST2",
-        "CLAP"
-      ],
-      "status": "fixed",
-      "fixed_in": "0.1.294",
-      "note": "On Mango and other desktops built on wlroots, the plugin's menus closed the moment they opened. The desktop gave the menu the keyboard focus, and the plugin closed the menu when its own window lost it. Since 0.1.294 Wine marks these menus as a kind of window those desktops leave alone. Update and open VST Environment once."
-    },
-    {
-      "names": [
-        "Spitfire Audio"
-      ],
-      "formats": [
-        "App"
-      ],
-      "status": "fixed",
-      "fixed_in": "0.1.296",
-      "note": "The Spitfire Audio app could close by itself after a while, often right after a download finished. On Wayland desktops, input devices such as a pen, touchpad or touchscreen are added and removed now and then, and a click that came from a device that had just been removed closed every Windows program that had the focus. Since 0.1.296 Wine ignores such a click instead of closing. Update and open VST Environment once."
-    },
-    {
-      "names": [
-        "SINE Player"
-      ],
-      "formats": [
-        "App"
-      ],
-      "status": "fixed",
-      "fixed_in": "0.1.299",
-      "note": "On some Linux systems (Fedora KDE, for example) typing in SINE Player's sign-in boxes seemed to do nothing: the letters, and the grey hint text, were never drawn. The fonts VST Environment adds were in the Windows Fonts folder but not on Windows' list of installed fonts, so the newer way Windows programs draw text could not find them. Since 0.1.299 VST Environment lists them. Update and open VST Environment once, then start SINE Player again."
-    },
-    {
-      "names": [
-        "XLN Online Installer",
-        "Addictive Keys",
-        "Addictive Drums 2",
-        "XO"
-      ],
-      "formats": [
-        "App",
-        "VST3",
-        "VST2"
-      ],
-      "status": "fixed",
-      "fixed_in": "0.1.301",
-      "note": "The XLN Online Installer could not authorize this computer (it answered with error 422). XLN works out a computer code from the Windows install date and product number, and Wine gives every setup the same ones, so XLN saw every VST Environment user as the same computer. Since 0.1.301 each setup gets its own install date. If you have not authorized XLN yet, update and open VST Environment once, then sign in in the XLN Online Installer. If you already tried: open Health, press \"Give it its own\" next to the XLN line, then sign in and authorize again."
-    },
-    {
-      "names": [
-        "Maschine MK3 Driver",
-        "Maschine 3",
-        "Maschine 2",
-        "Komplete Kontrol"
-      ],
-      "formats": [
-        "App"
-      ],
-      "status": "fixed",
-      "fixed_in": "0.1.302",
-      "note": "A Maschine Mikro MK3 was not found. Many Linux systems do not let programs open a controller's device files, and Windows programs in Wine need that to see it. Since 0.1.302, when a Native Instruments controller is plugged in and cannot be opened, VST Environment asks once whether to allow it (it needs your password, and it covers Native Instruments devices only). You can also do it from Health: \"Native Instruments controllers can be used\" → Allow. Then close Maschine or Komplete Kontrol and open it again. Not yet tested with this controller: please answer Works? again afterwards."
-    }
-  ]
+ "about": "Plugins and store apps with a fix or a known problem. Shipped with the app (Works? asks people who said 'broken' again once they run the fixed version) and published at dguedry.github.io/vstenv/fixes.json for stagerig.org/works.html. names: as the Works list shows them (case does not matter); formats: VST2, VST3, CLAP or App, all when left out; fixed_in: the first version with the fix (status fixed); note: what was wrong and what was done, in plain words; issue: the GitHub issue number, when there is one.",
+ "fixes": [
+  {
+   "names": [
+    "UVI Portal"
+   ],
+   "formats": [
+    "App"
+   ],
+   "status": "fixed",
+   "fixed_in": "0.1.287",
+   "note": "Its window stayed black apart from the Products and Troubleshooting menus: the sign-in page inside it could not start its graphics and gave up. Fixed in 0.1.286. Its sign-in link (uviportal://) was not recognised either; that is fixed in 0.1.287. After updating, open UVI Portal again. We checked that the sign-in page shows and takes typing, but did not sign in ourselves."
+  },
+  {
+   "names": [
+    "Cradle Hub"
+   ],
+   "formats": [
+    "App"
+   ],
+   "status": "fixed",
+   "fixed_in": "0.1.287",
+   "note": "Signing in opens your web browser, which then has to send you back to Cradle Hub. vstenv did not recognise the way Cradle Hub registers that link, so the browser had nowhere to send you. Fixed in 0.1.287; after updating, open Cradle Hub and press Sign in again. We checked that the link now reaches Cradle Hub, but could not test a full sign-in ourselves."
+  },
+  {
+   "names": [
+    "Echolite",
+    "Phoscyon 2"
+   ],
+   "status": "fixed",
+   "fixed_in": "0.1.282",
+   "issue": 53,
+   "note": "D16 plugins asked to be activated again each time they were opened. Wine gave them the wrong creation date for the folder their key is kept in; they now get the real one. Tested with Echolite; not yet confirmed with Phoscyon 2. If yours still asks after updating, activate it once more."
+  },
+  {
+   "names": [
+    "eLicenser Control",
+    "eLicenser Control Center"
+   ],
+   "formats": [
+    "App"
+   ],
+   "status": "known",
+   "note": "Steinberg's USB-eLicenser key is not read yet. Since 0.1.306 VST Environment has the Wine fixes that let eLicenser Control Center talk to the key (and since 0.1.304 it offers the permission Linux needs to open it), but the program then closes itself inside its copy protection, so it is not fixed. What works instead: Steinberg closed the eLicenser service in May 2025 and moves licences to Steinberg Licensing, which needs no key and works in VST Environment through the Steinberg Activation Manager. Register your key in your MySteinberg account (this needs eLicenser Control Center on a Windows or Mac computer), then open the Activation Manager here and see whether the product is listed. Some products were moved over without buying anything (people report this for Groove Agent 5 from version 5.1.10, unless it came in a bundle); for others Steinberg offers an update to the current version. Ask Steinberg support about VST Sound content that only ever came on the key."
+  },
+  {
+   "names": [
+    "Waves Central"
+   ],
+   "formats": [
+    "App"
+   ],
+   "status": "fixed",
+   "fixed_in": "0.1.265",
+   "note": "It stopped as it started with \"Waves Central cannot access PowerShell\"; it now starts, signs in and installs plugins. Since 0.1.267 its licences stay tied to the real network card and new plugins show up in your DAW. Waves leaves out plugins with no licence on this computer; Health says which."
+  },
+  {
+   "names": [
+    "Nx Ocean Way Nashville Stereo",
+    "Nx Ocean Way Nashville"
+   ],
+   "formats": [
+    "VST3"
+   ],
+   "status": "fixed",
+   "fixed_in": "0.1.271",
+   "note": "The preset browser opened empty: it is a web page, and Wine's web page support was missing from the environment and lacked WebSockets. vstenv now installs it and adds what was missing. The head tracker helper (WavesHeadTracker) no longer crashes with a \"Program Error\" when you close it (since 0.1.270)."
+  },
+  {
+   "names": [
+    "FluxCenter-64-bit",
+    "FluxCenter",
+    "Flux Center"
+   ],
+   "formats": [
+    "App"
+   ],
+   "status": "fixed",
+   "fixed_in": "0.1.283",
+   "note": "Its window stayed black under the menu bar (fixed in 0.1.264). Signing in then stopped at \"You are being redirected to the authorized application\": FluxCenter names its sign-in link in a form vstenv did not recognise, so the browser had nowhere to send you back. Fixed in 0.1.283; after updating, open FluxCenter once and sign in again. We could not test a full sign-in ourselves."
+  },
+  {
+   "names": [
+    "Komplete Kontrol"
+   ],
+   "formats": [
+    "VST3"
+   ],
+   "status": "fixed",
+   "fixed_in": "0.1.263",
+   "note": "As a plugin, its menus appeared outside its window and closed at once. They are full-screen windows that the desktop treated as dialogs and activated, so Komplete Kontrol closed them. Wine now keeps the desktop away from such windows for plugins too (the standalone program was fixed in November)."
+  },
+  {
+   "names": [
+    "Mastering The Mix Installer Manager"
+   ],
+   "formats": [
+    "App"
+   ],
+   "status": "fixed",
+   "fixed_in": "0.1.234",
+   "note": "Activation stopped with error 28, \"enable the network adapters\". Its copy protection asks Windows for a list of network adapters that Wine did not have; Wine now has it. Not yet confirmed with a real licence."
+  },
+  {
+   "names": [
+    "Analog Lab",
+    "ARP 2600 V3",
+    "Acid",
+    "Emulator II",
+    "Grind"
+   ],
+   "status": "fixed",
+   "fixed_in": "0.1.262",
+   "note": "Closed as soon as it opened in a Wayland session (KDE Plasma, for one) with an NVIDIA card, with \"BadMatch (X_CopyArea)\" in its log. A change in 0.1.254 gave OpenGL windows there a display format that Wine could not copy onto the screen. Fixed in 0.1.262; not yet confirmed on the computer that reported it."
+  },
+  {
+   "names": [
+    "Nyasynth"
+   ],
+   "status": "fixed",
+   "fixed_in": "0.1.262",
+   "issue": 50,
+   "note": "Adding it crashed the DAW. Plugins built on the Rust \"baseview\" window library ask for a display format Wine did not offer: one with sRGB (fixed in 0.1.233), and, in a Wayland session with an NVIDIA card, one with an alpha channel (0.1.254). After 0.1.254 it still crashed there, now when its window was copied onto the screen; fixed in 0.1.262. Not yet confirmed on the computer that reported it."
+  },
+  {
+   "names": [
+    "ZTEKNO MIDI Mutator",
+    "MIDI Mutator"
+   ],
+   "formats": [
+    "VST3"
+   ],
+   "status": "fixed",
+   "fixed_in": "0.1.275",
+   "issue": 50,
+   "note": "Its window opened without any text, or all black. It asks for two fonts that are not installed (Verdana and Consolas), and a fault in Wine kept it from using the replacements. Tested with the standalone program; not yet confirmed in a DAW. If you turned on Hide Wine for it, you can leave it on or go back to automatic."
+  },
+  {
+   "names": [
+    "iZotope Trash 2"
+   ],
+   "status": "fixed",
+   "fixed_in": "0.1.215",
+   "note": "Labels were cut off (\"Heav\" for \"Heavy\"). Wine's own Tahoma font draws wider than Windows' at small sizes; VST Environment now installs Microsoft's Tahoma."
+  },
+  {
+   "names": [
+    "Trash"
+   ],
+   "status": "fixed",
+   "fixed_in": "0.1.215",
+   "note": "Reported as drawing wrong before 0.1.215, on the same computer as Trash 2's cut-off labels. Expected to be the same font fix (VST Environment now installs Microsoft's Tahoma); not yet confirmed on Trash 1."
+  },
+  {
+   "names": [
+    "Melodyne"
+   ],
+   "formats": [
+    "VST3"
+   ],
+   "status": "fixed",
+   "fixed_in": "0.1.214",
+   "note": "Melodyne now works inside the DAW (ARA): the plugin bridge is built with ARA support."
+  },
+  {
+   "names": [
+    "Scintillate"
+   ],
+   "status": "fixed",
+   "fixed_in": "0.1.208",
+   "issue": 50,
+   "note": "Knobs would not turn when dragged. Wine only sent mouse movement to the window with keyboard focus; it now does while a button is held on the plugin."
+  },
+  {
+   "names": [
+    "TX16Wx"
+   ],
+   "formats": [
+    "VST2"
+   ],
+   "status": "known",
+   "note": "The VST2 version loads and plays, but opening its window freezes the DAW. For one person, version 3.8.0c's VST2 did not start at all; 3.8.0d starts in our tests. Use the VST3 or CLAP version, or TX16Wx's own Linux version."
+  },
+  {
+   "names": [
+    "UJAM App",
+    "UJAM"
+   ],
+   "status": "fixed",
+   "fixed_in": "0.1.243",
+   "issue": 50,
+   "note": "The UJAM App said \"Could not connect to Installation Service\" and could not install plugins: its Install Service could not be set up under Wine. VST Environment now sets it up and starts it."
+  },
+  {
+   "names": [
+    "VG-CARBON",
+    "VG Carbon"
+   ],
+   "status": "fixed",
+   "fixed_in": "0.1.248",
+   "issue": 50,
+   "note": "The window stayed black. UJAM's plugins draw their interface with a small script that could not start under Wine (it could not write its output); the plugin host's output now goes where it can."
+  },
+  {
+   "names": [
+    "Finisher Micro"
+   ],
+   "status": "fixed",
+   "fixed_in": "0.1.248",
+   "issue": 50,
+   "note": "Expected to be fixed by the same change as VG Carbon (UJAM's interface script could not start); not yet confirmed."
+  },
+  {
+   "names": [
+    "Kontakt 8",
+    "Absynth 5"
+   ],
+   "formats": [
+    "App"
+   ],
+   "status": "fixed",
+   "fixed_in": "0.1.259",
+   "note": "Installing or updating through Native Access stopped half-way and Native Access said it failed. Wine's installer code garbled part of the setup's own database once it grew past 65,535 text entries; vstenv's Wine fixes now include a corrected msi.dll."
+  },
+  {
+   "names": [
+    "UA Connect"
+   ],
+   "formats": [
+    "App"
+   ],
+   "status": "fixed",
+   "fixed_in": "0.1.279",
+   "note": "UA Connect shut down its own network connections when you linked an iLok account, so every try ended in an error. VST Environment now keeps them open. We have not completed an iLok link ourselves yet: iLok would not accept our sign-in, on its own website either. Check that you can sign in at ilok.com before you link."
+  },
+  {
+   "names": [
+    "uaudio_verve_essentials"
+   ],
+   "formats": [
+    "VST3"
+   ],
+   "status": "known",
+   "note": "Universal Audio's native plugins draw their window with Microsoft WebView2, and vstenv only installed that for programs, not for plugins. Since 0.1.277 it is installed for these plugins too, also when you update. Not yet tested with the plugin itself. If the window stays white, move the mouse over it. Please answer Works? again after updating: the answer then brings the log along."
+  },
+  {
+   "names": [
+    "Addictive Keys",
+    "Addictive Drums 2",
+    "XO"
+   ],
+   "formats": [
+    "VST3",
+    "VST2"
+   ],
+   "status": "known",
+   "note": "XLN plugins can say \"Wrong computer id\" and stay locked. XLN ties a licence to an ID it works out from this computer, mostly from its name, and the ID it saw when you authorized no longer matches. We checked what it reads under VST Environment, and nothing there changes from one day to the next. If you renamed the computer or updated its BIOS, the ID changes, as it would on Windows. To fix it: on xlnaudio.com, remove the old computer from your account, open the XLN Online Installer in VST Environment, sign in and authorize again, then restart your music program."
+  },
+  {
+   "names": [
+    "XLN Online Installer"
+   ],
+   "formats": [
+    "App"
+   ],
+   "status": "fixed",
+   "fixed_in": "0.1.290",
+   "note": "The XLN Online Installer stopped with \"The 64-bit and 32-bit paths are the same\". VST Environment had set the same VST2 folder for 64-bit and 32-bit plugins. Since 0.1.290 the 32-bit folder is C:\\Program Files (x86)\\VstPlugins, which is also bridged to your music programs. Folders you chose yourself are kept. Update, open VST Environment once, then open the XLN Online Installer again."
+  },
+  {
+   "names": [
+    "SINE Player",
+    "Splice INSTRUMENT"
+   ],
+   "formats": [
+    "App"
+   ],
+   "status": "fixed",
+   "fixed_in": "0.1.293",
+   "note": "After choosing \"No Direct3D 11\" under Troubleshoot, the program closed at once without a window. These programs cannot start without Direct3D 11. Since 0.1.293 VST Environment no longer offers that choice for such programs, and takes it back if it was chosen. Update and open VST Environment once; the program starts again."
+  },
+  {
+   "names": [
+    "ValhallaSupermassive"
+   ],
+   "formats": [
+    "VST3",
+    "VST2",
+    "CLAP"
+   ],
+   "status": "fixed",
+   "fixed_in": "0.1.294",
+   "note": "On Mango and other desktops built on wlroots, the plugin's menus closed the moment they opened. The desktop gave the menu the keyboard focus, and the plugin closed the menu when its own window lost it. Since 0.1.294 Wine marks these menus as a kind of window those desktops leave alone. Update and open VST Environment once."
+  },
+  {
+   "names": [
+    "Spitfire Audio"
+   ],
+   "formats": [
+    "App"
+   ],
+   "status": "fixed",
+   "fixed_in": "0.1.296",
+   "note": "The Spitfire Audio app could close by itself after a while, often right after a download finished. On Wayland desktops, input devices such as a pen, touchpad or touchscreen are added and removed now and then, and a click that came from a device that had just been removed closed every Windows program that had the focus. Since 0.1.296 Wine ignores such a click instead of closing. Update and open VST Environment once."
+  },
+  {
+   "names": [
+    "SINE Player"
+   ],
+   "formats": [
+    "App"
+   ],
+   "status": "fixed",
+   "fixed_in": "0.1.299",
+   "note": "On some Linux systems (Fedora KDE, for example) typing in SINE Player's sign-in boxes seemed to do nothing: the letters, and the grey hint text, were never drawn. The fonts VST Environment adds were in the Windows Fonts folder but not on Windows' list of installed fonts, so the newer way Windows programs draw text could not find them. Since 0.1.299 VST Environment lists them. Update and open VST Environment once, then start SINE Player again."
+  },
+  {
+   "names": [
+    "XLN Online Installer",
+    "Addictive Keys",
+    "Addictive Drums 2",
+    "XO"
+   ],
+   "formats": [
+    "App",
+    "VST3",
+    "VST2"
+   ],
+   "status": "fixed",
+   "fixed_in": "0.1.301",
+   "note": "The XLN Online Installer could not authorize this computer (it answered with error 422). XLN works out a computer code from the Windows install date and product number, and Wine gives every setup the same ones, so XLN saw every VST Environment user as the same computer. Since 0.1.301 each setup gets its own install date. If you have not authorized XLN yet, update and open VST Environment once, then sign in in the XLN Online Installer. If you already tried: open Health, press \"Give it its own\" next to the XLN line, then sign in and authorize again."
+  },
+  {
+   "names": [
+    "Maschine MK3 Driver",
+    "Maschine 3",
+    "Maschine 2",
+    "Komplete Kontrol"
+   ],
+   "formats": [
+    "App"
+   ],
+   "status": "fixed",
+   "fixed_in": "0.1.302",
+   "note": "A Maschine Mikro MK3 was not found. Many Linux systems do not let programs open a controller's device files, and Windows programs in Wine need that to see it. Since 0.1.302, when a Native Instruments controller is plugged in and cannot be opened, VST Environment asks once whether to allow it (it needs your password, and it covers Native Instruments devices only). You can also do it from Health: \"Native Instruments controllers can be used\" → Allow. Then close Maschine or Komplete Kontrol and open it again. Not yet tested with this controller: please answer Works? again afterwards."
+  },
+  {
+   "names": [
+    "Kontakt",
+    "Kontakt 8",
+    "Kontakt 7"
+   ],
+   "formats": [
+    "VST3",
+    "VST2",
+    "CLAP"
+   ],
+   "status": "fixed",
+   "fixed_in": "0.1.309",
+   "note": "Kontakt crashed when a DAW's plugin scanner started it without telling it which screen to use. Wine then could not open any window, and the plugins loaded after it could fail too. Since 0.1.309 a plugin started that way uses your desktop's screen. Since 0.1.308 the newest Wine fixes also arrive without opening VST Environment: they are put in after your DAW or a program started from the menu closes."
+  }
+ ]
 }
