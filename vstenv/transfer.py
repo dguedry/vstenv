@@ -278,13 +278,66 @@ def _sources(libs: list[Library], chosen: set[str]) -> list[tuple[Path, str, obj
 def estimate(libs: list[Library], chosen: set[str]) -> int:
     return sum(tree_size(root, skip) for root, _a, skip in _sources(libs, chosen))
 
-def _check_idle(p):
+# Wine's own processes: the session, not anything a person opened
+WINE_OWN = {"services.exe", "winedevice.exe", "plugplay.exe", "svchost.exe", "rpcss.exe", "lsass.exe", "explorer.exe",
+            "conhost.exe", "start.exe", "wineboot.exe", "winemenubuilder.exe", "spoolsv.exe", "winmgmt.exe", "wuauserv.exe", "termsv.exe"}
+
+def _exe_of(cmd: str, keep_case: bool = False) -> str:
+    """The program's file name (lower case) of a Windows command line, '' for a Linux one."""
+    m = re.search(r'(?i)([^\\/"]+\.exe)\b', cmd)
+    return (m.group(1) if keep_case else m.group(1).lower()) if m else ""
+
+def background_exes(p) -> set[str]:
+    """Programs that run on their own while Wine is up: Wine's own, every registered
+    Windows service (NI's, PACE's, Bonjour, Edge Update) and the vendors' helpers. They
+    never exit by themselves, so a check for "nothing running" never passed while they
+    ran, and Restart Wine starts them again (its wineboot)."""
+    from . import programs, vendors
+    out = set(WINE_OWN)
+    try: secs = programs.reg_sections((p.path / "system.reg").read_text(errors="replace"))
+    except OSError: secs = {}
+    for k, v in secs.items():
+        parts = k.lower().split("\\")
+        if len(parts) == 4 and parts[0] == "system" and parts[2] == "services" and v.get("ImagePath"):
+            out.add(_exe_of(v["ImagePath"]))
+    for vd in vendors.all():
+        try: out |= {x.lower() for x in vd.helper_exe_names()}
+        except Exception: pass
+    out.discard("msiexec.exe")        # the Windows Installer service: a running one is an install
+    out.discard("")
+    return out
+
+def open_programs(p) -> list[str]:
+    """Windows programs and plugins (in a DAW: yabridge-host.exe) running in the environment,
+    the background services left out; their names, each once."""
+    bg = background_exes(p); seen = []
+    for _pid, cmd in p.processes():
+        exe = _exe_of(cmd, keep_case=True)
+        if exe and exe.lower() not in bg and exe not in seen: seen.append(exe)
+    return seen
+
+PLUGIN_HOSTS = ("yabridge-host.exe", "yabridge-host-32.exe")
+
+def _check_idle(p, reporter=None):
+    """Nothing a person opened may run while the environment is copied; the background
+    services are stopped here (they start again with the next Windows program)."""
+    r = null_reporter(reporter)
     if p is None or not p.exists: raise RuntimeError("There is no environment to copy.")
-    procs = [c for _pid, c in p.processes() if "wineserver" not in c]
-    if procs or p.wineserver_running():
-        raise RuntimeError("Windows programs or plugins are still running. Close them and your DAW "
-                           "(or use Health → Restart Wine), then copy again: a copy taken while they run "
-                           "can miss their latest settings.")
+    busy = open_programs(p)
+    if busy:
+        words = ["plugins in your DAW" if b.lower() in PLUGIN_HOSTS else b[:-4] for b in busy]
+        words = list(dict.fromkeys(words))
+        raise RuntimeError("Still open: " + ", ".join(words[:6]) + (" and more" if len(words) > 6 else "")
+                           + ". Close them (and your DAW), then copy again: a copy taken while they run can miss "
+                           "their latest settings.")
+    if not p.processes() and not p.wineserver_running(): return
+    r.step("Stopping Wine's background services (they start again when you next open a program)")
+    p.kill()
+    for _ in range(30):
+        if not p.wineserver_running() and not [c for _x, c in p.processes() if _exe_of(c)]: r.ok(); return
+        time.sleep(0.5)
+    r.fail("Wine did not stop")
+    raise RuntimeError("Wine's background services did not stop. Use Health → Restart Wine, then copy again.")
 
 def mark_copied_away(where: str):
     MARKER.parent.mkdir(parents=True, exist_ok=True)
@@ -372,7 +425,7 @@ def export_archive(p, dest: Path, libs: list[Library], chosen: set[str], reporte
     """Write the copy to `dest` (a folder: a file named for this computer and
     today is made in it; or a file name). Returns the parts written."""
     r = null_reporter(reporter)
-    _check_idle(p)
+    _check_idle(p, r)
     dest = Path(dest)
     out = dest / default_archive_name() if dest.is_dir() else dest
     if not out.name.endswith(SUFFIX): out = out.with_name(out.name + SUFFIX)
@@ -847,7 +900,7 @@ def send_ssh(p, rm: Remote, libs: list[Library], chosen: set[str], reporter=None
 
 def _send_ssh(p, rm: Remote, libs: list[Library], chosen: set[str], reporter=None, remote_dir: str | None = None) -> str:
     r = null_reporter(reporter)
-    _check_idle(p)
+    _check_idle(p, r)
     r.step(f"Connecting to {rm.target}")
     info = probe(rm)
     dest = remote_dir or f"{info['home']}/.cache/vstenv/incoming"

@@ -276,3 +276,38 @@ class FailedReceiveTest(unittest.TestCase):
                     with self.assertRaises(OSError):
                         transfer._take_incoming(inc, {"lib0": str(root / "disk/lib0")}, mock.Mock())
                 self.assertEqual((inc / "data/prefix/drive_c/x.txt").read_text(), "received", "the prefix had not moved yet")
+
+
+class IdleCheckTest(unittest.TestCase):
+    """Background Windows services never exit: export stops them instead of refusing."""
+    SYS = ('WINE REGISTRY Version 2\n[System\\\\ControlSet001\\\\Services\\\\NIHardwareService] 1\n'
+           '"ImagePath"=str(2):"\\"C:\\\\Program Files\\\\Common Files\\\\Native Instruments\\\\Hardware\\\\NIHardwareService.exe\\""\n\n'
+           '[System\\\\ControlSet001\\\\Services\\\\MSIServer] 1\n"ImagePath"=str(2):"C:\\\\windows\\\\system32\\\\msiexec.exe /V"\n')
+
+    def prefix(self, d, procs):
+        (Path(d) / "drive_c/windows").mkdir(parents=True); (Path(d) / "system.reg").write_text(self.SYS)
+        p = FakePrefix(d, procs); p.killed = 0
+        def kill(): p.killed += 1; p.procs = []
+        p.kill = kill
+        return p
+
+    def test_services_only_are_stopped_and_the_copy_goes_on(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = self.prefix(d, [(1, "C:\\windows\\system32\\services.exe"),
+                                (2, "C:\\Program Files\\Common Files\\Native Instruments\\Hardware\\NIHardwareService.exe"),
+                                (3, "/opt/wine/bin/wineserver")])
+            self.assertEqual(transfer.open_programs(p), [])
+            transfer._check_idle(p)
+            self.assertEqual(p.killed, 1)
+
+    def test_an_open_program_or_plugin_still_refuses(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = self.prefix(d, [(1, "C:\\windows\\system32\\services.exe"), (2, "yabridge-host.exe /x.so"),
+                                (3, "C:\\windows\\system32\\msiexec.exe /i x.msi"), (4, "C:\\Program Files\\Kontakt\\Kontakt 8.exe")])
+            with self.assertRaises(RuntimeError) as e: transfer._check_idle(p)
+            self.assertIn("plugins in your DAW", str(e.exception)); self.assertIn("Kontakt 8", str(e.exception))
+            self.assertIn("msiexec", str(e.exception)); self.assertEqual(p.killed, 0)
+
+    def test_nothing_running_does_nothing(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = self.prefix(d, []); transfer._check_idle(p); self.assertEqual(p.killed, 0)
