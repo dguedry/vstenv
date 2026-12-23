@@ -435,6 +435,7 @@ def cmd_run(a):
         _join_window_watch(proc)
         programs.watch_plugins(p, proc, lambda: setup.after_change(p, r))
         setup.after_change(p, r)
+        setup.catch_up_logged(p, f"{prog.name} closed")     # updated, window not opened since: its Wine fixes
     w = getattr(proc, "vstenv_inuse_watch", None)
     if w is not None: w.join(3600)   # a manager that closed to update itself: its installer may still be blocked
 
@@ -662,7 +663,8 @@ def cmd_after_daw(a):
     if wine.installed_build() is None: return
     p = _prefix()
     if not p.exists: return
-    print(afterdaw.run(p, a.since, a.by))
+    try: print(afterdaw.run(p, a.since, a.by))
+    finally: print(setup.catch_up_logged(p, f"{a.by or 'the DAW'} closed"))   # updated, window not opened since: its Wine fixes
 
 def cmd_snapshot(a):
     """Started by the plugin load watcher (diag.py): the plugin's next start is traced, and while

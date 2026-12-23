@@ -107,6 +107,38 @@ def upgrade_pass(p: Prefix, reporter=None):
     prepare(p, reporter)
     mark_version_ran()
 
+CATCH_UP_LOG = paths.DATA / "logs" / "wine-fixes-catch-up.log"
+
+def catch_up_fixes(p: Prefix, reporter=None, wait: float = 30.0, sleep=time.sleep, now=time.monotonic) -> str:
+    """The new Wine fixes for who updated the app but has not opened its window since.
+    upgrade_pass() runs only there, and most people start their programs from the
+    desktop menu and their plugins in the DAW: two failure reports on 0.1.307
+    (2026-12-23) still ran the 0.1.292 and 0.1.294 fixes, without the input-device
+    and menu fixes made since. Called when the program a menu launch started, or
+    the DAW that loaded plugins, has closed: once this prefix's wineserver is gone
+    too, nothing has the old files open. Only the patched files (no Wine call, no
+    registry): the window's full pass still runs at its next start. Returns what
+    happened, for the log."""
+    if p is None or p.build is None or not needs_upgrade_pass(): return "up to date"
+    t0 = now()
+    while p.wineserver_running():
+        if now() - t0 >= wait: return "Wine still running"
+        sleep(2)
+    got = winefixes.install(p.build, reporter, wait=False)
+    if got is None: return "another install is running"
+    return f"in place: {(winefixes.marker(p.build) or {}).get('release', '?')}"
+
+def catch_up_logged(p: Prefix, why: str) -> str:
+    """catch_up_fixes with its steps kept in CATCH_UP_LOG (nobody watches a menu launch's output). Never raises."""
+    from .progress import ConsoleReporter
+    try:
+        CATCH_UP_LOG.parent.mkdir(parents=True, exist_ok=True)
+        with open(CATCH_UP_LOG, "a") as fh:
+            fh.write(f"== {time.strftime('%Y-%m-%d %H:%M:%S')} {why}\n")
+            out = catch_up_fixes(p, ConsoleReporter(fh)); fh.write(out + "\n")
+            return out
+    except Exception as e: return f"failed: {e}"
+
 CHANGE_SIG = paths.DATA / "after-change.sig"
 
 def change_signature(p: Prefix) -> str:

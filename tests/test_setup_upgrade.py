@@ -26,6 +26,48 @@ class UpgradePassTest(unittest.TestCase):
                 self.assertFalse(setup.needs_upgrade_pass())
 
 
+class CatchUpFixesTest(unittest.TestCase):
+    """Updated, window never opened since: the Wine fixes still land once Wine has stopped
+    (two 0.1.307 reports on 2026-12-23 ran the 0.1.292 and 0.1.294 fixes)."""
+    def _prefix(self, tmp, server):
+        from vstenv.wine import WineBuild
+        p = mock.Mock(); p.build = WineBuild(Path(tmp) / "wine"); p.build.root.mkdir()
+        p.wineserver_running.side_effect = server
+        return p
+
+    def test_waits_for_wine_to_stop_then_installs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = self._prefix(tmp, [True, True, False])
+            with mock.patch.object(setup, "STAMP", Path(tmp) / "stamp"), \
+                 mock.patch.object(setup.winefixes, "_install", return_value={}) as inst, \
+                 mock.patch.object(setup.winefixes, "marker", return_value={"release": "v9"}):
+                self.assertEqual(setup.catch_up_fixes(p, sleep=lambda s: None), "in place: v9")
+                inst.assert_called_once()
+                self.assertTrue(setup.needs_upgrade_pass())    # the window's full pass still runs
+
+    def test_nothing_while_wine_runs_or_when_up_to_date(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            t = iter(range(0, 1000, 10))
+            p = self._prefix(tmp, lambda: True)
+            with mock.patch.object(setup, "STAMP", Path(tmp) / "stamp"), \
+                 mock.patch.object(setup.winefixes, "_install") as inst:
+                self.assertEqual(setup.catch_up_fixes(p, sleep=lambda s: None, now=lambda: next(t)), "Wine still running")
+                setup.mark_version_ran()
+                self.assertEqual(setup.catch_up_fixes(p), "up to date")
+                inst.assert_not_called()
+
+    def test_second_install_does_not_wait_for_the_first(self):
+        import fcntl
+        with tempfile.TemporaryDirectory() as tmp:
+            p = self._prefix(tmp, lambda: False)
+            with open(p.build.root / setup.winefixes.LOCK_NAME, "a") as held, \
+                 mock.patch.object(setup, "STAMP", Path(tmp) / "stamp"), \
+                 mock.patch.object(setup.winefixes, "_install") as inst:
+                fcntl.flock(held, fcntl.LOCK_EX)
+                self.assertEqual(setup.catch_up_fixes(p), "another install is running")
+                inst.assert_not_called()
+
+
 if __name__ == "__main__": unittest.main()
 
 

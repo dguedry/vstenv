@@ -190,10 +190,26 @@ def _runs(exe: Path) -> bool:
     try: return subprocess.run([str(exe), "--version"], capture_output=True, timeout=10).returncode == 0
     except (OSError, subprocess.SubprocessError): return False
 
-def install(build: wine.WineBuild, reporter=None, force=False) -> dict[str, str]:
+LOCK_NAME = ".vstenv-wine-fixes.lock"
+
+def install(build: wine.WineBuild, reporter=None, force=False, wait=True) -> dict[str, str] | None:
     """Put the release's patched DLLs into the Wine build. Idempotent: nothing is
     touched when the installed set came from the latest release (or, offline, when
-    every file is in place). Returns what is installed."""
+    every file is in place). Returns what is installed. One at a time: the window's
+    update pass and the menu launcher's catch-up (setup.catch_up_fixes) may both
+    start; with wait=False the second returns None instead of waiting."""
+    import fcntl
+    try: lock = open(build.root / LOCK_NAME, "a")
+    except OSError: lock = None              # a read-only build: _install fails on its own terms
+    try:
+        if lock is not None:
+            try: fcntl.flock(lock, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
+            except OSError: return None
+        return _install(build, reporter, force)
+    finally:
+        if lock is not None: lock.close()
+
+def _install(build: wine.WineBuild, reporter=None, force=False) -> dict[str, str]:
     r = null_reporter(reporter)
     r.step("Wine fixes (patched DLLs)")
     tgz, asset, label, tag = _locate(build, r)
