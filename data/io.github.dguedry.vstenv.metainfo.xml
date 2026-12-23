@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.302" date="2026-12-23">
+      <description>
+        <p>Offer access to Native Instruments controllers Wine cannot open</p>
+      </description>
+    </release>
     <release version="0.1.301" date="2026-12-23">
       <description>
         <p>Give each setup its own Windows install date (XLN computer code)</p>
