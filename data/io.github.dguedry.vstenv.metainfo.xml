@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.301" date="2026-12-23">
+      <description>
+        <p>Give each setup its own Windows install date (XLN computer code)</p>
+      </description>
+    </release>
     <release version="0.1.300" date="2026-12-23">
       <description>
         <p>Give host Wine the desktop's display when the session helper has none</p>
