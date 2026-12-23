@@ -164,11 +164,29 @@ def names_module(mods: set[str], name: str) -> bool:
     return any(re.sub(r"\.(vst3|dll|clap|exe)$", "", m) == stem for m in mods)
 
 
+# A traced start (diag.TRACE_DEBUG): which DLLs loaded, and the exceptions thrown
+_LOADDLL = re.compile(r'^[0-9a-f]{4,}:trace:loaddll:\w+ Loaded L"(.+?)" at ([0-9A-Fa-f]+): (\w+)', re.I)
+_UNLOADED = re.compile(r'^[0-9a-f]{4,}:trace:loaddll:\w+ Unloaded module L"(.+?)"', re.I)
+_SEH = re.compile(r"^[0-9a-f]{4,}:trace:seh:")
+_SEH_CODE = re.compile(r"^[0-9a-f]{4,}:trace:seh:dispatch_exception code=")
+
 def condense(text: str) -> str:
     """The same log without what helps nobody: the stack's raw bytes, Wine's and Linux's own
-    modules, every other program's threads, and a message repeated hundreds of times."""
-    out: list[str] = []; seen: Counter = Counter(); section = None; frames = 0
+    modules, every other program's threads, and a message repeated hundreds of times. A traced
+    start keeps the DLLs that are not Wine's own and each exception's code line."""
+    out: list[str] = []; seen: Counter = Counter(); section = None; frames = 0; wines = 0
+    def flush_wines():
+        nonlocal wines
+        if wines: out.append(f"  ({wines} of Wine's own DLLs loaded)"); wines = 0
     for line in text.splitlines():
+        if section is None and (m := _LOADDLL.match(line)):
+            if m.group(3).lower() == "builtin" and m.group(1).lower().startswith("c:\\\\windows\\\\"): wines += 1; continue
+            flush_wines(); out.append(f"loaded {m.group(1).replace(chr(92) * 2, chr(92))} at {m.group(2)} ({m.group(3)})"); continue
+        if section is None and (m := _UNLOADED.match(line)):
+            if not m.group(1).lower().startswith("c:\\\\windows\\\\"): flush_wines(); out.append(f"unloaded {m.group(1).replace(chr(92) * 2, chr(92))}")
+            continue
+        if section is None and _SEH.match(line) and not _SEH_CODE.match(line): continue
+        flush_wines()
         if line.startswith("== "): section = None; seen.clear(); out.append(line); continue
         if _START.match(line): section = "top"; out.append(line); continue
         if section is not None:
@@ -192,4 +210,5 @@ def condense(text: str) -> str:
             if seen[k] == 13: out.append("  ... (that message goes on repeating)")
             continue
         out.append(line)
+    flush_wines()
     return "\n".join(out) + ("\n" if text.endswith("\n") else "")

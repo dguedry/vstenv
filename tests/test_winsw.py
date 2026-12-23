@@ -151,4 +151,4 @@ class ProgramLogTest(unittest.TestCase):
 
     def test_run_passes_it_to_wine(self):
         src = Path("vstenv/programs.py").read_text()
-        self.assertIn("log=program_log(prog)", src)
+        self.assertIn("log = program_log(prog)", src); self.assertIn("env=env, log=log)", src)

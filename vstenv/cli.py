@@ -664,6 +664,22 @@ def cmd_after_daw(a):
     if not p.exists: return
     print(afterdaw.run(p, a.since, a.by))
 
+def cmd_snapshot(a):
+    """Started by the plugin load watcher (diag.py): the plugin's next start is traced, and while
+    its host is still there, what it waits on is kept for the failure report."""
+    from . import compat, diag
+    if wine.installed_build() is None: return
+    p = _prefix()
+    if not p.exists: return
+    if a.plugin:
+        diag.arm_trace(a.plugin)
+        name = compat._name(a.plugin, a.format) if a.format in ("VST2", "VST3", "CLAP") else Path(a.plugin).stem
+        if not a.gone and a.pid:
+            f = diag.save_snapshot(p, a.format, name, {a.pid}, f"{a.format} still not loaded {diag.STUCK_AFTER} s after its host started")
+            print(f or "could not be kept")
+    elif a.pid:
+        print(diag.snapshot(p, {a.pid}), end="")
+
 def cmd_updates(a):
     from . import checkin, selfupdate, __version__
     state = getattr(a, "state", None)
@@ -754,6 +770,10 @@ def main(argv=None):
     s.add_argument("state", nargs="?", choices=["on", "off", "check", "install"], help="omit to show the current setting"); s.set_defaults(f=cmd_updates)
     s = sp.add_parser("after-daw", help="(started by the plugin host launcher when the program that loaded plugins closes) ask once whether they worked")
     s.add_argument("--since", type=float, required=True); s.add_argument("--by", default=""); s.set_defaults(f=cmd_after_daw)
+    s = sp.add_parser("snapshot", help="(started by the plugin load watcher) what a stuck plugin host or program waits on: its windows, threads, DLLs, connections")
+    s.add_argument("--pid", type=int, default=0); s.add_argument("--format", default="VST3", choices=["VST2", "VST3", "CLAP", "App"])
+    s.add_argument("--plugin", default="", help="the plugin's path: keep the snapshot for its failure report and trace its next start")
+    s.add_argument("--gone", action="store_true", help="its host has ended: only trace the next start"); s.set_defaults(f=cmd_snapshot)
     s = sp.add_parser("count", help="the old name of `updates`")
     s.add_argument("state", nargs="?", choices=["on", "off"]); s.set_defaults(f=cmd_updates)
     s = sp.add_parser("scripts", help="PowerShell scripts of Windows programs that this app did not understand: show | send | on | off (send new ones by itself)")

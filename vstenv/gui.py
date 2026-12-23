@@ -2136,6 +2136,7 @@ class Window(Adw.ApplicationWindow):
         prefix = self.prefix; found = {"log": ""}
         d = Adw.AlertDialog(heading=f"Tell us about {x['name']}",
                             body=f"{x['what']}. Its log goes with your answer, with the facts we need about this computer: versions of Linux, Wine, graphics and sound, screens, memory and disk space. "
+                                 "If it got stuck, also what it was doing: its windows, the other Windows programs running, and the internet addresses it was connecting to. "
                                  "Your user name, folders, email addresses and serial numbers are taken out first.")
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         saw = Gtk.Entry(placeholder_text="What did you see? (optional)", max_length=140); box.append(saw)

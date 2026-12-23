@@ -251,7 +251,11 @@ WHAT_IS_SENT = """WHEN SOMETHING CRASHES OR WILL NOT OPEN
 Its log: what Wine wrote while it ran, the log files the program
 or its maker's installer wrote, and facts about this computer:
 versions of Linux, Wine, graphics and sound, screens, memory and
-disk space.
+disk space. Also which version of the plugin or program it is,
+whether a file it needs is missing, and, if it got stuck, what it
+was doing: its windows (a title that names a file is left out),
+the other Windows programs running, what it was waiting on, and
+the internet addresses it was connecting to.
 
 Taken out first: your user name, this computer's name, folders in
 your home, email addresses, serial numbers and sign-in tokens, as
@@ -690,6 +694,7 @@ def _crashes(log_dir: Path) -> list[tuple[str, set[str]]]:
         except OSError: continue
     return out
 
+SNAP_LIMIT = 6000         # characters of the snapshots of it while it was stuck (diag.py)
 CONTEXT_LIMIT = 8000      # characters of the setup facts at the head of a "does not work" log; the item's own log gets the rest
 
 def _ago(t: float) -> str: return time.strftime("%Y-%m-%d %H:%M", time.localtime(t))
@@ -778,6 +783,13 @@ def problem_context(p, fmt: str, name: str, exe: str | None = None, log_dir: Pat
         from . import yabridge
         return yabridge.installed() or "not installed"
     fact("yabridge", yab)
+    # Which build of it this is, and whether everything it links to is there (diag.py)
+    try: binary = _item_file(p, fmt, name, exe, log_dir)
+    except Exception: binary = None
+    if binary is not None:
+        from . import diag
+        fact("file", lambda: diag.file_facts(binary))
+        fact("imports", lambda: diag.imports_words(diag.import_problems(p, binary)))
     # What a person or a recipe changed for this item, and what they tried
     try:
         from . import recipes
@@ -817,6 +829,24 @@ def problem_context(p, fmt: str, name: str, exe: str | None = None, log_dir: Pat
     except OSError: pass
     from . import report
     return _tail_lines(report.scrub("\n".join(out)), CONTEXT_LIMIT) + "\n"
+
+def _item_file(p, fmt: str, name: str, exe: str | None, log_dir: Path) -> Path | None:
+    """The Windows file a plugin or program is: the plugin as its host last loaded it, the program's exe."""
+    if p is None: return None
+    from . import diag
+    if fmt in ("VST2", "VST3", "CLAP"):
+        mine = [(e["last"], path) for path, e in _seen(log_dir).items() if e["format"] == fmt and _name(path, fmt).lower() == name.lower()]
+        return diag.binary_of(p, fmt, max(mine)[1]) if mine else None
+    if fmt == "App" and exe:
+        if "\\" in exe or ":" in exe:
+            f = Path(p.to_host(exe)); return f if f.is_file() else None
+        from . import programs
+        base = exe.rsplit("\\", 1)[-1].lower()
+        for x in programs.installed(p):
+            if x.exe and x.exe.rsplit("\\", 1)[-1].lower() == base:
+                f = Path(p.to_host(x.exe))
+                if f.is_file(): return f
+    return None
 
 STORY_LIMIT = 36000       # characters of the install story (install_story) in a "does not work" log
 INSTALL_TASKS = ("task-an-installer-stopped-responding*", "task-finishing-up-after-*", "task-*install*", "task-finishing-*")
@@ -972,6 +1002,10 @@ def problem_log(p, fmt: str, name: str, exe: str | None = None, log_dir: Path | 
                 if t: own += f"(not started from VST Environment; this is {v.manager_name}'s log, which may have opened it)\n" + t; break
     if fmt == "App" and not own:
         own = "(no log of its own: it was not started from VST Environment's Run button since 2026-12-13)\n"
+    # what it was waiting on while it was stuck (diag.py): the two newest, from the last week
+    from . import diag
+    snap = diag.snapshot_for(fmt, (exe or name).rsplit("\\", 1)[-1].lower() if fmt == "App" else name, since=time.time() - LOGS_FRESH)
+    if snap: head += "\n== while it was stuck: what it was doing (read from outside, newest last)\n" + _tail_lines(snap, SNAP_LIMIT)
     # the item's own log is where the trouble is: a long install story must not push it out
     keep = min(len(own), LOG_LIMIT // 2); spare = LOG_LIMIT - keep - 100
     if len(head) > spare: head = head[:facts] + "\n" + _tail_lines(head[facts:], max(0, spare - facts - 10))

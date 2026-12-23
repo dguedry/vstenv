@@ -459,7 +459,15 @@ def run(p: Prefix, prog: Program, reporter=None):
         if renv: env = {**(env or {}), **renv}; r.log("this program's settings: " + ", ".join(f"{k}={val}" for k, val in renv.items()))
     except Exception: pass                      # a setting that cannot be read never blocks a launch
     before = launchwait.running_pids(p, (prog.exe.rsplit("\\", 1)[-1],))   # already open: raised below if no new window
-    proc = p.spawn(argv, cwd=str(cwd) if cwd and cwd.is_dir() else None, env=env, log=program_log(prog))
+    log = program_log(prog)
+    try:                                        # its last start did not open: this one shows what it loads and throws (diag.py)
+        from . import diag
+        if log is not None and "WINEDEBUG" not in os.environ and not (env or {}).get("WINEDEBUG") and diag.take_trace(prog.exe.rsplit("\\", 1)[-1]):
+            env = {**(env or {}), "WINEDEBUG": diag.TRACE_DEBUG}
+            with open(log, "a") as fh: fh.write(diag.TRACE_NOTE + "\n")
+            r.log("this start is traced: the last one did not open")
+    except Exception: pass
+    proc = p.spawn(argv, cwd=str(cwd) if cwd and cwd.is_dir() else None, env=env, log=log)
     if v is not None and type(v).watch_program is not vendors.Vendor.watch_program:
         # this vendor observes the live program (Vendor.watch_program). Daemon
         # thread so the GUI can quit mid-run; proc.vstenv_watch lets the CLI

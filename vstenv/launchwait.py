@@ -148,6 +148,15 @@ def watch_and_resync(p, exe_names, windowed=None, windows_of=None, before: set[i
             if not exe_names: return
             outcome = wait_for_window(pids, windowed)
             # whether it opened, for the report of which apps work (compat.py; sent only when the person turned it on)
+            if outcome in ("exited", "timeout"):
+                # what the failure report needs (diag.py): while it is still there, what it waits on;
+                # and the next start traced, which shows what it loaded and threw
+                try:
+                    from . import diag
+                    if outcome == "timeout" and (now_pids := pids()):
+                        diag.save_snapshot(p, "App", exe_names[0].lower(), now_pids, f"no window {TIMEOUT:.0f} s after it started")
+                    diag.arm_trace(exe_names[0])
+                except Exception: pass
             if not before:
                 try:
                     from . import compat

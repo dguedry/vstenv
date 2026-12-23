@@ -630,7 +630,13 @@ def system_installs() -> list[str]:
 def host_launchers() -> list[Path]:
     return [YAB_DIR / n for n in HOST_LAUNCHERS if (YAB_DIR / n).exists()]
 
-_BLOCKS = ((LAUNCHER_LOG_MARK, _OUR_LOG[:-len(_UPSTREAM_EXEC)]), (LAUNCHER_OVERRIDES_MARK, _OUR_OVERRIDES), (LAUNCHER_ENV_MARK, _OUR_ENV), (LAUNCHER_QUIET_MARK, _OUR_QUIET), (LAUNCHER_AFTER_MARK, _OUR_AFTER))
+# After a plugin's load did not finish, its next start is traced once, and a load that takes too long
+# is looked at while it waits (diag.py): the two blocks come after the quiet block, whose WINEDEBUG
+# the trace replaces, and after the log block, whose file the watcher reads.
+from .diag import LAUNCHER_TRACE_MARK, LAUNCHER_TRACE as _OUR_TRACE, LAUNCHER_WATCH_MARK, LAUNCHER_WATCH as _OUR_WATCH
+
+_BLOCKS = ((LAUNCHER_LOG_MARK, _OUR_LOG[:-len(_UPSTREAM_EXEC)]), (LAUNCHER_OVERRIDES_MARK, _OUR_OVERRIDES), (LAUNCHER_ENV_MARK, _OUR_ENV),
+           (LAUNCHER_QUIET_MARK, _OUR_QUIET), (LAUNCHER_AFTER_MARK, _OUR_AFTER), (LAUNCHER_TRACE_MARK, _OUR_TRACE), (LAUNCHER_WATCH_MARK, _OUR_WATCH))
 
 def _refresh_blocks(txt: str) -> str:
     """Replace a block an older app version wrote with the current text. A block
@@ -662,6 +668,10 @@ def patch_host_launcher(script: Path) -> str:
         txt = txt.replace(_UPSTREAM_EXEC, _OUR_QUIET + _UPSTREAM_EXEC, 1)
     if LAUNCHER_AFTER_MARK not in txt and txt.count(_UPSTREAM_EXEC) == 1:
         txt = txt.replace(_UPSTREAM_EXEC, _OUR_AFTER + _UPSTREAM_EXEC, 1)
+    if LAUNCHER_TRACE_MARK not in txt and txt.count(_UPSTREAM_EXEC) == 1:
+        txt = txt.replace(_UPSTREAM_EXEC, _OUR_TRACE + _UPSTREAM_EXEC, 1)
+    if LAUNCHER_WATCH_MARK not in txt and txt.count(_UPSTREAM_EXEC) == 1:
+        txt = txt.replace(_UPSTREAM_EXEC, _OUR_WATCH + _UPSTREAM_EXEC, 1)
     txt = _refresh_blocks(txt)
     if txt == orig: return "already"
     tmp = script.with_name(f".{script.name}.new")
@@ -680,6 +690,10 @@ def ensure_host_launchers(reporter=None) -> bool:
         from . import afterdaw
         afterdaw.write_script(r)                # what the launcher's after-daw block starts
     except Exception as e: r.log(f"after-daw question: {e}")
+    try:
+        from . import diag
+        diag.write_watch_script(r)              # what the launcher's load-watch block starts
+    except Exception as e: r.log(f"plugin load watcher: {e}")
     bad = [n for n, st in res.items() if st == "unrecognised"]
     if bad: r.fail(f"{', '.join(bad)}: not the winegcc launcher this app knows -- plugins would run with the host's wine"); return False
     (r.ok if "patched" in res.values() else r.skip)(", ".join(f"{n} {st}" for n, st in res.items()))

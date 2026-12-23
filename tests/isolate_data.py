@@ -23,6 +23,10 @@ def setUpModule():
     tmp = Path(tempfile.mkdtemp())
     for name in ("LAUNCHES", "VOTES", "ASKED", "SENT", "CACHE", "ON", "LOGS_ON", "LOGS_SENT", "OFFERED"):     # ON, LOGS_ON: no test sends a real report
         mock.patch.object(compat, name, tmp / getattr(compat, name).name).start()
+    # nor arm a trace or keep a snapshot for a made-up program (diag.py)
+    from vstenv import diag
+    for name in ("TRACE_FILE", "TRACE_ARMED", "SNAP_DIR"):
+        mock.patch.object(diag, name, tmp / getattr(diag, name).name).start()
     # nor hand a made-up program's link schemes to the real desktop
     mock.patch.object(launchwait, "SCHEME_CHECKS", ()).start()
     _done = True

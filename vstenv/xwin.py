@@ -31,6 +31,16 @@ class _ClientMessage(ctypes.Structure):
                 ("format", ctypes.c_int), ("data", ctypes.c_long * 5)]
 
 
+class _Attributes(ctypes.Structure):          # XWindowAttributes
+    _fields_ = [("x", ctypes.c_int), ("y", ctypes.c_int), ("width", ctypes.c_int), ("height", ctypes.c_int),
+                ("border_width", ctypes.c_int), ("depth", ctypes.c_int), ("visual", ctypes.c_void_p), ("root", Window),
+                ("c_class", ctypes.c_int), ("bit_gravity", ctypes.c_int), ("win_gravity", ctypes.c_int),
+                ("backing_store", ctypes.c_int), ("backing_planes", ctypes.c_ulong), ("backing_pixel", ctypes.c_ulong),
+                ("save_under", ctypes.c_int), ("colormap", ctypes.c_ulong), ("map_installed", ctypes.c_int),
+                ("map_state", ctypes.c_int), ("all_event_masks", ctypes.c_long), ("your_event_mask", ctypes.c_long),
+                ("do_not_propagate_mask", ctypes.c_long), ("override_redirect", ctypes.c_int), ("screen", ctypes.c_void_p)]
+
+
 class _Event(ctypes.Union):                     # XEvent is 24 longs
     _fields_ = [("xclient", _ClientMessage), ("pad", ctypes.c_long * 24)]
 
@@ -52,6 +62,12 @@ def _x11():
         lib.XFree.argtypes = [ctypes.c_void_p]
         lib.XSendEvent.argtypes = [ctypes.c_void_p, Window, ctypes.c_int, ctypes.c_long, ctypes.POINTER(_Event)]
         lib.XFlush.argtypes = [ctypes.c_void_p]
+        lib.XQueryTree.argtypes = [ctypes.c_void_p, Window, ctypes.POINTER(Window), ctypes.POINTER(Window),
+                                   ctypes.POINTER(ctypes.POINTER(Window)), ctypes.POINTER(ctypes.c_uint)]
+        lib.XGetWindowAttributes.argtypes = [ctypes.c_void_p, Window, ctypes.POINTER(_Attributes)]
+        lib.XTranslateCoordinates.argtypes = [ctypes.c_void_p, Window, Window, ctypes.c_int, ctypes.c_int,
+                                              ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_int), ctypes.POINTER(Window)]
+        lib.XGetAtomName.restype = ctypes.c_void_p; lib.XGetAtomName.argtypes = [ctypes.c_void_p, Atom]
         handler_t = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p)
         _handler = handler_t(lambda d, e: 0)
         lib.XSetErrorHandler.argtypes = [handler_t]; lib.XSetErrorHandler(_handler)
@@ -80,6 +96,44 @@ class _Display:
             return list(ctypes.cast(data, ctypes.POINTER(ctypes.c_ulong))[:n.value])   # format 32 comes as C longs
         finally:
             if data.value: self.lib.XFree(data)
+    def text(self, win: int, prop: str) -> str | None:
+        """An 8-bit text property (UTF8_STRING or STRING); None when absent. NULs separate WM_CLASS's two parts."""
+        t, f, n, after, data = Atom(), ctypes.c_int(), ctypes.c_ulong(), ctypes.c_ulong(), ctypes.c_void_p()
+        rc = self.lib.XGetWindowProperty(self.d, win, self.atom(prop), 0, 1024, 0, 0, ctypes.byref(t), ctypes.byref(f),
+                                         ctypes.byref(n), ctypes.byref(after), ctypes.byref(data))
+        try:
+            if rc != 0 or not data.value or f.value != 8: return None
+            return ctypes.string_at(data, n.value).decode("utf-8", "replace")
+        finally:
+            if data.value: self.lib.XFree(data)
+    def atom_name(self, atom: int) -> str:
+        p = self.lib.XGetAtomName(self.d, atom)
+        if not p: return ""
+        try: return ctypes.string_at(p).decode("latin1")
+        finally: self.lib.XFree(p)
+    def children(self, win: int) -> list[int]:
+        root, parent, kids, n = Window(), Window(), ctypes.POINTER(Window)(), ctypes.c_uint()
+        if not self.lib.XQueryTree(self.d, win, ctypes.byref(root), ctypes.byref(parent), ctypes.byref(kids), ctypes.byref(n)): return []
+        try: return [kids[i] for i in range(n.value)]
+        finally:
+            if kids: self.lib.XFree(kids)
+    def describe(self, win: int) -> dict | None:
+        """What describe_windows() gives for one window; None when it is gone."""
+        a = _Attributes()
+        if not self.lib.XGetWindowAttributes(self.d, win, ctypes.byref(a)): return None
+        x, y, child = ctypes.c_int(), ctypes.c_int(), Window()
+        root = self.lib.XDefaultRootWindow(self.d)
+        if not self.lib.XTranslateCoordinates(self.d, win, root, 0, 0, ctypes.byref(x), ctypes.byref(y), ctypes.byref(child)):
+            x.value, y.value = a.x, a.y
+        state = [self.atom_name(s).removeprefix("_NET_WM_STATE_").lower() for s in (self.cardinals(win, "_NET_WM_STATE") or [])]
+        kind = [self.atom_name(s).removeprefix("_NET_WM_WINDOW_TYPE_").lower() for s in (self.cardinals(win, "_NET_WM_WINDOW_TYPE") or [])]
+        title = self.text(win, "_NET_WM_NAME")
+        if title is None: title = self.text(win, "WM_NAME")
+        cls = (self.text(win, "WM_CLASS") or "").split("\0")
+        pid = self.cardinals(win, "_NET_WM_PID")
+        return {"id": win, "pid": pid[0] if pid else 0, "title": title or "", "class": cls[1] if len(cls) > 1 else cls[0],
+                "x": x.value, "y": y.value, "width": a.width, "height": a.height,
+                "mapped": a.map_state == 2, "override_redirect": bool(a.override_redirect), "state": state, "type": kind}
     def message(self, win: int, kind: str, *values: int) -> bool:
         """An EWMH client message to the root window, as wmctrl sends it."""
         ev = _Event(); c = ev.xclient
@@ -102,6 +156,26 @@ def windows() -> list[tuple[int, int]] | None:
         for w in ids:
             pid = x.cardinals(w, "_NET_WM_PID")
             out.append((w, pid[0] if pid else 0))
+        return out
+
+
+def describe_windows(pids) -> list[dict] | None:
+    """Every top-level window these processes own, the ones the window manager lists and its
+    own (menus, tooltips, splash screens it never manages), shown or not: {"id", "pid", "title",
+    "class", "x", "y", "width", "height", "mapped", "override_redirect", "state" (hidden, above...),
+    "type" (dialog, normal...)}. None when the display cannot be read."""
+    pids = set(pids)
+    with _Display() as x:
+        if x is None: return None
+        root = x.lib.XDefaultRootWindow(x.d)
+        ids = list(x.cardinals(root, "_NET_CLIENT_LIST") or [])
+        ids += [w for w in x.children(root) if w not in ids]
+        out = []
+        for w in ids[:4000]:
+            pid = x.cardinals(w, "_NET_WM_PID")
+            if not pid or pid[0] not in pids: continue
+            d = x.describe(w)
+            if d is not None: out.append(d)
         return out
 
 

@@ -183,12 +183,12 @@ def machine(f: Path) -> str | None:
         return MACHINES.get(m, hex(m))
     except (OSError, struct.error): return None
 
-def exports(f: Path) -> list[str]:
-    """Names a PE file exports; [] for anything that is not a PE or has none."""
-    try: return _exports(f)
+def exports(f: Path, limit: int = 4096) -> list[str]:
+    """Names a PE file exports (the first `limit`); [] for anything that is not a PE or has none."""
+    try: return _exports(f, limit)
     except (struct.error, IndexError, ValueError, OSError): return []
 
-def _exports(f: Path) -> list[str]:
+def _exports(f: Path, limit: int = 4096) -> list[str]:
     d = Path(f).read_bytes()
     if d[:2] != b"MZ" or len(d) < 0x40: return []
     pe = struct.unpack_from("<I", d, 0x3c)[0]
@@ -208,11 +208,76 @@ def _exports(f: Path) -> list[str]:
     noff = _offset(secs, names_rva)
     if noff is None: return []
     out = []
-    for i in range(min(n_names, 4096)):
+    for i in range(min(n_names, limit)):
         o = _offset(secs, struct.unpack_from("<I", d, noff + 4 * i)[0])
         if o is None: continue
         out.append(d[o:d.find(b"\0", o)].decode("latin1"))
     return out
+
+
+def import_table(f: Path) -> list[tuple[str, list[str], bool]]:
+    """What a PE file needs from other DLLs: (dll name lower-cased, the functions it imports by
+    name, delay-loaded?) for its import table and its delay-load table. Functions imported by
+    ordinal are left out (nothing to check them against). [] for anything that is not a PE."""
+    try: return _import_table(Path(f).read_bytes())
+    except (struct.error, IndexError, ValueError, OSError): return []
+
+def _import_table(d: bytes) -> list[tuple[str, list[str], bool]]:
+    if d[:2] != b"MZ" or len(d) < 0x40: return []
+    pe = struct.unpack_from("<I", d, 0x3c)[0]
+    if d[pe:pe + 4] != b"PE\0\0": return []
+    nsec = struct.unpack_from("<H", d, pe + 6)[0]; opt_size = struct.unpack_from("<H", d, pe + 20)[0]
+    opt = pe + 24; wide = struct.unpack_from("<H", d, opt)[0] == 0x20B
+    dirs = opt + (112 if wide else 96)
+    base = struct.unpack_from("<Q", d, opt + 24)[0] if wide else struct.unpack_from("<I", d, opt + 28)[0]
+    secs = []
+    for i in range(nsec):
+        s_ = opt + opt_size + 40 * i
+        vsize, vaddr, rsize, raw = struct.unpack_from("<IIII", d, s_ + 8); secs.append((vaddr, max(vsize, rsize), raw))
+    size, flag = (8, 1 << 63) if wide else (4, 1 << 31)
+    def cstr(rva):
+        o = _offset(secs, rva)
+        if o is None: return None
+        return d[o:d.find(b"\0", o)].decode("latin1")
+    def names(thunk_rva):
+        out, o = [], _offset(secs, thunk_rva)
+        while o is not None and o + size <= len(d) and len(out) < 20000:
+            v = struct.unpack_from("<Q" if wide else "<I", d, o)[0]
+            if not v: break
+            if not v & flag:
+                n = cstr((v & 0x7fffffff) + 2)            # IMAGE_IMPORT_BY_NAME: hint, then the name
+                if n: out.append(n)
+            o += size
+        return out
+    out = []
+    rva = struct.unpack_from("<I", d, dirs + 1 * 8)[0]              # entry 1: the import table
+    o = _offset(secs, rva) if rva else None
+    while o is not None and o + 20 <= len(d) and len(out) < 2000:
+        lookup, _, _, name_rva, iat = struct.unpack_from("<IIIII", d, o)
+        if not name_rva: break
+        name = cstr(name_rva)
+        if name is None: break
+        out.append((name.lower(), names(lookup or iat), False)); o += 20
+    rva = struct.unpack_from("<I", d, dirs + 13 * 8)[0]             # entry 13: delay-load imports
+    o = _offset(secs, rva) if rva else None
+    while o is not None and o + 32 <= len(d) and len(out) < 4000:
+        attrs, name_rva, _, _, int_rva = struct.unpack_from("<IIIII", d, o)
+        if not name_rva: break
+        if not attrs & 1:                                  # old style: addresses, not RVAs
+            name_rva -= base & 0xffffffff; int_rva -= base & 0xffffffff
+        name = cstr(name_rva)
+        if name is None: break
+        out.append((name.lower(), names(int_rva), True)); o += 32
+    return out
+
+def built(f: Path) -> int:
+    """The link time a PE file records (seconds since 1970), 0 when it has none or it is not a PE."""
+    try:
+        with open(f, "rb") as h: head = h.read(4096)
+        pe = struct.unpack_from("<I", head, 0x3c)[0]
+        if head[pe:pe + 4] != b"PE\0\0": return 0
+        return struct.unpack_from("<I", head, pe + 8)[0]
+    except (OSError, struct.error): return 0
 
 
 _finds_cache: dict[tuple, tuple] = {}
