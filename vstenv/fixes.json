@@ -42,7 +42,7 @@
         "App"
       ],
       "status": "known",
-      "note": "Steinberg's USB-eLicenser key is not read yet. Since 0.1.306 VST Environment has the Wine fixes that let eLicenser Control Center talk to the key (and since 0.1.304 it offers the permission Linux needs to open it), but the program then closes itself inside its copy protection, so it is not fixed. Steinberg closed the eLicenser service in May 2025; programs that use the newer Steinberg Licensing work."
+      "note": "Steinberg's USB-eLicenser key is not read yet. Since 0.1.306 VST Environment has the Wine fixes that let eLicenser Control Center talk to the key (and since 0.1.304 it offers the permission Linux needs to open it), but the program then closes itself inside its copy protection, so it is not fixed. What works instead: Steinberg closed the eLicenser service in May 2025 and moves licences to Steinberg Licensing, which needs no key and works in VST Environment through the Steinberg Activation Manager. Register your key in your MySteinberg account (this needs eLicenser Control Center on a Windows or Mac computer), then open the Activation Manager here and see whether the product is listed. Some products were moved over without buying anything (people report this for Groove Agent 5 from version 5.1.10, unless it came in a bundle); for others Steinberg offers an update to the current version. Ask Steinberg support about VST Sound content that only ever came on the key."
     },
     {
       "names": [
