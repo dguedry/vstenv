@@ -95,6 +95,18 @@ class LauncherTest(unittest.TestCase):
         self.assertIn("debug=+relay", self.log.read_text())
         self.assertEqual((self.data / "trace-next").read_text(), f"{self.plugin}|2\n")
 
+    def test_a_host_with_no_display_gets_the_desktops(self):
+        """A DAW's scanner that hands the host no display: Wine had no window driver (Kontakt, 2026-12-23)."""
+        bin_ = Path(self.tmp.name) / "bin"
+        _exe(bin_ / "systemctl", '#!/bin/sh\nprintf "HOME=/h\\nDISPLAY=:7\\nXAUTHORITY=/x/auth\\nWAYLAND_DISPLAY=wayland-3\\n"\n')
+        _exe(self.wine, '#!/bin/sh\necho "seen DISPLAY=${DISPLAY-unset} WAYLAND=${WAYLAND_DISPLAY-unset} XAUTH=${XAUTHORITY-unset}"\n')
+        path = f"{bin_}:/usr/bin:/bin"
+        self.start(PATH=path).wait(20)
+        self.assertIn("seen DISPLAY=:7 WAYLAND=wayland-3 XAUTH=/x/auth", self.log.read_text())
+        size = self.log.stat().st_size
+        self.start(PATH=path, DISPLAY=":1").wait(20)
+        self.assertIn("seen DISPLAY=:1 WAYLAND=unset XAUTH=unset", self.log.read_text()[size:], "a display of its own is kept")
+
     def watch(self, finish: bool, stay: float, wait: float) -> str:
         (self.data / "load-watch.sh").write_text(diag.watch_script_text([self.fake_vstenv], after=3))
         _fake_host(self.wine, finish=finish, stay=stay)

@@ -542,6 +542,26 @@ if [ -n "$HOME" ] && [ -r "$_vstenv_after" ]; then
 fi
 '''
 
+# A host started with no display at all gets the desktop's. Wine then has no window driver:
+# Kontakt crashed in a DAW's scanner process ("PlugInScanner", CachyOS KDE, 2026-12-23), and
+# the wineserver it started had no desktop process ("The explorer process failed to start"),
+# so the plugins loaded after it, in the DAW itself, started in that broken session. The
+# desktop's own values are in the systemd user environment, as for the app (host.display_env).
+LAUNCHER_DISPLAY_MARK = "# vstenv: a host started with no display (a DAW's plugin scanner) gets the desktop's"
+_OUR_DISPLAY = f'''{LAUNCHER_DISPLAY_MARK}
+if [ -z "$DISPLAY" ] && [ -z "$WAYLAND_DISPLAY" ] && command -v systemctl >/dev/null 2>&1; then
+    _vstenv_senv=$(systemctl --user show-environment 2>/dev/null)
+    _vstenv_x=$(printf '%s\\n' "$_vstenv_senv" | sed -n 's/^DISPLAY=//p' | head -n 1)
+    _vstenv_w=$(printf '%s\\n' "$_vstenv_senv" | sed -n 's/^WAYLAND_DISPLAY=//p' | head -n 1)
+    _vstenv_a=$(printf '%s\\n' "$_vstenv_senv" | sed -n 's/^XAUTHORITY=//p' | head -n 1)
+    if [ -n "$_vstenv_x" ]; then DISPLAY=$_vstenv_x; export DISPLAY; fi
+    if [ -n "$_vstenv_w" ]; then WAYLAND_DISPLAY=$_vstenv_w; export WAYLAND_DISPLAY; fi
+    if [ -n "$_vstenv_a" ] && [ -z "$XAUTHORITY" ]; then XAUTHORITY=$_vstenv_a; export XAUTHORITY; fi
+    # only into the log: yabridge reads `yabridge-host.exe --version` from the host's output
+    if [ -n "$_vstenv_log" ] && [ -n "$_vstenv_x$_vstenv_w" ]; then echo "no display from the program that asked: the desktop's (DISPLAY=${{DISPLAY:-none}} WAYLAND_DISPLAY=${{WAYLAND_DISPLAY:-none}})"; fi
+fi
+'''
+
 def write_plugin_overrides(entries: list[tuple[str, str]]) -> Path:
     """Write the per-plugin overrides file the launcher reads (one `pattern|value` per line)."""
     PLUGIN_OVERRIDES_FILE.parent.mkdir(parents=True, exist_ok=True)
@@ -636,7 +656,8 @@ def host_launchers() -> list[Path]:
 from .diag import LAUNCHER_TRACE_MARK, LAUNCHER_TRACE as _OUR_TRACE, LAUNCHER_WATCH_MARK, LAUNCHER_WATCH as _OUR_WATCH
 
 _BLOCKS = ((LAUNCHER_LOG_MARK, _OUR_LOG[:-len(_UPSTREAM_EXEC)]), (LAUNCHER_OVERRIDES_MARK, _OUR_OVERRIDES), (LAUNCHER_ENV_MARK, _OUR_ENV),
-           (LAUNCHER_QUIET_MARK, _OUR_QUIET), (LAUNCHER_AFTER_MARK, _OUR_AFTER), (LAUNCHER_TRACE_MARK, _OUR_TRACE), (LAUNCHER_WATCH_MARK, _OUR_WATCH))
+           (LAUNCHER_QUIET_MARK, _OUR_QUIET), (LAUNCHER_AFTER_MARK, _OUR_AFTER), (LAUNCHER_TRACE_MARK, _OUR_TRACE), (LAUNCHER_WATCH_MARK, _OUR_WATCH),
+           (LAUNCHER_DISPLAY_MARK, _OUR_DISPLAY))
 
 def _refresh_blocks(txt: str) -> str:
     """Replace a block an older app version wrote with the current text. A block
@@ -672,6 +693,8 @@ def patch_host_launcher(script: Path) -> str:
         txt = txt.replace(_UPSTREAM_EXEC, _OUR_TRACE + _UPSTREAM_EXEC, 1)
     if LAUNCHER_WATCH_MARK not in txt and txt.count(_UPSTREAM_EXEC) == 1:
         txt = txt.replace(_UPSTREAM_EXEC, _OUR_WATCH + _UPSTREAM_EXEC, 1)
+    if LAUNCHER_DISPLAY_MARK not in txt and txt.count(_UPSTREAM_EXEC) == 1:
+        txt = txt.replace(_UPSTREAM_EXEC, _OUR_DISPLAY + _UPSTREAM_EXEC, 1)
     txt = _refresh_blocks(txt)
     if txt == orig: return "already"
     tmp = script.with_name(f".{script.name}.new")
