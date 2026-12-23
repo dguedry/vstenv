@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.299" date="2026-12-23">
+      <description>
+        <p>List the fonts vstenv adds in the Windows font registry</p>
+      </description>
+    </release>
     <release version="0.1.298" date="2026-12-22">
       <description>
         <p>Setup finishes a Wine prefix whose creation was cut off</p>
