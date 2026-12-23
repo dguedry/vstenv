@@ -8,8 +8,35 @@ from vstenv.wine import Prefix, WineBuild
 class HostRunnerTest(unittest.TestCase):
     def setUp(self):
         self._old = host.FLATPAK_INFO
+        host._display_env = {}                              # never ask a real host here
     def tearDown(self):
         host.FLATPAK_INFO = self._old
+        host._display_env = None
+
+    def _display(self, probe, manager=""):
+        from unittest import mock
+        host._display_env = None
+        answers = {"sh": probe, "systemctl": manager}
+        with mock.patch.object(host, "_host_out", side_effect=lambda cmd: answers[cmd[0]]) as out:
+            got = host.display_env(); host.display_env()
+        self.assertLessEqual(out.call_count, 2, "asked once per run")
+        return got
+
+    def test_display_env_only_when_the_session_helper_lacks_one(self):
+        manager = "HOME=/h\nDISPLAY=:0\nXAUTHORITY=/run/user/1000/xauth_abc\nWAYLAND_DISPLAY=wayland-0\n"
+        self.assertEqual(self._display(":0\nok\n", manager), {}, "a working display is left alone")
+        self.assertEqual(self._display("", manager), {}, "the host could not be asked")
+        want = {"DISPLAY": ":0", "XAUTHORITY": "/run/user/1000/xauth_abc", "WAYLAND_DISPLAY": "wayland-0"}
+        self.assertEqual(self._display("\nok\n", manager), want, "no DISPLAY (helper started from SSH)")
+        self.assertEqual(self._display(":1\n", manager), want, "XAUTHORITY of an earlier login is gone")
+        self.assertEqual(self._display("\nok\n", "WAYLAND_DISPLAY=wayland-0\n"), {}, "the desktop has no X display either")
+
+    def test_wrap_adds_the_desktops_display_but_the_caller_wins(self):
+        host.FLATPAK_INFO = Path("/etc/hostname")
+        host._display_env = {"DISPLAY": ":0", "XAUTHORITY": "/x"}
+        argv = host.wrap(["/w/bin/wine"], {"DISPLAY": ":5"})
+        self.assertIn("--env=DISPLAY=:5", argv); self.assertIn("--env=XAUTHORITY=/x", argv)
+        self.assertNotIn("--env=DISPLAY=:0", argv)
 
     def test_wrap_outside_flatpak_is_identity(self):
         host.FLATPAK_INFO = Path("/nonexistent/.flatpak-info")

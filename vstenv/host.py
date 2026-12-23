@@ -23,13 +23,41 @@ UNSET = ("ELECTRON_RUN_AS_NODE",)
 def in_flatpak() -> bool:
     return FLATPAK_INFO.exists()
 
+# Host commands inherit the environment of the Flatpak session helper, fixed when it
+# started. Started before the desktop was (an SSH login first, or kept from an earlier
+# login), it has no DISPLAY or a dead XAUTHORITY: Wine then falls back to its Wayland
+# driver, where typing into JUCE programs did not work (Fedora KDE VM, 2026-12-22).
+# The desktop's own values are in the systemd user environment. The sandbox's DISPLAY
+# is no help: Flatpak renumbers the X display inside it.
+DISPLAY_VARS = ("DISPLAY", "XAUTHORITY", "WAYLAND_DISPLAY")
+_display_env: dict | None = None
+
+def _host_out(cmd: list[str]) -> str:
+    try: return subprocess.run(["flatpak-spawn", "--host", *cmd], capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError): return ""
+
+def display_env() -> dict:
+    """The desktop's display variables when the session helper lacks working ones,
+    else {}. Asked once per run."""
+    global _display_env
+    if _display_env is not None: return _display_env
+    probe = _host_out(["sh", "-c", 'printf "%s\\n" "$DISPLAY"; [ -z "$XAUTHORITY" ] || [ -r "$XAUTHORITY" ] && echo ok'])
+    lines = probe.splitlines()
+    if not probe or (len(lines) >= 2 and lines[0] and lines[-1] == "ok"):
+        _display_env = {}; return _display_env      # working (or the host cannot be asked)
+    manager = dict(l.split("=", 1) for l in _host_out(["systemctl", "--user", "show-environment"]).splitlines() if "=" in l)
+    _display_env = {k: manager[k] for k in DISPLAY_VARS if manager.get(k) and "$" not in manager[k]}
+    if "DISPLAY" not in _display_env: _display_env = {}
+    return _display_env
+
 def wrap(cmd: list[str], env: dict | None = None, cwd: str | os.PathLike | None = None) -> list[str]:
     """The argv that runs `cmd` on the host with `env` added to the host session
     environment (unchanged outside Flatpak; the caller merges env then)."""
     if not in_flatpak(): return list(cmd)
     out = ["flatpak-spawn", "--host", *(f"--unset-env={v}" for v in UNSET)]
     if cwd: out.append(f"--directory={cwd}")
-    out += [f"--env={k}={v}" for k, v in (env or {}).items()]
+    env = {**display_env(), **(env or {})}
+    out += [f"--env={k}={v}" for k, v in env.items()]
     return out + ["--", *cmd]
 
 def _kw(env: dict | None, cwd, kw: dict) -> dict:
