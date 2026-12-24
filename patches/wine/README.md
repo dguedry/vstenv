@@ -1636,6 +1636,35 @@ With the focus on notepad (`xdotool windowfocus`), the shipped winex11.so (v0.1.
 notepad exits with the same XI_BadDevice / X_OpenDevice message. Patched: notepad
 stays after three such clicks, and an ordinary click still opens its File menu.
 
+## winex11-zzzzzzzzzzzzzz-xwayland-drag-warp-offset-<version>.patch
+
+WideFire's knobs "turn far too fast" (auto report 2026-12-23, Bitwig, KDE
+Wayland). Its knobs drag endlessly: after every move the plugin puts the pointer
+back where the drag started (`SetCursorPos`) and turns the knob by the distance
+from there. On Xwayland the compositor owns the pointer and does not move a
+visible one; Xwayland still reports it at the warp target (`XQueryPointer`, and a
+motion event Wine drops as older than the warp) until the next real move, which
+comes from where the pointer really is. Each move is then the whole distance
+from the start again and the knob speeds up with the distance: on real Xwayland
+(Mango in docker, relative moves through the virtual-pointer protocol) a
+20-pixel drag took WideFire's Harmonics from 100% to 188%, steps of 0.008, 0.016,
+... 0.080 instead of 0.008 each. WideFire shows a visible up/down arrow during the
+drag; Xwayland only emulates a warp for a hidden pointer (by locking it).
+
+On Xwayland (`XWAYLAND` extension), while button 1-3 is held and the last cursor
+set on a window is not the empty one, `X11DRV_SetCursorPos` does not warp. It
+keeps `target - real pointer position` as an offset that motion, enter and
+release events and `GetCursorPos` add, and drops it after the last button is
+released (or when a new drag starts). A hidden pointer and plain X servers are
+not affected. Not upstream (same code in master, 2026-12-23).
+
+Test: `m54/t2/ab.sh <winex11.so> <tag>` (REAPER + WideFire VST3 on Mango's
+Xwayland, five 2-pixel relative moves): shipped driver `0.508 0.524 0.548 0.58
+0.62`, patched `0.508 0.516 0.524 0.532 0.54`; the offset is dropped on release
+and a second knob then drags from where it is. A winex11.so built on the dev
+machine (GCC 15) drew WideFire black with or without this patch, so the drag was
+re-checked with the CI build.
+
 ## server-device-names-below-driver-<version>.patch and ntoskrnl-device-file-name-and-partial-mdl-<version>.patch
 
 Steinberg's eLicenser Control Center could not read the USB-eLicenser key

@@ -1,0 +1,140 @@
+winex11: endless knob drags on Xwayland turn the knob by the distance moved.
+
+A knob that turns by the distance the pointer moved puts the pointer back
+where the drag started after every move (SetCursorPos). Xwayland does not move
+a visible pointer for that (the compositor owns it), yet reports it at the new
+place until the next real move, which comes from where the pointer really is.
+The program then reads each move as the whole distance from the start again:
+WideFire's knob went from 100% to 188% for a 20-pixel drag (Windows: 116%).
+
+On Xwayland, while a button is held and the pointer is visible, SetCursorPos
+leaves the pointer alone and keeps the difference as an offset that the
+positions reported to Windows programs carry until the last button is released.
+
+--- a/dlls/winex11.drv/mouse.c
++++ b/dlls/winex11.drv/mouse.c
+@@ -176,6 +176,45 @@
+ }
+ 
+ 
++/* Endless dragging on Xwayland. A knob that turns by the distance the pointer moved
++ * puts the pointer back where the drag started after every move (SetCursorPos), so it
++ * never reaches the edge of the screen. Xwayland does not move the pointer for that
++ * while the pointer can be seen: the compositor owns it (only a hidden pointer is moved,
++ * by locking it). Xwayland still reports the pointer at the new place until the next real
++ * move, which then comes from where the pointer really is. The program reads every move
++ * as the whole distance from the start again, and the knob turns faster the further it
++ * is dragged. So on Xwayland, with a visible pointer and a button held, the pointer is
++ * not moved at all: the difference is kept as an offset that every position reported to
++ * Windows programs carries until the last button is released, which is what the program
++ * would see on Windows. */
++static BOOL cursor_shown = TRUE;   /* the last cursor set on a window is not the empty one */
++static POINT warp_offset;          /* added to real pointer positions during a drag */
++static BOOL warp_offset_on;
++
++static BOOL is_xwayland( Display *display )
++{
++    static int xwayland = -1;
++    int opcode, event, error;
++
++    if (xwayland == -1) xwayland = XQueryExtension( display, "XWAYLAND", &opcode, &event, &error ) ? 1 : 0;
++    return xwayland;
++}
++
++static POINT apply_warp_offset( POINT pt )
++{
++    if (!warp_offset_on) return pt;
++    pt.x += warp_offset.x;
++    pt.y += warp_offset.y;
++    return pt;
++}
++
++static void end_warp_offset(void)
++{
++    if (warp_offset_on) TRACE( "drag ended, dropping offset %s\n", wine_dbgstr_point( &warp_offset ) );
++    warp_offset_on = FALSE;
++    warp_offset.x = warp_offset.y = 0;
++}
++
+ /***********************************************************************
+  *		get_empty_cursor
+  */
+@@ -209,6 +248,7 @@
+ {
+     Cursor cursor, prev;
+ 
++    cursor_shown = handle != NULL;
+     if (!handle) cursor = get_empty_cursor();
+     else if (XFindContext( gdi_display, (XID)handle, cursor_context, (char **)&cursor ))
+     {
+@@ -1498,6 +1538,23 @@
+         return FALSE;
+     }
+ 
++    if (cursor_shown && is_xwayland( data->display ))
++    {
++        Window root, child;
++        int root_x, root_y, win_x, win_y;
++        unsigned int state;
++
++        if (XQueryPointer( data->display, root_window, &root, &child, &root_x, &root_y, &win_x, &win_y, &state ) &&
++            (state & (Button1Mask | Button2Mask | Button3Mask)))
++        {
++            warp_offset.x = pos.x - win_x;
++            warp_offset.y = pos.y - win_y;
++            warp_offset_on = TRUE;
++            TRACE( "Xwayland drag: pointer stays at %d,%d, offset %s\n", win_x, win_y, wine_dbgstr_point( &warp_offset ) );
++            return TRUE;
++        }
++    }
++
+     if (!clipping_cursor &&
+         XGrabPointer( data->display, root_window, False,
+                       PointerMotionMask | ButtonPressMask | ButtonReleaseMask,
+@@ -1534,7 +1591,7 @@
+     if (ret)
+     {
+         POINT old = *pos;
+-        *pos = root_to_virtual_screen( winX, winY );
++        *pos = apply_warp_offset( root_to_virtual_screen( winX, winY ) );
+         TRACE( "pointer at %s server pos %s\n", wine_dbgstr_point(pos), wine_dbgstr_point(&old) );
+     }
+     return ret;
+@@ -1644,6 +1701,7 @@
+     x11drv_thread_data()->core_button_time[0] = event->time;
+     flags = button_down_flags[button];
+     if (button < 3) press_raw_motion( event->display, TRUE );
++    if (button < 3 && !(event->state & (Button1Mask | Button2Mask | Button3Mask))) end_warp_offset();
+ 
+     TRACE( "hwnd %p/%lx button %u pos %s\n", hwnd, event->window, button, wine_dbgstr_point( &pt ) );
+ 
+@@ -1678,8 +1736,10 @@
+ 
+     TRACE( "hwnd %p/%lx button %u pos %s\n", hwnd, event->window, button, wine_dbgstr_point( &pt ) );
+ 
+-    pt = map_event_coords( hwnd, event->window, event->root, root, pt );
++    pt = apply_warp_offset( map_event_coords( hwnd, event->window, event->root, root, pt ) );
+     send_mouse_input( hwnd, pt, MOUSEEVENTF_ABSOLUTE | flags, button_up_data[button], time, NULL );
++    if (button < 3 && !(event->state & (Button1Mask | Button2Mask | Button3Mask) & ~(Button1Mask << button)))
++        end_warp_offset();
+     return TRUE;
+ }
+ 
+@@ -1702,7 +1762,7 @@
+         return FALSE;
+     }
+ 
+-    pt = map_event_coords( hwnd, event->window, event->root, root, pt );
++    pt = apply_warp_offset( map_event_coords( hwnd, event->window, event->root, root, pt ) );
+     send_mouse_input( hwnd, pt, MOUSEEVENTF_ABSOLUTE, 0, time, NULL );
+     return TRUE;
+ }
+@@ -1729,7 +1789,7 @@
+         return FALSE;
+     }
+ 
+-    pt = map_event_coords( hwnd, event->window, event->root, root, pt );
++    pt = apply_warp_offset( map_event_coords( hwnd, event->window, event->root, root, pt ) );
+     send_mouse_input( hwnd, pt, MOUSEEVENTF_ABSOLUTE, 0, time, NULL );
+     return TRUE;
+ }
