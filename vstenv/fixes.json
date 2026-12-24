@@ -359,6 +359,17 @@
       "status": "fixed",
       "fixed_in": "0.1.309",
       "note": "Kontakt crashed when a DAW's plugin scanner started it without telling it which screen to use. Wine then could not open any window, and the plugins loaded after it could fail too. Since 0.1.309 a plugin started that way uses your desktop's screen. Since 0.1.308 the newest Wine fixes also arrive without opening VST Environment: they are put in after your DAW or a program started from the menu closes."
+    },
+    {
+      "names": [
+        "WideFire"
+      ],
+      "formats": [
+        "CLAP",
+        "VST3"
+      ],
+      "status": "known",
+      "note": "In Bitwig, WideFire can show \"Plug-in host is not responding\" when a project opens. It happens when Wine is just starting and several Windows plugins load at the same time: the plugins finish loading, but Bitwig has already given up waiting. Removing WideFire and adding it again brings it back. On the Health page, \"Speed up plugins\" (if your computer offers it) makes Wine start and run faster. We are still looking into it, and into the knobs turning too fast."
     }
   ]
 }
