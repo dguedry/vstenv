@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.316" date="2026-12-24">
+      <description>
+        <p>fixes.json: WideFire knobs on Wayland fixed in 0.1.315</p>
+      </description>
+    </release>
     <release version="0.1.315" date="2026-12-24">
       <description>
         <p>Knobs that drag endlessly turn at the right speed on Wayland desktops (WideFire)</p>
