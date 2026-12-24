@@ -1996,11 +1996,11 @@ class Window(Adw.ApplicationWindow):
                     else f"Fixed in version {fix['fixed_in']}: " if fix["status"] == "fixed" else "Known problem: ")
             box.append(Gtk.Label(label=said + fix["note"], xalign=0, wrap=True, max_width_chars=44, css_classes=[] if again else ["dim-label"]))
         mail = Gtk.Entry(placeholder_text="you@example.com", max_length=254, input_purpose=Gtk.InputPurpose.EMAIL,
-                         text=compat.notify_email() if (mine or {}).get("notify") else "")
+                         text=compat.notify_email())
         def send(verdict, problem="", note="", log=""):
             email = mail.get_text().strip() if verdict == "broken" else ""
             if email and not compat.looks_like_email(email):
-                stack.set_visible_child_name("ask"); mail.add_css_class("error"); mail.grab_focus(); return
+                stack.set_visible_child_name("log"); mail.add_css_class("error"); mail.grab_focus(); return
             pop.popdown(); stack.set_visible_child_name("ask")
             def work():
                 try: compat.vote(self.prefix, fmt, name, verdict, problem, note, email=email, log=log); err = None
@@ -2013,11 +2013,7 @@ class Window(Adw.ApplicationWindow):
                 ui(done)
             threading.Thread(target=work, daemon=True).start()
         yes = Gtk.Button(label="Yes, it works", css_classes=["suggested-action"]); yes.connect("clicked", lambda *_: send("works")); box.append(yes)
-        # Optional, before the reasons because choosing one sends the answer: one mail when a fix for it is released.
-        box.append(Gtk.Label(label="No. Email me when it's fixed (optional):", xalign=0, css_classes=["dim-label"], margin_top=6))
-        mail.connect("changed", lambda e: e.remove_css_class("error")); box.append(mail)
-        box.append(Gtk.Label(label="Used for that one email, then deleted.", xalign=0, css_classes=["dim-label", "caption"]))
-        box.append(Gtk.Label(label="What is wrong?", xalign=0, css_classes=["dim-label"], margin_top=6))
+        box.append(Gtk.Label(label="No? What is wrong?", xalign=0, css_classes=["dim-label"], margin_top=6))
         for key, text in compat.PROBLEMS.items():
             if key == "other": continue
             bt = Gtk.Button(label=text, css_classes=["flat"]); box.append(bt)
@@ -2039,6 +2035,12 @@ class Window(Adw.ApplicationWindow):
         why = Gtk.Label(xalign=0, wrap=True, max_width_chars=44); step.append(why)
         step.append(Gtk.Label(label="Your user name, folders, email addresses and serial numbers are taken out first.",
                               xalign=0, wrap=True, max_width_chars=44))
+        # Optional: one mail when a fix for it is out, so the person can try again (asked here, where
+        # they have just said what is wrong, not on the first page among the reasons)
+        step.append(Gtk.Label(label="Want an email when a fix is out?", xalign=0, css_classes=["heading"], margin_top=6))
+        mail.connect("changed", lambda e: e.remove_css_class("error")); step.append(mail)
+        step.append(Gtk.Label(label="Optional. We write once, when there is something to try, then delete the address.",
+                              xalign=0, wrap=True, max_width_chars=44, css_classes=["dim-label", "caption"]))
         with_log = Gtk.Button(label="Send with the log", css_classes=["suggested-action"])
         sent = lambda log="": send("broken", found["problem"], found["note"], log=log)
         with_log.connect("clicked", lambda *_: sent(found["log"])); step.append(with_log)
@@ -2055,8 +2057,6 @@ class Window(Adw.ApplicationWindow):
         behind_now = {}
         upd_go.connect("clicked", lambda *_: (pop.popdown(), self._do_update_first(behind_now)))
         def offer_log(problem, note=""):
-            email = mail.get_text().strip()
-            if email and not compat.looks_like_email(email): mail.add_css_class("error"); mail.grab_focus(); return
             found.update(problem=problem, note=note)
             exe = None
             if fmt == "App":                              # a program row's exe, or a store app's launcher
@@ -2226,8 +2226,11 @@ class Window(Adw.ApplicationWindow):
                                  "Your user name, folders, email addresses and serial numbers are taken out first.")
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         saw = Gtk.Entry(placeholder_text="What did you see? (optional)", max_length=140); box.append(saw)
-        mail = Gtk.Entry(placeholder_text="Email me when it's fixed (optional)", max_length=254, input_purpose=Gtk.InputPurpose.EMAIL); box.append(mail)
-        box.append(Gtk.Label(label="The address is used for that one email, then deleted.", xalign=0, wrap=True, css_classes=["dim-label", "caption"]))
+        box.append(Gtk.Label(label="Want an email when a fix is out?", xalign=0, css_classes=["heading"], margin_top=4))
+        mail = Gtk.Entry(placeholder_text="you@example.com", max_length=254, input_purpose=Gtk.InputPurpose.EMAIL,
+                         text=compat.notify_email()); box.append(mail)
+        box.append(Gtk.Label(label="Optional. We write once, when there is something to try, then delete the address.",
+                             xalign=0, wrap=True, css_classes=["dim-label", "caption"]))
         see = Gtk.Button(label="Gathering the log…", css_classes=["flat"], sensitive=False); box.append(see)
         see.connect("clicked", lambda *_: self._show_text(f"{x['name']}: the log that would be sent", found["log"]))
         # who said no to sharing at the start may still want this to go by itself, having just seen what goes
