@@ -369,8 +369,8 @@
         "VST3"
       ],
       "status": "fixed",
-      "fixed_in": "0.1.314",
-      "note": "In Bitwig, the CLAP version of WideFire could stop with \"Plug-in host is not responding\" as it loaded. While Bitwig waited for an answer from it, WideFire told Bitwig that its settings had changed, and the bridge between them waited for Bitwig to take that message: both waited forever. Since 0.1.314 the bridge passes such messages on without waiting. This can happen with other CLAP plugins too. Still being looked into: knobs that turn far too fast when dragged."
+      "fixed_in": "0.1.315",
+      "note": "In Bitwig, the CLAP version of WideFire could stop with \"Plug-in host is not responding\" as it loaded. While Bitwig waited for an answer from it, WideFire told Bitwig that its settings had changed, and the bridge between them waited for Bitwig to take that message: both waited forever. Since 0.1.314 the bridge passes such messages on without waiting. This can happen with other CLAP plugins too. On Wayland desktops its knobs also turned faster and faster the further they were dragged: since 0.1.315 they turn by the distance the mouse moves, as on Windows. The Wine fixes are put in when VST Environment opens after the update, or after your DAW closes."
     }
   ]
 }
