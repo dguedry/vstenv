@@ -12,7 +12,12 @@ have to deal with it yourself.
 
 It works with Native Instruments, IK Multimedia, Steinberg, KORG, Arturia,
 iZotope, Softube, Audio Modeling, Minimal Audio, Orchestral Tools, Spitfire
-Audio, Roland, FabFilter, Soundtoys, Valhalla, Xfer and more. See [What works](#what-works).
+Audio, Roland, XLN Audio, UVI, Waves, FabFilter, Soundtoys, Valhalla, Xfer and more.
+See [What works](#what-works).
+
+**[Which plugins work →](https://stagerig.org/works.html)** Plugin by plugin,
+what people using VST Environment report, with their star ratings and the fixes
+for known problems. It's updated as answers come in.
 
 VST Environment is an independent, unofficial project. It isn't associated
 with, endorsed by or supported by any of the companies whose software it
@@ -35,6 +40,7 @@ not the vendor's support. Product names and trademarks belong to their owners.
 [When something doesn't work](#when-something-doesnt-work) ·
 [What works](#what-works) ·
 [Removing things and starting over](#removing-things-and-starting-over) ·
+[Moving to a new computer](#moving-to-a-new-computer) ·
 [Your files and disk space](#your-files-and-disk-space) ·
 [Linux versions and desktops](#linux-versions-and-desktops) ·
 [Questions](#questions)
@@ -205,9 +211,13 @@ Known problems and what to do:
   rendering for its browser window** to On, then start it again. If several
   store apps do it, switch on **Health ▸ Repair ▸ Store app windows stay blank
   on this computer** instead.
-- **On GNOME, a program starts but its window never appears**, and then no
-  other Windows window appears either: this is a GNOME problem the app can't
-  fix. Log out and back in.
+- **A program starts but its window never appears**, and then no other
+  Windows window appears either: press **Health ▸ Repair ▸ Restart Wine**. It
+  closes every Windows program and plugin, so save your work in the DAW first.
+- **A controller or USB key isn't found** (a Native Instruments keyboard or
+  Maschine, Steinberg's eLicenser key): many Linux systems don't let programs
+  open these devices. The app asks once whether to allow them, which needs your
+  password, or use **Allow** on the Health tab. Then start the program again.
 - **32-bit plugins aren't supported.** Use the 64-bit version, which almost
   every current plugin has.
 
@@ -218,6 +228,11 @@ products work here, its other products almost always do too, because they share
 the same installer, licensing and plugin technology. So this list names vendors,
 not every plugin.
 
+For single plugins, see **[which plugins work](https://stagerig.org/works.html)**
+on stagerig.org. It lists every plugin people have told us about through the
+**Works?** button, with what works, the star ratings and the fix for each known
+problem.
+
 **Vendors with a store app.** Sign in, install and play in a DAW, as you would
 on Windows:
 
@@ -225,7 +240,7 @@ on Windows:
 |---|---|---|
 | Native Instruments | Native Access | Kontakt and its libraries, Komplete Kontrol, synths and effects |
 | IK Multimedia | IK Product Manager | Plugin windows need a graphics driver with Vulkan, which most have |
-| Steinberg | Steinberg Download Assistant | Cubase 14, instruments and their sound libraries. Cubase uses ASIO: see [Programs that only use ASIO](#programs-that-only-use-asio-cubase). Older products licensed on a USB-eLicenser key don't work yet: the key is not read |
+| Steinberg | Steinberg Download Assistant | Cubase 14 and newer, instruments and their sound libraries. Cubase uses ASIO: see [Programs that only use ASIO](#programs-that-only-use-asio-cubase). Older products licensed on a USB-eLicenser key don't work yet: eLicenser Control Center now sees the key, but then closes itself. Steinberg is moving those licences to Steinberg Licensing, which works here |
 | Arturia | Arturia Software Center | |
 | iZotope | Product Portal | |
 | Softube | Softube Central | |
@@ -237,21 +252,25 @@ on Windows:
 | Spitfire Audio | Spitfire Audio app | |
 | Roland | Roland Cloud Manager | |
 | Rayzoon | Jamstix 4 Manager | |
-
-Waves Central is on the Install tab too. It signs in and installs plugins, but we
-haven't yet seen a licensed Waves plugin play in a DAW. If you use Waves, please
-[tell us how it goes](https://github.com/dguedry/vstenv/issues).
+| Waves | Waves Central | Signs in and installs. Plugins with no licence on this computer are left out by Waves; Health says which |
+| XLN Audio | XLN Online Installer | Addictive Drums, Addictive Keys, XO |
+| UVI | UVI Portal | Falcon and UVI sound banks |
 
 **Vendors with plain installers.** Download the Windows installer and install
-it from the **Install** tab: FabFilter, Soundtoys, Valhalla DSP and Xfer Records
-work as they are, and so do most plugins that install this way. Plugins
+it from the **Install** tab. FabFilter, Soundtoys, Valhalla DSP, Xfer Records,
+Spectrasonics, Tokyo Dawn Labs, LennarDigital, Voxengo, D16 Group and Steven
+Slate work as they are, and so do most plugins that install this way. Plugins
 protected by iLok work too.
+
+**ARA plugins.** Melodyne works inside DAWs that support ARA, as it does on
+Windows.
 
 **Standalone programs.** Gig Performer 5 works as a program of its own.
 
-Tested mostly on Linux Mint 22.3 and Ubuntu 24.04. A vendor you use isn't
-listed? It may well work: try it, and please
-[report how it went](https://github.com/dguedry/vstenv/issues), either way.
+A vendor or plugin you use isn't listed? It may well work: try it, and answer
+**Works?** beside it once it has loaded a few times. That puts it on the
+[which plugins work](https://stagerig.org/works.html) page for the next person.
+For a longer story, [open an issue](https://github.com/dguedry/vstenv/issues).
 
 ## Removing things and starting over
 
@@ -403,10 +422,11 @@ The app comes with everything it needs, so it runs on any Linux system with
 Flatpak.
 
 - **Tested:** Linux Mint 22.3 and Ubuntu 24.04 have been tested end to end, and
-  Fedora 43 for setup. Users report it working on Fedora 44 and Ubuntu Studio
-  24.04.
-- **Desktops:** it's developed on Cinnamon, and users report it working on
-  GNOME and niri. KDE Plasma should work too but hasn't been tested yet.
+  Fedora 43 for setup. People use it on CachyOS, Arch, Fedora, Debian, Ubuntu
+  (including Ubuntu Studio and 26.04) and Linux Mint.
+- **Desktops:** it's developed on Cinnamon, and people use it on KDE Plasma,
+  GNOME, niri and Mango. That includes Wayland sessions: Windows programs run
+  there through XWayland, which every major desktop includes.
 - **Your own Wine:** if you have Wine installed already, it's left alone.
 
 ## Questions
@@ -462,9 +482,16 @@ under **Health → Privacy**, and both stop if you turn the update check off.
 
 Once a plugin has loaded a few times, a small **Works?** button appears beside
 it on the Plugins page, and beside a store app on the Install page. Tell it
-whether the plugin works for you, or what goes wrong. No sign-in is needed, and
-your name isn't attached. Everyone's answers are on the
-[which plugins work](https://stagerig.org/works.html) page.
+whether the plugin works for you, or what goes wrong, and give it one to five
+stars if you like. No sign-in is needed, and your name isn't attached.
+Everyone's answers are on the
+[which plugins work](https://stagerig.org/works.html) page, and the Plugins page
+can sort by them.
+
+When you say something is wrong, you can leave your email address. It's
+optional: we write once, when there is a fix to try, then delete the address. A
+problem report is only taken from the newest version. If yours is behind, the
+button offers the update first, since the problem may already be fixed.
 
 After a good answer, **Tell others…** (also in the main menu) prepares a short
 text you can change and opens Reddit, Bluesky, Mastodon, X or Facebook in your
