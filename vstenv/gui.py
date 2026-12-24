@@ -5,7 +5,7 @@ from pathlib import Path
 import gi
 gi.require_version("Gtk", "4.0"); gi.require_version("Adw", "1")
 from gi.repository import Adw, GLib, Gtk, Gio, Gdk, Pango
-from . import __version__, APP_ID, APP_NAME, selfupdate, paths, wine, yabridge, doctor, programs, setup, vendors, menu, runtime, dcomp, unmanaged, recipes, webview2, plugfiles, library, downloadslib, checkin, compat, storenotice, psscripts, winid, devaccess, winefixes
+from . import __version__, APP_ID, APP_NAME, selfupdate, paths, wine, yabridge, doctor, programs, setup, vendors, menu, runtime, dcomp, unmanaged, recipes, webview2, plugfiles, library, downloadslib, checkin, compat, storenotice, psscripts, winid, devaccess, winefixes, tellothers
 from .progress import Reporter, OK, FAIL, SKIP, RUN
 from .filtering import Filter
 
@@ -532,7 +532,7 @@ class Window(Adw.ApplicationWindow):
         header = Adw.HeaderBar(); switcher = Adw.ViewSwitcherTitle(stack=self.stack, title=TITLE); header.set_title_widget(switcher)
         m = Gio.Menu(); m.append("Re-run setup / repair", "app.setup"); m.append("Update the app menu", "app.menu")
         m.append("Copy to another computer…", "app.copyto"); m.append("Copy from another computer…", "app.copyfrom")
-        m.append("Remove the environment…", "app.teardown"); m.append("What works for other users", "app.works"); m.append("Change Log", "app.changelog"); m.append("About", "app.about")
+        m.append("Remove the environment…", "app.teardown"); m.append("What works for other users", "app.works"); m.append("Tell others…", "app.tellothers"); m.append("Change Log", "app.changelog"); m.append("About", "app.about")
         header.pack_end(Gtk.MenuButton(icon_name="open-menu-symbolic", menu_model=m))
         # Activity indicator: visible on every page while a task runs or a vendor
         # manager is open, so nothing the app does looks like a hang. Click → Progress.
@@ -738,7 +738,12 @@ class Window(Adw.ApplicationWindow):
             if r == "close": self._close_anyway = True; self.close()
         d.connect("response", on); d.present(self)
         return True
-    def toast(self, text, timeout=4): ui(lambda: self.toasts.add_toast(Adw.Toast(title=text, timeout=timeout)))
+    def toast(self, text, timeout=4, button=None, cb=None):
+        def go():
+            t = Adw.Toast(title=text, timeout=timeout)
+            if button: t.set_button_label(button); t.connect("button-clicked", lambda *_: cb())
+            self.toasts.add_toast(t)
+        ui(go)
     def activity(self, kind, text):
         """Set (or clear with None) what the header indicator says for 'task' or 'manager'."""
         def go():
@@ -1924,7 +1929,7 @@ class Window(Adw.ApplicationWindow):
                 except Exception as e: avg, count, err = 0.0, 0, str(e)
                 def done():
                     self.toast(err if err else f"Thanks: your {n} star{'s' if n > 1 else ''} for {name} are shared, without your name." if n
-                               else "Your stars are taken back.")
+                               else "Your stars are taken back.", **self._tell_button(fmt, name, not err and n >= tellothers.GOOD_STARS))
                     if not err: self.refresh_plugins(cached=True)
                 ui(done)
             threading.Thread(target=work, daemon=True).start()
@@ -1936,6 +1941,44 @@ class Window(Adw.ApplicationWindow):
                 if x["format"] == fmt and x["name"].lower() == name.lower(): return x["vendor"]
         except Exception: pass
         return ""
+    def _tell_button(self, fmt, name, good):
+        """The "Tell others…" button on the thank-you message, after a good answer only."""
+        if not good or not tellothers.worth_telling(fmt, name): return {}
+        return {"timeout": 8, "button": "Tell others…", "cb": lambda: self.tell_others(name)}
+    def tell_others(self, name=None):
+        """A short text to change, and the sites to post it on. The browser opens the site's own
+        "new post" page; nothing is posted or sent from here (tellothers.py)."""
+        d = Adw.Dialog(title="Tell others", content_width=480)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin_start=18, margin_end=18, margin_top=6, margin_bottom=18)
+        box.append(Gtk.Label(label="Change the text as you like, then choose a site. It opens in your browser, and nothing is posted until you post it there.",
+                             xalign=0, wrap=True))
+        tv = Gtk.TextView(wrap_mode=Gtk.WrapMode.WORD_CHAR, left_margin=10, right_margin=10, top_margin=10, bottom_margin=10, accepts_tab=False)
+        buf = tv.get_buffer(); buf.set_text(tellothers.text(name))
+        box.append(Gtk.ScrolledWindow(child=tv, min_content_height=130, vexpand=True, css_classes=["card"]))
+        message = lambda: buf.get_text(buf.get_start_iter(), buf.get_end_iter(), False)
+        sites = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=3, min_children_per_line=2, homogeneous=True,
+                            row_spacing=6, column_spacing=6)
+        said = Gtk.Label(xalign=0, wrap=True, css_classes=["dim-label"])
+        def opened(launcher, res):
+            try: launcher.launch_finish(res)
+            except GLib.Error: said.set_label("The browser did not open. Use Copy text, and paste it on the site.")
+        def post(site, label):
+            if site in tellothers.NO_TEXT:
+                self.get_clipboard().set(message())
+                said.set_label(f"{label} takes only a link from here. Your text is copied: paste it into the post.")
+            else: said.set_label("")
+            Gtk.UriLauncher(uri=tellothers.url(site, message())).launch(self, None, opened)
+        def copy(): self.get_clipboard().set(message()); said.set_label("Copied. Paste it anywhere, such as a forum.")
+        buttons = []
+        for site, label in tellothers.SITES:
+            b = Gtk.Button(label=label); b.connect("clicked", lambda *_, s=site, l=label: post(s, l)); sites.append(b); buttons.append(b)
+        b = Gtk.Button(label="Copy text"); b.connect("clicked", lambda *_: copy()); sites.append(b); buttons.append(b)
+        def changed(*_):
+            said.set_label(tellothers.too_long(message()))
+            for x in buttons: x.set_sensitive(bool(message().strip()))
+        buf.connect("changed", changed)
+        box.append(sites); box.append(said)
+        view = Adw.ToolbarView(content=box); view.add_top_bar(Adw.HeaderBar()); d.set_child(view); d.present(self)
     def _works_button(self, fmt, name, uses=None):
         """A small button beside a plugin or store app that loaded (opened) a few times:
         "Works?" until answered, then the answer, to change or take back. None when not offered."""
@@ -1964,7 +2007,8 @@ class Window(Adw.ApplicationWindow):
                 except Exception as e: err = str(e)
                 def done():
                     self.toast(err if err else "Thanks: your answer is shared, without your name. You will get one email when a fix is out." if email
-                               else "Thanks: your answer is shared, without your name." if verdict != "none" else "Your answer is taken back.")
+                               else "Thanks: your answer is shared, without your name." if verdict != "none" else "Your answer is taken back.",
+                               **self._tell_button(fmt, name, not err and verdict == "works"))
                     if not err: self.refresh_plugins(cached=True); self._draw_store_votes()
                 ui(done)
             threading.Thread(target=work, daemon=True).start()
@@ -1983,6 +2027,9 @@ class Window(Adw.ApplicationWindow):
         if mine is not None:
             back = Gtk.Button(label="Take back my answer", css_classes=["flat"], margin_top=6); back.connect("clicked", lambda *_: send("none")); box.append(back)
         if fmt in compat.RATED_FORMATS: box.append(self._stars_row(fmt, name, pop))
+        if tellothers.worth_telling(fmt, name):
+            tell = Gtk.Button(label="Tell others…", css_classes=["flat"], margin_top=6)
+            tell.connect("clicked", lambda *_: (pop.popdown(), self.tell_others(name))); box.append(tell)
         # Any "does not work" for a plugin or program goes with its log: without it nobody can find the cause (a crash,
         # or a window that never opens: an OpenGL error, the plugin's own panic). A second step says so; the
         # person can read it first, or not answer, but not ask for help without it. Nothing is sent until they say.
@@ -2486,7 +2533,7 @@ class App(Adw.Application):
         # and .msi, so a double-clicked installer arrives here as a file to open
         # rather than being ignored.
         super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.HANDLES_OPEN)
-        for name, cb in (("setup", lambda *_: self.win.run_setup()), ("about", self.about), ("changelog", lambda *_: self.win.show_changelog()), ("works", lambda *_: self.win.open_works_page()), ("teardown", lambda *_: self.win.remove_environment()),
+        for name, cb in (("setup", lambda *_: self.win.run_setup()), ("about", self.about), ("changelog", lambda *_: self.win.show_changelog()), ("works", lambda *_: self.win.open_works_page()), ("tellothers", lambda *_: self.win.tell_others()), ("teardown", lambda *_: self.win.remove_environment()),
                          ("copyto", lambda *_: self.win.copy_to()), ("copyfrom", lambda *_: self.win.copy_from()),
                          ("menu", lambda *_: self.win.run_bg("Updating the app menu", lambda r: menu.sync(self.win.prefix, r)))):
             act = Gio.SimpleAction(name=name); act.connect("activate", cb); self.add_action(act)

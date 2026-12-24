@@ -466,6 +466,10 @@ whether the plugin works for you, or what goes wrong. No sign-in is needed, and
 your name isn't attached. Everyone's answers are on the
 [which plugins work](https://stagerig.org/works.html) page.
 
+After a good answer, **Tell others…** (also in the main menu) prepares a short
+text you can change and opens Reddit, Bluesky, Mastodon, X or Facebook in your
+browser. The app posts nothing itself: you do, on the site.
+
 If you didn't turn on sending logs, the Plugins page may ask whether the plugins
 you have used all work, at most every two weeks; **Not now** twice and it never
 asks again. And when something closes without a window or doesn't finish
