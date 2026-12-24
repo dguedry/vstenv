@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.315" date="2026-12-24">
+      <description>
+        <p>Knobs that drag endlessly turn at the right speed on Wayland desktops (WideFire)</p>
+      </description>
+    </release>
     <release version="0.1.314" date="2026-12-24">
       <description>
         <p>CLAP plugins no longer freeze Bitwig as they load ("Plug-in host is not responding", WideFire)</p>
