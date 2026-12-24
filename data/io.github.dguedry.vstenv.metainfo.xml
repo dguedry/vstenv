@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.314" date="2026-12-24">
+      <description>
+        <p>CLAP plugins no longer freeze Bitwig as they load ("Plug-in host is not responding", WideFire)</p>
+      </description>
+    </release>
     <release version="0.1.313" date="2026-12-24">
       <description>
         <p>fixes.json: WideFire in Bitwig, 'Plug-in host is not responding' while Wine starts (known)</p>
