@@ -368,8 +368,9 @@
         "CLAP",
         "VST3"
       ],
-      "status": "known",
-      "note": "In Bitwig, WideFire can show \"Plug-in host is not responding\" when a project opens. It happens when Wine is just starting and several Windows plugins load at the same time: the plugins finish loading, but Bitwig has already given up waiting. Removing WideFire and adding it again brings it back. On the Health page, \"Speed up plugins\" (if your computer offers it) makes Wine start and run faster. We are still looking into it, and into the knobs turning too fast."
+      "status": "fixed",
+      "fixed_in": "0.1.314",
+      "note": "In Bitwig, the CLAP version of WideFire could stop with \"Plug-in host is not responding\" as it loaded. While Bitwig waited for an answer from it, WideFire told Bitwig that its settings had changed, and the bridge between them waited for Bitwig to take that message: both waited forever. Since 0.1.314 the bridge passes such messages on without waiting. This can happen with other CLAP plugins too. Still being looked into: knobs that turn far too fast when dragged."
     }
   ]
 }

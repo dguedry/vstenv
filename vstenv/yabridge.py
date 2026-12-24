@@ -60,7 +60,9 @@ WINE_NEEDS_MASTER = (9, 22)
 # 3: built with GCC 13 again (CI pinned to ubuntu-24.04); the GCC 15 builds of
 #    2026-11-08..18 crashed every plugin at load on Ubuntu 24.04 systems (#20).
 # 4: built from dguedry/yabridge (vstenv branch): ARA bridging for VST3 (yabridge#500 + fixes).
-BUILD_REV = 4
+# 5: CLAP plugins' notifications (params rescan, request_restart, ...) no longer wait for
+#    the DAW's main thread: Bitwig said "Plug-in host is not responding" (WideFire).
+BUILD_REV = 5
 
 def build_rev(marker: dict | None) -> int:
     try: return int((marker or {}).get("vstenv_build_rev", 1))

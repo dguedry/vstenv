@@ -48,7 +48,7 @@ SHA="$(git -C "$WORK/src" rev-parse --short HEAD)"
 
 # vstenv's own changes (patches/yabridge); BUILD_REV in vstenv/yabridge.py says
 # which revision of them an installed build must have, so bump both together.
-BUILD_REV=4
+BUILD_REV=5
 for p in "$(dirname "$0")"/../patches/yabridge/*.patch; do
   [ -e "$p" ] || continue
   echo ">> applying $(basename "$p")"

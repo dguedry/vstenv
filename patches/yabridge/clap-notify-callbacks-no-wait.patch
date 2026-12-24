@@ -1,0 +1,238 @@
+diff --git a/src/plugin/bridges/clap.cpp b/src/plugin/bridges/clap.cpp
+index ed48fa89..c1698e76 100644
+--- a/src/plugin/bridges/clap.cpp
++++ b/src/plugin/bridges/clap.cpp
+@@ -60,10 +60,10 @@ ClapPluginBridge::ClapPluginBridge(const ghc::filesystem::path& plugin_path)
+                     const auto& [plugin_proxy, _] =
+                         get_proxy(request.owner_instance_id);
+ 
+-                    run_on_main_thread(plugin_proxy, [host = plugin_proxy
++                    notify_main_thread(plugin_proxy, [host = plugin_proxy
+                                                                  .host_]() {
+                         host->request_restart(host);
+-                    }).wait();
++                    });
+ 
+                     return Ack{};
+                 },
+@@ -72,10 +72,10 @@ ClapPluginBridge::ClapPluginBridge(const ghc::filesystem::path& plugin_path)
+                     const auto& [plugin_proxy, _] =
+                         get_proxy(request.owner_instance_id);
+ 
+-                    run_on_main_thread(plugin_proxy, [host = plugin_proxy
++                    notify_main_thread(plugin_proxy, [host = plugin_proxy
+                                                                  .host_]() {
+                         host->request_process(host);
+-                    }).wait();
++                    });
+ 
+                     return Ack{};
+                 },
+@@ -103,14 +103,13 @@ ClapPluginBridge::ClapPluginBridge(const ghc::filesystem::path& plugin_path)
+                     const auto& [plugin_proxy, _] =
+                         get_proxy(request.owner_instance_id);
+ 
+-                    run_on_main_thread(
++                    notify_main_thread(
+                         plugin_proxy,
+-                        [&, host = plugin_proxy.host_,
++                        [request, host = plugin_proxy.host_,
+                          audio_ports =
+                              plugin_proxy.host_extensions_.audio_ports]() {
+                             audio_ports->rescan(host, request.flags);
+-                        })
+-                        .wait();
++                        });
+ 
+                     return Ack{};
+                 },
+@@ -119,14 +118,13 @@ ClapPluginBridge::ClapPluginBridge(const ghc::filesystem::path& plugin_path)
+                     const auto& [plugin_proxy, _] =
+                         get_proxy(request.owner_instance_id);
+ 
+-                    run_on_main_thread(
++                    notify_main_thread(
+                         plugin_proxy,
+-                        [&, host = plugin_proxy.host_,
++                        [host = plugin_proxy.host_,
+                          audio_ports_config = plugin_proxy.host_extensions_
+                                                   .audio_ports_config]() {
+                             audio_ports_config->rescan(host);
+-                        })
+-                        .wait();
++                        });
+ 
+                     return Ack{};
+                 },
+@@ -184,13 +182,12 @@ ClapPluginBridge::ClapPluginBridge(const ghc::filesystem::path& plugin_path)
+                     const auto& [plugin_proxy, _] =
+                         get_proxy(request.owner_instance_id);
+ 
+-                    run_on_main_thread(
++                    notify_main_thread(
+                         plugin_proxy,
+-                        [&, host = plugin_proxy.host_,
++                        [host = plugin_proxy.host_,
+                          latency = plugin_proxy.host_extensions_.latency]() {
+                             latency->changed(host);
+-                        })
+-                        .wait();
++                        });
+ 
+                     return Ack{};
+                 },
+@@ -199,14 +196,13 @@ ClapPluginBridge::ClapPluginBridge(const ghc::filesystem::path& plugin_path)
+                     const auto& [plugin_proxy, _] =
+                         get_proxy(request.owner_instance_id);
+ 
+-                    run_on_main_thread(
++                    notify_main_thread(
+                         plugin_proxy,
+-                        [&, host = plugin_proxy.host_,
++                        [host = plugin_proxy.host_,
+                          note_name =
+                              plugin_proxy.host_extensions_.note_name]() {
+                             note_name->changed(host);
+-                        })
+-                        .wait();
++                        });
+ 
+                     return Ack{};
+                 },
+@@ -233,14 +229,13 @@ ClapPluginBridge::ClapPluginBridge(const ghc::filesystem::path& plugin_path)
+                     const auto& [plugin_proxy, _] =
+                         get_proxy(request.owner_instance_id);
+ 
+-                    run_on_main_thread(
++                    notify_main_thread(
+                         plugin_proxy,
+-                        [&, host = plugin_proxy.host_,
++                        [request, host = plugin_proxy.host_,
+                          note_ports =
+                              plugin_proxy.host_extensions_.note_ports]() {
+                             note_ports->rescan(host, request.flags);
+-                        })
+-                        .wait();
++                        });
+ 
+                     return Ack{};
+                 },
+@@ -249,9 +244,13 @@ ClapPluginBridge::ClapPluginBridge(const ghc::filesystem::path& plugin_path)
+                     const auto& [plugin_proxy, _] =
+                         get_proxy(request.owner_instance_id);
+ 
+-                    run_on_main_thread(
++                    // Cleared now too, so the host can not read stale
++                    // information before the rescan reaches it
++                    plugin_proxy.clear_param_info_cache();
++
++                    notify_main_thread(
+                         plugin_proxy,
+-                        [&, plugin_proxy = &plugin_proxy,
++                        [request, plugin_proxy = &plugin_proxy,
+                          host = plugin_proxy.host_,
+                          params = plugin_proxy.host_extensions_.params]() {
+                             // Parameter information is cached and fetched in
+@@ -259,8 +258,7 @@ ClapPluginBridge::ClapPluginBridge(const ghc::filesystem::path& plugin_path)
+                             plugin_proxy->clear_param_info_cache();
+ 
+                             params->rescan(host, request.flags);
+-                        })
+-                        .wait();
++                        });
+ 
+                     return Ack{};
+                 },
+@@ -269,14 +267,13 @@ ClapPluginBridge::ClapPluginBridge(const ghc::filesystem::path& plugin_path)
+                     const auto& [plugin_proxy, _] =
+                         get_proxy(request.owner_instance_id);
+ 
+-                    run_on_main_thread(
++                    notify_main_thread(
+                         plugin_proxy,
+-                        [&, host = plugin_proxy.host_,
++                        [request, host = plugin_proxy.host_,
+                          params = plugin_proxy.host_extensions_.params]() {
+                             params->clear(host, request.param_id,
+                                           request.flags);
+-                        })
+-                        .wait();
++                        });
+ 
+                     return Ack{};
+                 },
+@@ -285,13 +282,12 @@ ClapPluginBridge::ClapPluginBridge(const ghc::filesystem::path& plugin_path)
+                     const auto& [plugin_proxy, _] =
+                         get_proxy(request.owner_instance_id);
+ 
+-                    run_on_main_thread(
++                    notify_main_thread(
+                         plugin_proxy,
+-                        [&, host = plugin_proxy.host_,
++                        [host = plugin_proxy.host_,
+                          state = plugin_proxy.host_extensions_.state]() {
+                             state->mark_dirty(host);
+-                        })
+-                        .wait();
++                        });
+ 
+                     return Ack{};
+                 },
+@@ -300,14 +296,13 @@ ClapPluginBridge::ClapPluginBridge(const ghc::filesystem::path& plugin_path)
+                     const auto& [plugin_proxy, _] =
+                         get_proxy(request.owner_instance_id);
+ 
+-                    run_on_main_thread(
++                    notify_main_thread(
+                         plugin_proxy,
+-                        [&, host = plugin_proxy.host_,
++                        [host = plugin_proxy.host_,
+                          voice_info =
+                              plugin_proxy.host_extensions_.voice_info]() {
+                             voice_info->changed(host);
+-                        })
+-                        .wait();
++                        });
+ 
+                     return Ack{};
+                 },
+diff --git a/src/plugin/bridges/clap.h b/src/plugin/bridges/clap.h
+index 564e046a..e5bf211f 100644
+--- a/src/plugin/bridges/clap.h
++++ b/src/plugin/bridges/clap.h
+@@ -218,6 +218,35 @@ class ClapPluginBridge : PluginBridge<ClapSockets<std::jthread>> {
+         return plugin.run_on_main_thread(std::forward<F>(fn));
+     }
+ 
++    /**
++     * Pass a plugin's notification-style callback (one that returns nothing,
++     * like `clap_host_params::rescan()` or `clap_host::request_restart()`) on
++     * to the host's main thread without waiting for it to run.
++     *
++     * During a mutually recursive call the host's main thread is ours, so `fn`
++     * runs right away on it, as `run_on_main_thread()` does. Otherwise the host's
++     * main thread may be blocked in a plain `send_main_thread_message()` to
++     * this very plugin (Bitwig asking `clap_plugin_render::
++     * has_hard_realtime_requirement()` while a JUCE plugin's message loop
++     * calls `clap_host_params::rescan()`). Waiting for
++     * `clap_plugin::on_main_thread()` then deadlocks both sides and the host
++     * reports that the plugin host stopped responding. These callbacks need no
++     * answer, so the host gets them through `clap_host::request_callback()`
++     * as soon as its main thread is free again.
++     */
++    template <std::invocable F>
++    void notify_main_thread(clap_plugin_proxy& plugin, F&& fn) {
++        if (mutual_recursion_.maybe_handle([&fn]() {
++                fn();
++                return Ack{};
++            })) {
++            return;
++        }
++
++        // The future is dropped on purpose: nobody waits for the result
++        (void)plugin.run_on_main_thread(std::forward<F>(fn));
++    }
++
+     /**
+      * The logging facility used for this instance of yabridge. Wraps around
+      * `PluginBridge::generic_logger`.
