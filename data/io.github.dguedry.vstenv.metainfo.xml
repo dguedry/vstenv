@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.312" date="2026-12-24">
+      <description>
+        <p>Tell others: after a good answer, or from the main menu, a short text to change and post on Reddit, Bluesky, Mastodon, X or Facebook</p>
+      </description>
+    </release>
     <release version="0.1.311" date="2026-12-23">
       <description>
         <p>Problem reports only from the newest version: update first, then try again</p>
