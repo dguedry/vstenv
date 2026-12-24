@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.317" date="2026-12-24">
+      <description>
+        <p>"Want an email when a fix is out?" asked where people send a problem</p>
+      </description>
+    </release>
     <release version="0.1.316" date="2026-12-24">
       <description>
         <p>fixes.json: WideFire knobs on Wayland fixed in 0.1.315</p>
