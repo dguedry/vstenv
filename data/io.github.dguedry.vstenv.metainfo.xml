@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.319" date="2026-12-25">
+      <description>
+        <p>Minimal Hub's Open button starts the standalone apps with Wine hidden too (Current)</p>
+      </description>
+    </release>
     <release version="0.1.318" date="2026-12-25">
       <description>
         <p>Minimal Audio's standalone apps (Current) draw their window instead of an empty grey box</p>
