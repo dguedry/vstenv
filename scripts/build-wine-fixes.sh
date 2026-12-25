@@ -28,7 +28,7 @@ PATCHES=("$HERE"/patches/wine/*-"$VERSION".patch)
 [ -f "${PATCHES[0]}" ] || { echo "no patches for Wine $VERSION under $HERE/patches/wine" >&2; exit 1; }
 # PE modules to rebuild, by file name. Wine keeps a DLL in dlls/<name> and a
 # driver in dlls/<name>.sys, so the source folder is the name minus a .dll suffix.
-MODULES=(wbemprox.dll d2d1.dll dwrite.dll sensapi.dll dcomp.dll advapi32.dll dxgi.dll ole32.dll wined3d.dll win32u.dll ntdll.dll user32.dll hidparse.sys iphlpapi.dll sechost.dll windows.globalization.dll msi.dll propsys.dll mshtml.dll winhttp.dll ws2_32.dll ntoskrnl.exe)
+MODULES=(wbemprox.dll crypt32.dll d2d1.dll dwrite.dll sensapi.dll dcomp.dll advapi32.dll dxgi.dll ole32.dll wined3d.dll win32u.dll ntdll.dll user32.dll hidparse.sys iphlpapi.dll sechost.dll windows.globalization.dll msi.dll propsys.dll mshtml.dll winhttp.dll ws2_32.dll ntoskrnl.exe)
 # Unix-side libraries to rebuild (lib/wine/x86_64-unix). winex11.so is the X11
 # driver: a cursor set from another process (WebView2's browser) must show as
 # an arrow rather than nothing. It is built in a second, X-enabled configure
@@ -195,7 +195,7 @@ EOF
 # third time, now with the 32-bit PE compiler, and only these are built.
 # msi: NI's InstallAware setups are 32-bit and commit their database before installing
 # (patches/wine/README.md: msi-commit-reencodes-all-tables).
-I386_MODULES=(sechost.dll msi.dll)
+I386_MODULES=(sechost.dll msi.dll crypt32.dll)
 echo "== configure again, with the 32-bit PE compiler, for the 32-bit modules"
 ./configure --enable-archs=i386,x86_64 --disable-tests --without-x --without-freetype --without-fontconfig --without-alsa --without-pulse \
     --without-vulkan --without-gstreamer --without-opengl --without-wayland --without-dbus --without-usb --without-udev \

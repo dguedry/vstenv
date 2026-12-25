@@ -65,8 +65,61 @@ class InstallFailureTest(unittest.TestCase):
             with self.assertRaises(InstallFailed):
                 programs.install(p, self.path)
             waited.assert_not_called()
-        # installed() is called once up front for the "before" set, never again
-        self.assertEqual(inst.call_count, 1)
+        # installed() is read up front for the "before" set, and once more to
+        # see whether the installer registered a program despite its exit code
+        self.assertEqual(inst.call_count, 2)
+
+    def _program(self, name, version="1.0"):
+        return mock.Mock(name=name, install_dir="C:\\Program Files\\" + name, version=version, exe="")
+
+    def test_an_odd_exit_code_after_a_real_install_is_a_success(self):
+        """FL Studio 2026's installer exits 199 after a complete install; what
+        it registered decides, not the code."""
+        fl = self._program("FL Studio 2026"); fl.name = "FL Studio 2026"
+        p = self._prefix(199)
+        with mock.patch.object(programs, "installed", side_effect=[[], [fl]] + [[fl]] * 20), \
+             mock.patch.object(programs, "wait_for_installer"):
+            try: rc = programs.install(p, self.path)
+            except InstallFailed: self.fail("a registered program means it installed")
+        self.assertEqual(rc, 199)
+
+    def test_an_odd_exit_code_with_nothing_new_is_still_a_failure(self):
+        old = self._program("Old"); old.name = "Old"
+        p = self._prefix(199)
+        with mock.patch.object(programs, "installed", side_effect=[[old], [old]]):
+            with self.assertRaises(InstallFailed):
+                programs.install(p, self.path)
+
+    def test_a_new_version_of_a_program_counts_as_installed(self):
+        a = self._program("App", "1.0"); a.name = "App"
+        b = self._program("App", "2.0"); b.name = "App"
+        p = self._prefix(5)
+        with mock.patch.object(programs, "installed", side_effect=[[a], [b]] + [[b]] * 20), \
+             mock.patch.object(programs, "wait_for_installer"):
+            programs.install(p, self.path)
+
+    def test_a_reinstall_that_rewrote_the_program_counts_as_installed(self):
+        """Same name and version before and after, but its program file was
+        written during the run: a repair or reinstall that worked."""
+        import tempfile, time
+        with tempfile.TemporaryDirectory() as d:
+            drive_c = Path(d)
+            exe = drive_c / "Program Files/App/app.exe"
+            exe.parent.mkdir(parents=True)
+            a = self._program("App"); a.name = "App"; a.exe = "C:\\Program Files\\App\\app.exe"
+            p = self._prefix(199); p.drive_c = drive_c
+            def run(*args, **kw):
+                exe.write_bytes(b"MZ"); return mock.Mock(returncode=199)
+            p.run.side_effect = run
+            with mock.patch.object(programs, "installed", side_effect=[[a], [a]] + [[a]] * 20), \
+                 mock.patch.object(programs, "wait_for_installer"):
+                programs.install(p, self.path)
+            # and one that wrote nothing is still a failure
+            p.run.side_effect = None; p.run.return_value = mock.Mock(returncode=199)
+            time.sleep(0.05)
+            with mock.patch.object(programs, "installed", side_effect=[[a], [a]]):
+                with self.assertRaises(InstallFailed):
+                    programs.install(p, self.path)
 
 
 if __name__ == "__main__":

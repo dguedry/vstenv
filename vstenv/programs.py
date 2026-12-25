@@ -699,6 +699,13 @@ def reopen_stopped(p: Prefix, reporter=None) -> int:
         if on_reopened is not None: on_reopened(prog, proc)
     return n
 
+def _written_since(p: Prefix, exe: str, t0: float) -> bool:
+    """Whether a program's file (C:\\...) was written after t0."""
+    from .prefixes import _unix_path
+    f = _unix_path(p, exe or "")
+    try: return f is not None and f.stat().st_ctime >= t0
+    except OSError: return False
+
 def install(p: Prefix, installer: Path, reporter=None, remedy: dict | None = None) -> int:
     """Run any Windows installer interactively: .msi through msiexec, anything else
     as a program. Plugins it drops are bridged by the caller (yabridge.sync).
@@ -748,7 +755,9 @@ def install(p: Prefix, installer: Path, reporter=None, remedy: dict | None = Non
             r.log("The desktop is not mapping Wine windows: " + sw["why"])
     except Exception:
         pass
-    before = {(x.name, x.install_dir) for x in installed(p)}
+    had = installed(p)
+    before = {(x.name, x.install_dir) for x in had}
+    versions_before = {(x.name, x.install_dir, x.version) for x in had}
     pids_before = {pid for pid, _ in p.processes()}
     if installer.suffix.lower() == ".msi":
         _remove_installed_msi(p, installer, r)
@@ -771,7 +780,20 @@ def install(p: Prefix, installer: Path, reporter=None, remedy: dict | None = Non
     seconds = round(time.time() - t0, 1)
     entry = {"time": time.strftime("%Y-%m-%d %H:%M:%S"), "file": installer.name, "size": installer.stat().st_size,
              "tech": tech, "remedy": remedy, "exit": cp.returncode, "seconds": seconds, "log": log.name}
-    if cp.returncode in _SUCCESS_REBOOT:
+    # Some installers finish a complete install and still exit with a code of
+    # their own (FL Studio 2026: 199, every time). What they left behind says
+    # more than the code: a program that is new or has a new version, or one
+    # whose program file was written during the run (a repair or reinstall of
+    # the same version; installers keep the files' dates, so the change time).
+    registered = []
+    if cp.returncode not in (0, *_SUCCESS_REBOOT, *_CANCELLED):
+        try: registered = [x.name for x in installed(p, fresh=True)
+                           if (x.name, x.install_dir, x.version) not in versions_before or _written_since(p, x.exe, t0)]
+        except Exception: registered = []
+    if registered:
+        r.ok(f"exit {cp.returncode}, but it installed {', '.join(registered)}")
+        entry["registered"] = registered
+    elif cp.returncode in _SUCCESS_REBOOT:
         # The installer finished and asked for a reboot, which a Wine prefix
         # does not need; treat it as the success it is.
         r.ok(f"exit {cp.returncode} (installed; the reboot it asks for is not needed here)")

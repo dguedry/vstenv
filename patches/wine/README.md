@@ -1748,3 +1748,24 @@ that import dcomp.dll: before, the window stayed black with exactly the two
 errors above; after, it is red with no errors. The BGRA control drew in both.
 dcomp.dll was built from a tree made the way CI makes it (wine-staging, then
 every patch here in order).
+
+## crypt32-auth-attr-order-a358d7ec-<version>.patch
+
+Upstream Wine commit a358d7ecf13b ("crypt32: Preserve authenticated attribute
+order when verifying signatures", Wine bug 60231), carried unchanged until
+vstenv moves to Wine 12, which has it. Drop it then.
+
+FL Studio 2026 stopped at start with "The validity of the program could not be
+verified. Please reinstall it and try again." It checks its own files with
+`WinVerifyTrust`, and Wine answered `TRUST_E_CERT_SIGNATURE` (0x80096004) for
+FLEngine_x64.dll. The signature is valid: checked on Linux with the signer's
+certificate, over the signed attributes as they are stored. Wine re-encoded the
+decoded attributes before hashing them, and its encoder sorts a SET OF into DER
+order; Image-Line's signing tool stores the four attributes in another order, so
+Wine hashed different bytes than were signed. The commit keeps the stored order
+when verifying.
+
+Tested in a scratch setup with FL Studio 2026.2.3: before, the error above;
+with this crypt32.dll, both of its checks (FL64.exe, FLEngine_x64.dll) return 0
+and FL Studio opens. Also built for 32-bit, as 32-bit installers check
+signatures the same way.
