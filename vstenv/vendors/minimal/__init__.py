@@ -58,6 +58,27 @@ def is_hub_app(f: Path) -> bool:
         return False
 
 
+# The Hub opens the standalone apps itself (its Open button). It must keep seeing
+# Wine, but its children inherit this list, and the patched ntdll hides Wine from
+# a process named in it: by folder (trailing backslash) or by file name.
+HIDE_FOR = "WINE_HIDE_WINE_VERSION_FOR"
+
+
+def hub_hide_list(p: Prefix) -> str:
+    """Every app under Program Files\\Minimal, also one installed from the Hub
+    while it runs (the folder), plus the file names of the apps there now in case
+    the Hub starts one by a path the folder does not match."""
+    root = p.drive_c / PRODUCTS_DIR
+    names = []
+    try:
+        for f in sorted(root.glob("*/*.exe")):
+            try:
+                if f.name.lower() not in (n.lower() for n in names) and _carries_marker(f): names.append(f.name)
+            except OSError: pass
+    except OSError: pass
+    return ";".join([p.to_win(root).rstrip("\\") + "\\", *names])
+
+
 def _carries_marker(f: Path) -> bool:
     """Whether a Minimal program talks to api.minimal.audio, read once per size and
     mtime (the apps are tens of MB; the answer shares the plugins' cache)."""
@@ -121,12 +142,15 @@ class MinimalAudio(Vendor):
     def launch_env(self, p, prog):
         """The standalone apps (Current, Squash...) are the same JUCE 8.0.13+ code as
         the plugins and show the same empty gray card when they find Wine: hide it
-        from them too. Only from programs carrying Minimal's API host, so not from
-        the Hub (a Tauri/WebView2 program) or anything else from this publisher."""
+        from them too. Only from programs carrying Minimal's API host, never from
+        the Hub (a Tauri/WebView2 program), which instead hands its children the
+        list of the apps to hide Wine from (HIDE_FOR)."""
         from ... import yabridge
         try:
             exe = p.to_host(prog.exe) if prog.exe else None
-            if exe is None or exe.name.lower() == HUB_EXE.lower() or not _carries_marker(exe): return {}
+            if exe is None: return {}
+            if exe.name.lower() == HUB_EXE.lower(): return {HIDE_FOR: hub_hide_list(p)}
+            if not _carries_marker(exe): return {}
         except OSError:
             return {}
         k, v = yabridge.HIDE_WINE_VERSION.split("=", 1)

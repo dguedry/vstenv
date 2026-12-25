@@ -116,14 +116,17 @@ class InventoryTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             p = _prefix(tmp)
             exe = p.drive_c / HUB_DIR / HUB_EXE; exe.parent.mkdir(parents=True); exe.write_bytes(b"MZ")
-            spawned = []
-            with mock.patch.object(Prefix, "spawn", lambda self, argv, **kw: spawned.append(argv) or mock.Mock(pid=1)), \
+            spawned, envs = [], []
+            with mock.patch.object(Prefix, "spawn", lambda self, argv, **kw: spawned.append(argv) or envs.append(kw.get("env") or {}) or mock.Mock(pid=1)), \
                  mock.patch("vstenv.launchwait.watch_and_resync", return_value=None):
                 from vstenv import programs
                 programs.run(p, self.v.programs(p)[0])      # the Programs page's Run
                 self.v.launch_manager(p)                     # the manager row's Open
             self.assertEqual(len(spawned), 2)
             self.assertTrue(all(a[0].endswith("\\" + HUB_EXE) for a in spawned), spawned)
+            # both starts hand the Hub the list its Open button passes to the apps it opens
+            self.assertEqual([e.get("WINE_HIDE_WINE_VERSION_FOR") for e in envs], [r"C:\Program Files\Minimal" + "\\"] * 2)
+            self.assertFalse(any("WINE_HIDE_WINE_VERSION" in e for e in envs))
 
     def test_only_its_own_plugins_hide_wine_from_their_host(self):
         """Squash under Wine paints an empty sign-in card unless JUCE's Wine check
@@ -148,7 +151,8 @@ class InventoryTest(unittest.TestCase):
 
     def test_its_standalone_apps_hide_wine_but_not_the_hub(self):
         """Current's standalone app showed the same gray card as the plugins
-        (Works? report, 0.1.317): its launches hide Wine too; the Hub's do not."""
+        (Works? report, 0.1.317): its launches hide Wine too. The Hub keeps seeing
+        Wine, but hands the apps it opens the list that hides it from them."""
         from vstenv import paths
         from vstenv.programs import Program
         with tempfile.TemporaryDirectory() as tmp:
@@ -163,7 +167,10 @@ class InventoryTest(unittest.TestCase):
                 self.assertEqual(self.v.launch_env(p, prog(r"C:\Program Files\Minimal\Current\Current.exe")),
                                  {"WINE_HIDE_WINE_VERSION": "1"})
                 self.assertEqual(self.v.launch_env(p, prog(r"C:\Program Files\Minimal\Current\Tool.exe")), {})
-                self.assertEqual(self.v.launch_env(p, prog("C:\\" + str(HUB_DIR).replace("/", "\\") + "\\" + HUB_EXE)), {})
+                hub_env = self.v.launch_env(p, prog("C:\\" + str(HUB_DIR).replace("/", "\\") + "\\" + HUB_EXE))
+                self.assertNotIn("WINE_HIDE_WINE_VERSION", hub_env)     # the Hub itself keeps seeing Wine
+                # its children, through its Open button: the apps' folder, and the apps there by name
+                self.assertEqual(hub_env, {"WINE_HIDE_WINE_VERSION_FOR": "C:\\Program Files\\Minimal\\;Current.exe"})
                 self.assertEqual(self.v.launch_env(p, prog(r"C:\Program Files\Minimal\Gone\Gone.exe")), {})
 
     def test_products_come_from_the_minimal_folder(self):

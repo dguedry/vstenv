@@ -1,9 +1,56 @@
 --- a/dlls/ntdll/loader.c
 +++ b/dlls/ntdll/loader.c
-@@ -2156,6 +2156,29 @@
+@@ -2156,6 +2156,77 @@
  }
  
  
++/* Whether this process is named in the list the variable holds, separated by ';':
++ * by its file name ("Current.exe") or by a folder it is in, given with a trailing
++ * backslash ("C:\Program Files\Minimal\"); any case.  A program that starts
++ * others (Minimal Audio's Hub opens the company's standalone apps) passes the list
++ * on to its children without being named in it itself. */
++static BOOL image_named_in( const WCHAR *var )
++{
++    WCHAR list[1024];
++    SIZE_T len = 0;
++    const UNICODE_STRING *path = &NtCurrentTeb()->Peb->ProcessParameters->ImagePathName;
++    const WCHAR *name, *p, *end, *item;
++    SIZE_T name_len, i;
++
++    if (RtlQueryEnvironmentVariable( NULL, var, wcslen( var ), list, ARRAY_SIZE(list) - 1, &len )) return FALSE;
++    list[min( len, ARRAY_SIZE(list) - 1 )] = 0;
++    if (!path->Buffer || !path->Length) return FALSE;
++    end = path->Buffer + path->Length / sizeof(WCHAR);
++    for (name = p = path->Buffer; p < end; p++) if (*p == '\\' || *p == '/') name = p + 1;
++    name_len = end - name;
++    for (item = list; *item; )
++    {
++        const WCHAR *stop = item;
++        while (*stop && *stop != ';') stop++;
++        if (stop > item && (stop[-1] == '\\' || stop[-1] == '/'))
++        {
++            SIZE_T dir_len = stop - item;
++            if (dir_len < (SIZE_T)(end - path->Buffer))
++            {
++                for (i = 0; i < dir_len; i++)
++                {
++                    WCHAR a = item[i] == '/' ? '\\' : item[i], b = path->Buffer[i] == '/' ? '\\' : path->Buffer[i];
++                    if (RtlUpcaseUnicodeChar( a ) != RtlUpcaseUnicodeChar( b )) break;
++                }
++                if (i == dir_len) return TRUE;
++            }
++        }
++        else if ((SIZE_T)(stop - item) == name_len)
++        {
++            for (i = 0; i < name_len; i++)
++                if (RtlUpcaseUnicodeChar( item[i] ) != RtlUpcaseUnicodeChar( name[i] )) break;
++            if (i == name_len) return TRUE;
++        }
++        item = *stop ? stop + 1 : stop;
++    }
++    return FALSE;
++}
++
 +/* JUCE 8.0.13 and later ask GetProcAddress( ntdll, "wine_get_version" ) and take
 + * a fallback when it succeeds, under which a plugin (Minimal Audio's Squash)
 + * paints its sign-in panel empty.  WINE_HIDE_WINE_VERSION=1 hides that one export
@@ -23,6 +70,7 @@
 +        cached = !RtlQueryEnvironmentVariable( NULL, L"WINE_HIDE_WINE_VERSION", 22,
 +                                               buf, ARRAY_SIZE(buf) - 1, &len )
 +                 && buf[0] && buf[0] != '0';
++        if (!cached) cached = image_named_in( L"WINE_HIDE_WINE_VERSION_FOR" );
 +    }
 +    return cached;
 +}
@@ -30,7 +78,7 @@
  /******************************************************************
   *		LdrGetProcedureAddress  (NTDLL.@)
   */
-@@ -2167,6 +2190,11 @@
+@@ -2167,6 +2238,11 @@
      DWORD exp_size;
      NTSTATUS ret = STATUS_PROCEDURE_NOT_FOUND;
  

@@ -494,6 +494,17 @@ component not running"). The idea and that warning come from
 switch this reduces to the environment variable. Only the 64-bit `ntdll` is
 rebuilt, so 32-bit plugins are not covered.
 
+`WINE_HIDE_WINE_VERSION_FOR` does the same for a process *named* in it: a
+`;`-separated list of file names (`Current.exe`) or folders given with a
+trailing backslash (`C:\Program Files\Minimal\`), any case, matched against
+the process's own image path. A program that starts others passes the list on
+without being named in it itself: Minimal Audio's Hub (a WebView2 program that
+should keep seeing Wine) gets the company's app folder, so the standalone apps
+its Open button starts (Current) draw their interface instead of the same grey
+card. Tested 2026-12-24 with `cmd /c start /wait` as the parent: named by file
+or by folder, Current drew in full; named neither, or under the Hub's own
+`Minimal Audio\` folder, it kept the grey card.
+
 ## ntdll-zz-hide-timer-resolution-<version>.patch
 
 With its editor open and nothing moving, SINE Player's plugin host used 58% of
