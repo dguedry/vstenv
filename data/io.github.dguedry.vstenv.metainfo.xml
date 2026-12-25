@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.320" date="2026-12-25">
+      <description>
+        <p>Komplete Kontrol 3.5 shows its window: DirectComposition reads RGBA swap chains that are render targets only</p>
+      </description>
+    </release>
     <release version="0.1.319" date="2026-12-25">
       <description>
         <p>Minimal Hub's Open button starts the standalone apps with Wine hidden too (Current)</p>
