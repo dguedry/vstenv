@@ -383,6 +383,17 @@
       "status": "fixed",
       "fixed_in": "0.1.318",
       "note": "Minimal Audio's standalone apps (Current, and the standalone versions of their other plugins) opened with an empty grey box in the middle and nothing to click: they notice they run under Wine and then leave their window empty. Their plugins have been hidden from that check since November; since 0.1.318 the standalone apps are too, when you start them from VST Environment or the app menu, and since 0.1.319 also from Minimal Hub's own Open button. Wine fixes are put in when VST Environment opens after the update, or after a program from the app menu closes."
+    },
+    {
+      "names": [
+        "Komplete Kontrol"
+      ],
+      "formats": [
+        "App"
+      ],
+      "status": "fixed",
+      "fixed_in": "0.1.320",
+      "note": "Komplete Kontrol 3.5 started but never showed its window: it draws its picture in a colour layout that Wine could not hand on to the window, so nothing was ever drawn. Since 0.1.320 that picture is converted first. Wine fixes are put in when VST Environment opens after the update, or after a program from the app menu closes."
     }
   ]
 }

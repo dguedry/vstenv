@@ -1,0 +1,62 @@
+dcomp: read RGBA composition buffers that are render targets only
+
+A composition swap chain's buffers are made with DXGI_USAGE_RENDER_TARGET_OUTPUT
+alone, so the texture cannot be bound as a shader resource. Converting an RGBA
+buffer to BGRA for drawing failed on every frame ("Failed to create a SRV") and
+the window stayed empty: Komplete Kontrol 3.5 opened no window. The picture is
+now copied into a texture the shader can read first (resolved, if multisampled).
+
+--- a/dlls/dcomp/device.c
++++ b/dlls/dcomp/device.c
+@@ -183,7 +183,7 @@
+     ID3D11Device1 *d3d11_device = NULL;
+     ID3D11RenderTargetView *rtv = NULL;
+     ID3D11SamplerState *sampler = NULL;
+-    D3D11_TEXTURE2D_DESC texture_desc;
++    D3D11_TEXTURE2D_DESC texture_desc, src_desc;
+     DXGI_SURFACE_DESC surface_desc;
+     D3D11_BUFFER_DESC buffer_desc;
+     ID3D11VertexShader *vs = NULL;
+@@ -240,6 +240,42 @@
+         goto done;
+     }
+ 
++    /* A composition swap chain's buffers are often render targets only
++     * (DXGI_USAGE_RENDER_TARGET_OUTPUT, Komplete Kontrol 3), and a shader cannot
++     * read those: copy the picture into a texture it can read first. */
++    ID3D11Texture2D_GetDesc(src_texture, &src_desc);
++    if (!(src_desc.BindFlags & D3D11_BIND_SHADER_RESOURCE) || src_desc.SampleDesc.Count > 1)
++    {
++        ID3D11DeviceContext *copy_context = NULL;
++        ID3D11Texture2D *readable = NULL;
++        UINT samples = src_desc.SampleDesc.Count;
++
++        src_desc.MipLevels = 1;
++        src_desc.ArraySize = 1;
++        src_desc.SampleDesc.Count = 1;
++        src_desc.SampleDesc.Quality = 0;
++        src_desc.Usage = D3D11_USAGE_DEFAULT;
++        src_desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
++        src_desc.CPUAccessFlags = 0;
++        src_desc.MiscFlags = 0;
++        hr = ID3D11Device1_CreateTexture2D(d3d11_device, &src_desc, NULL, &readable);
++        if (FAILED(hr))
++        {
++            ERR("Failed to create a readable copy of the surface, hr %#lx.\n", hr);
++            goto done;
++        }
++        ID3D11Device1_GetImmediateContext(d3d11_device, &copy_context);
++        if (samples > 1)
++            ID3D11DeviceContext_ResolveSubresource(copy_context, (ID3D11Resource *)readable, 0,
++                                                   (ID3D11Resource *)src_texture, 0, src_desc.Format);
++        else
++            ID3D11DeviceContext_CopySubresourceRegion(copy_context, (ID3D11Resource *)readable, 0, 0, 0, 0,
++                                                      (ID3D11Resource *)src_texture, 0, NULL);
++        ID3D11DeviceContext_Release(copy_context);
++        ID3D11Texture2D_Release(src_texture);
++        src_texture = readable;
++    }
++
+     hr = ID3D11Device1_CreateShaderResourceView(d3d11_device, (ID3D11Resource *)src_texture, NULL, &srv);
+     if (FAILED(hr))
+     {

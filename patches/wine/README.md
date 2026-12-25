@@ -1719,3 +1719,32 @@ patched, the driver gets `\PIPE00` and `\a\b`, and the device itself an empty
 name. 30,000 opens and closes of a subname leave winedevice's and wineserver's
 memory flat. The eLicenser Control Center itself still stops later, inside its
 copy protection (a POSException in SYNSOACC), which is not Wine's to fix.
+
+## dcomp-zzzzzz-rgba-render-target-copy-<version>.patch
+
+Komplete Kontrol 3.5.5 (standalone) started but showed no window, and its log
+repeated, once a frame:
+
+```
+err:dcomp:create_bgra_surface_from_rgba Failed to create a SRV, hr 0x80070057.
+err:dcomp:do_composite_dxgi_surface Failed to convert DXGI_FORMAT_R8G8B8A8_UNORM surface to DXGI_FORMAT_B8G8R8A8_UNORM, hr 0x80070057.
+```
+
+It draws into a composition swap chain in `DXGI_FORMAT_R8G8B8A8_UNORM`. The
+swap chain's buffers are created with `DXGI_USAGE_RENDER_TARGET_OUTPUT` only,
+that is `D3D11_BIND_RENDER_TARGET` without `D3D11_BIND_SHADER_RESOURCE`, so the
+shader resource view that the RGBA-to-BGRA conversion reads through could not
+be created, and nothing was ever composited. BGRA content does not go through
+the conversion, which is why the other DirectComposition programs were fine.
+
+When the source texture cannot be bound as a shader resource (or is
+multisampled), the patch first copies it (or resolves it) into a texture that
+can, and converts that.
+
+Tested with a small program that does the same thing (an RGBA composition swap
+chain with render-target-only buffers, cleared red, as the content of a visual
+on a window target), Wine's d3d11 and the patched dxgi, as vstenv runs programs
+that import dcomp.dll: before, the window stayed black with exactly the two
+errors above; after, it is red with no errors. The BGRA control drew in both.
+dcomp.dll was built from a tree made the way CI makes it (wine-staging, then
+every patch here in order).
