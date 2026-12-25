@@ -146,6 +146,26 @@ class InventoryTest(unittest.TestCase):
                 with mock.patch.object(Path, "read_bytes", side_effect=AssertionError("read again")):
                     self.assertEqual(len(self.v.plugin_host_env(p)), 2)
 
+    def test_its_standalone_apps_hide_wine_but_not_the_hub(self):
+        """Current's standalone app showed the same gray card as the plugins
+        (Works? report, 0.1.317): its launches hide Wine too; the Hub's do not."""
+        from vstenv import paths
+        from vstenv.programs import Program
+        with tempfile.TemporaryDirectory() as tmp:
+            p = _prefix(tmp)
+            app = p.drive_c / "Program Files/Minimal/Current"; app.mkdir(parents=True)
+            (app / "Current.exe").write_bytes(b"MZ x https://api.minimal.audio y")
+            (app / "Tool.exe").write_bytes(b"MZ nothing of theirs")
+            hub = p.drive_c / HUB_DIR; hub.mkdir(parents=True)
+            (hub / HUB_EXE).write_bytes(b"MZ __TAURI_INTERNALS__ api.minimal.audio")
+            def prog(win): return Program(name="x", exe=win, publisher="Minimal")
+            with mock.patch.object(paths, "DATA", Path(tmp)):
+                self.assertEqual(self.v.launch_env(p, prog(r"C:\Program Files\Minimal\Current\Current.exe")),
+                                 {"WINE_HIDE_WINE_VERSION": "1"})
+                self.assertEqual(self.v.launch_env(p, prog(r"C:\Program Files\Minimal\Current\Tool.exe")), {})
+                self.assertEqual(self.v.launch_env(p, prog("C:\\" + str(HUB_DIR).replace("/", "\\") + "\\" + HUB_EXE)), {})
+                self.assertEqual(self.v.launch_env(p, prog(r"C:\Program Files\Minimal\Gone\Gone.exe")), {})
+
     def test_products_come_from_the_minimal_folder(self):
         with tempfile.TemporaryDirectory() as tmp:
             p = _prefix(tmp)

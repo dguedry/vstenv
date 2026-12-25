@@ -371,6 +371,18 @@
       "status": "fixed",
       "fixed_in": "0.1.315",
       "note": "In Bitwig, the CLAP version of WideFire could stop with \"Plug-in host is not responding\" as it loaded. While Bitwig waited for an answer from it, WideFire told Bitwig that its settings had changed, and the bridge between them waited for Bitwig to take that message: both waited forever. Since 0.1.314 the bridge passes such messages on without waiting. This can happen with other CLAP plugins too. On Wayland desktops its knobs also turned faster and faster the further they were dragged: since 0.1.315 they turn by the distance the mouse moves, as on Windows. The Wine fixes are put in when VST Environment opens after the update, or after your DAW closes."
+    },
+    {
+      "names": [
+        "Current",
+        "Current 2"
+      ],
+      "formats": [
+        "App"
+      ],
+      "status": "fixed",
+      "fixed_in": "0.1.318",
+      "note": "Minimal Audio's standalone apps (Current, and the standalone versions of their other plugins) opened with an empty grey box in the middle and nothing to click: they notice they run under Wine and then leave their window empty. Their plugins have been hidden from that check since November; since 0.1.318 the standalone apps are too, when you start them from VST Environment or the app menu. Started from Minimal Hub's own Open button, they still show the grey box: start them from the app menu instead."
     }
   ]
 }

@@ -58,6 +58,22 @@ def is_hub_app(f: Path) -> bool:
         return False
 
 
+def _carries_marker(f: Path) -> bool:
+    """Whether a Minimal program talks to api.minimal.audio, read once per size and
+    mtime (the apps are tens of MB; the answer shares the plugins' cache)."""
+    from ... import paths
+    cache_file = paths.DATA / PLUGIN_CACHE
+    try: cache = json.loads(cache_file.read_text())
+    except (OSError, ValueError): cache = {}
+    st = f.stat(); ent = cache.get(str(f))
+    if ent and ent[:2] == [st.st_size, int(st.st_mtime)]: return bool(ent[2])
+    ours = PLUGIN_MARKER in f.read_bytes()
+    cache[str(f)] = [st.st_size, int(st.st_mtime), ours]
+    try: cache_file.parent.mkdir(parents=True, exist_ok=True); cache_file.write_text(json.dumps(cache))
+    except OSError: pass
+    return ours
+
+
 def plugins(p: Prefix) -> list[str]:
     """Bridged Minimal Audio plugins, as the paths yabridge passes its host. Only
     files importing dcomp.dll are read (that answer is cached already), and each
@@ -101,6 +117,20 @@ class MinimalAudio(Vendor):
         PACE/iLok plugins elsewhere in the same folders need to find it."""
         from ... import yabridge
         return [(bundle, yabridge.HIDE_WINE_VERSION) for bundle in plugins(p)]
+
+    def launch_env(self, p, prog):
+        """The standalone apps (Current, Squash...) are the same JUCE 8.0.13+ code as
+        the plugins and show the same empty gray card when they find Wine: hide it
+        from them too. Only from programs carrying Minimal's API host, so not from
+        the Hub (a Tauri/WebView2 program) or anything else from this publisher."""
+        from ... import yabridge
+        try:
+            exe = p.to_host(prog.exe) if prog.exe else None
+            if exe is None or exe.name.lower() == HUB_EXE.lower() or not _carries_marker(exe): return {}
+        except OSError:
+            return {}
+        k, v = yabridge.HIDE_WINE_VERSION.split("=", 1)
+        return {k: v}
 
     def _hub_exe(self, p: Prefix) -> Path:
         return p.drive_c / HUB_DIR / HUB_EXE
