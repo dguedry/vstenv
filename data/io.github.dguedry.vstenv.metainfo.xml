@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.326" date="2026-12-26">
+      <description>
+        <p>"Still foreign: ntdll.dll" after an update: the prefix's copy from an older fixes release is replaced</p>
+      </description>
+    </release>
     <release version="0.1.325" date="2026-12-26">
       <description>
         <p>A program whose .exe is gone is followed where it moved, or said plainly: not "a DLL it needs is missing"</p>
