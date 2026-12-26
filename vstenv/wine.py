@@ -519,6 +519,26 @@ done"""
             if mine.stat().st_size not in {ours.stat().st_size, *([orig.stat().st_size] if orig.exists() else [])}: bad.append(f"{sysdir}/{dll}")
         return bad
 
+    def _place_fixed_copy(self, rel: str) -> bool:
+        """A probe DLL that wine-fixes patched (its build copy has an .orig beside it)
+        and the prefix still holds from an older fixes release: wineboot leaves such
+        a copy alone, so it stayed "still foreign: ['system32/ntdll.dll']" after every
+        fixes release that rebuilt it (2026-12-26). Put this build's copy there;
+        True when done. Another Wine's file (a Wine builtin too) is replaced the same
+        way, which is what the refresh is for."""
+        for sysdir, pedir, dll in self.PROBE_DLLS:
+            if f"{sysdir}/{dll}" != rel: continue
+            ours = self.build.root / "lib/wine" / pedir / dll; mine = self.drive_c / "windows" / sysdir / dll
+            if not ours.with_name(dll + ".orig").exists(): return False      # not one of ours: leave it to wineboot
+            try:
+                with open(mine, "rb") as fh: fh.seek(0x40); tag = fh.read(16)
+                if tag != b"Wine builtin DLL": return False                  # a native DLL someone installed: never replace
+                tmp = mine.with_name(dll + ".vstenv-new")
+                shutil.copyfile(ours, tmp); tmp.replace(mine)                # a new file, never written through a hard link
+            except OSError: return False
+            return mine.stat().st_size == ours.stat().st_size
+        return False
+
     def refresh_builtins(self, reporter=None) -> bool:
         """Re-run this wine's prefix update so builtin DLLs match it again. Native
         DLLs installed by the app (ucrtbase, VC runtime) are not fake DLLs and are
@@ -529,7 +549,7 @@ done"""
         if not bad: r.skip(); return False
         (self.path / ".update-timestamp").unlink(missing_ok=True)
         self.run(["wineboot", "-u"], timeout=900)
-        still = self.foreign_dlls()
+        still = [x for x in self.foreign_dlls() if not self._place_fixed_copy(x)]
         (r.fail if still else r.ok)(f"refreshed ({', '.join(bad)} were from another Wine)" if not still else f"still foreign: {still}")
         return True
 

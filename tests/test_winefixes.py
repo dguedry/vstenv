@@ -1,3 +1,4 @@
+import os
 """winefixes: patched DLLs go into the Wine build, verified by hash, restorable."""
 import hashlib, json, tarfile, tempfile, unittest
 from pathlib import Path
@@ -159,6 +160,25 @@ class ForeignDllsTest(unittest.TestCase):
             self.assertIn("system32/ntdll.dll", p.foreign_dlls())
             (p.drive_c / "windows/system32/ntdll.dll").write_bytes(b"patched")          # refreshed prefix
             self.assertNotIn("system32/ntdll.dll", p.foreign_dlls())
+
+    def test_an_older_patched_copy_is_replaced_after_the_refresh(self):
+        """wineboot -u leaves the prefix's copy of an older fixes release's ntdll.dll:
+        it read "still foreign: ['system32/ntdll.dll']" (2026-12-26)."""
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d); b = _fake_build(tmp); p = wine.Prefix(tmp / "prefix", b)
+            ours = winefixes.dest(b, "ntdll.dll"); ours.parent.mkdir(parents=True, exist_ok=True)
+            pad = b"MZ" + b"\0" * 62 + b"Wine builtin DLL"
+            ours.write_bytes(pad + b"patched, Dec 25"); ours.with_suffix(".dll.orig").write_bytes(pad + b"stock ntdll, long")
+            mine = p.drive_c / "windows/system32/ntdll.dll"; mine.parent.mkdir(parents=True)
+            mine.write_bytes(pad + b"patched, Nov 7")
+            twin = tmp / "twin"; os.link(mine, twin)                     # a hard link must not be written through
+            r = mock.Mock()
+            with mock.patch.object(p, "run"): self.assertTrue(p.refresh_builtins(r))
+            self.assertEqual(mine.read_bytes(), ours.read_bytes()); self.assertEqual(twin.read_bytes(), pad + b"patched, Nov 7")
+            r.ok.assert_called_once(); r.fail.assert_not_called()
+            mine.write_bytes(b"MZ" + b"\0" * 80)                          # a native ntdll someone put there: left alone
+            with mock.patch.object(p, "run"): p.refresh_builtins(r)
+            r.fail.assert_called_once()
 
 if __name__ == "__main__": unittest.main()
 
