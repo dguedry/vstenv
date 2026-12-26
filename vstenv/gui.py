@@ -553,6 +553,11 @@ class Window(Adw.ApplicationWindow):
         self.update_banner = Adw.Banner()
         self.update_banner.connect("button-clicked", lambda *_: self.update_pressed())
         tv.add_top_bar(self.update_banner)
+        # The Wine session is on another screen or opens no new windows (wedge.trouble): the
+        # remedy on every page, not only at the bottom of Health, where it went unfound
+        self.wine_banner = Adw.Banner(button_label=RESTART_WINE)
+        self.wine_banner.connect("button-clicked", lambda *_: self.restart_wine())
+        tv.add_top_bar(self.wine_banner)
         # Something would not open or load: offer to tell us, on whichever page the person is (compat.failures)
         self.fail_strip, self._fail_label = self._strip("Tell us…", self.tell_failure, self.drop_failure); self._failure = None
         tv.add_top_bar(self.fail_strip)
@@ -607,6 +612,7 @@ class Window(Adw.ApplicationWindow):
                                                                                  compat.report(self.prefix), psscripts.auto_send(self.prefix), self.check_feedback()),
                                                                  daemon=True).start(), True)[1])
         threading.Thread(target=self._watch_unbridged, daemon=True, name="unbridged").start()
+        self.check_wine_session()
         if os.environ.get("VSTENV_PAGE"): self.stack.set_visible_child_name(os.environ["VSTENV_PAGE"])
         act = os.environ.get("VSTENV_ACTION")   # test hook: run an action at startup
         if act: GLib.timeout_add(500, lambda: ({"sync": self.sync, "setup": self.run_setup}[act](), False)[1])
@@ -1311,6 +1317,15 @@ class Window(Adw.ApplicationWindow):
         d.connect("response", lambda _d, resp: self._do_uninstall(prog) if resp == "uninstall" else None)
         d.present(self)
 
+    def check_wine_session(self):
+        """Show or hide the Restart Wine banner, checked off the UI thread."""
+        from . import wedge
+        def work():
+            try: msg = wedge.trouble(self.prefix) if self.prefix else ""
+            except Exception: msg = ""
+            ui(lambda: (self.wine_banner.set_title(GLib.markup_escape_text(msg)), self.wine_banner.set_revealed(bool(msg))))
+        threading.Thread(target=work, daemon=True, name="wine-session").start()
+
     def restart_wine(self):
         """Health → Restart Wine: what `vstenv wedge clear` does, confirmed first
         because it closes the plugins of a DAW that is playing."""
@@ -1326,7 +1341,7 @@ class Window(Adw.ApplicationWindow):
         def go(_d, resp):
             if resp != "restart": return
             self.run_bg("Restarting Wine", lambda r: wedge.clear(self.prefix, r),
-                        lambda res, err: (not err) and (self.toast("Wine restarted: open the program again"), self.refresh_health()))
+                        lambda res, err: (not err) and (self.toast("Wine restarted: open the program again"), self.refresh_health(), self.check_wine_session()))
         d.connect("response", go)
         d.present(self)
 
@@ -2446,7 +2461,7 @@ class Window(Adw.ApplicationWindow):
             r.step("Collecting diagnostics"); dest = report.write_bundle(p=self.prefix); r.ok(str(dest)); return dest
         self.run_bg("Saving a diagnostic report", fn)
     def refresh_health(self):
-        self.sync_asio()
+        self.sync_asio(); self.check_wine_session()
         token = self._health_token = getattr(self, "_health_token", 0) + 1
         def add_row(c):
             if token != self._health_token: return

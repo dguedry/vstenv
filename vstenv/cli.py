@@ -417,6 +417,7 @@ def cmd_recipe(a):
 def cmd_run(a):
     p = _prefix(); r = ConsoleReporter()
     prog = programs.find(p, a.name)
+    if _wine_needs_restart(p, prog.name): sys.exit(1)
     try: proc = programs.run(p, prog, r)
     except RuntimeError as e: sys.exit(str(e))
     if a.wait:
@@ -438,6 +439,27 @@ def cmd_run(a):
         setup.catch_up_logged(p, f"{prog.name} closed")     # updated, window not opened since: its Wine fixes
     w = getattr(proc, "vstenv_inuse_watch", None)
     if w is not None: w.join(3600)   # a manager that closed to update itself: its installer may still be blocked
+
+def _wine_needs_restart(p, name: str, trouble=None, notify=None, open_app=None) -> bool:
+    """Before a launch: a Wine session on another screen, or one that opens no new
+    windows, would show the program cut off or not at all (wedge.trouble). Then say
+    so, open the app (its banner has the Restart Wine button) and do not launch."""
+    from . import wedge, host
+    msg = (trouble or wedge.trouble)(p)
+    if not msg: return False
+    print(msg, file=sys.stderr)
+    (notify or host.notify)(f"{name} was not opened: Wine needs a restart",
+                            f"{msg} Click Restart Wine at the top of VST Environment, then open {name} again.")
+    (open_app or _open_app)()
+    return True
+
+def _open_app():
+    import subprocess
+    from . import host, APP_ID
+    cmd = ["flatpak", "run", APP_ID] if Path("/.flatpak-info").exists() else [sys.executable, "-m", "vstenv.gui"]
+    try: subprocess.Popen(host.wrap(cmd) if host.in_flatpak() else cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                          stderr=subprocess.DEVNULL, start_new_session=True)
+    except OSError: pass
 
 def _join_window_watch(proc, seconds=300.0):
     """Wait for the window watcher programs.run attached (it fixes a window the WM

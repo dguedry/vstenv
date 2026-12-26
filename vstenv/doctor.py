@@ -112,6 +112,16 @@ def run(p: wine.Prefix | None = None, on_check=None) -> list[Check]:
         c.append(Check("Wine's display cache holds the real monitors", True, f"not checked: {str(e)[:80]}"))
 
     try:
+        other = wedge.wrong_display(p)
+        c.append(Check("Wine runs on this desktop's screen", not other,
+                       "the running Wine session is on your screen, or none runs" if not other else
+                       f"the running Wine session was started on another screen ({other}, a test or remote display?): "
+                       "Windows programs open cut off, sized for that screen, or not at all",
+                       fix="" if not other else "Restart Wine, at the top or below (closes running Windows programs, including a DAW's plugins; or vstenv wedge clear)"))
+    except Exception as e:
+        c.append(Check("Wine runs on this desktop's screen", True, f"not checked: {str(e)[:80]}"))
+
+    try:
         ok = wedge.probe_session(p)
         c.append(Check("a new Wine window can open", ok is not False,
                        {True: "a probe program got its window at once",

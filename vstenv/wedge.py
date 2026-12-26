@@ -145,6 +145,73 @@ def probe_session(p, timeout: float = PROBE_SECONDS) -> bool | None:
     return True if cp.returncode == 0 else None
 
 
+# The Wine session is the screen its desktop process was started on. On 2026-12-22 a
+# test ran a bridged plugin under xvfb-run with the user's real prefix: that started the
+# session, and every Windows program afterwards drew on Xvfb's default 1280x1024 screen
+# (FL Studio filled a corner of the real one, black elsewhere, its buttons out of view);
+# when the Xvfb went, the desktop process died and new windows hung. Nothing showed it
+# until a restart. The desktop process (explorer.exe /desktop) tells the session's
+# display; without one, the wineserver's, as the first program started it.
+_ENV_END = "__env_read__"
+
+def _environ(pid: int) -> dict | None:
+    out = host.sh(f"tr '\\0' '\\n' < /proc/{int(pid)}/environ 2>/dev/null; echo {_ENV_END}")
+    lines = out.splitlines()
+    if _ENV_END not in lines or lines[0] == _ENV_END: return None      # gone, or not ours to read
+    return dict(l.split("=", 1) for l in lines if "=" in l)
+
+def session_display(p) -> tuple[str, bool] | None:
+    """(DISPLAY of the running session, whether a desktop process holds it), or
+    None when no session runs or it cannot be read."""
+    desk = [pid for pid, cmd in p.processes("explorer.exe") if "/desktop" in cmd.lower()]
+    for pid in desk:
+        env = _environ(pid)
+        if env is not None: return env.get("DISPLAY", ""), True
+    holders = p.lock_holders()
+    for pid in holders or ():
+        env = _environ(pid)
+        if env is not None: return env.get("DISPLAY", ""), False
+    return None
+
+def desktop_display() -> str:
+    """The DISPLAY Wine programs started from here get: this desktop's."""
+    return host.sh('printf "%s" "$DISPLAY"').strip()
+
+def _norm(d: str) -> str:
+    d = d.strip()
+    return d[:-2] if d.endswith(".0") and ":" in d else d
+
+def wrong_display(p, session=None, desktop=None) -> str | None:
+    """The screen the running Wine session is on when it is not this desktop's
+    (":99"), else None. A session started without a screen (a plugin host with no
+    display) is wrong only while its desktop process exists: without one, the next
+    program brings the desktop up on its own screen."""
+    s = session_display(p) if session is None else session
+    if s is None: return None
+    d = desktop_display() if desktop is None else desktop
+    if not d: return None
+    shown, has_desktop = s
+    if _norm(shown) == _norm(d): return None
+    if not shown and not has_desktop: return None
+    return shown or "no screen"
+
+SCREEN_TROUBLE = ("Windows programs open on a different screen from yours, cut off or not at all. "
+                  "Restart Wine closes every Windows program and plugin, then starts Wine again on your screen.")
+HUNG_TROUBLE = ("Windows programs no longer open. Restart Wine closes every Windows program and plugin, "
+                "then starts Wine again.")
+
+def trouble(p, probe=None) -> str:
+    """'' when the session is fine (or none runs), else what to tell the user: the
+    session is on another screen, or it no longer opens windows."""
+    try:
+        if wrong_display(p): return SCREEN_TROUBLE
+        if not p.wineserver_running(): return ""
+        if (probe or probe_session)(p) is False: return HUNG_TROUBLE
+    except Exception:
+        return ""
+    return ""
+
+
 def clear(p, reporter=None) -> bool:
     """Bounce the wineserver, which is the only thing that clears this, then
     boot the prefix so its auto-start services come back. Returns True if it
