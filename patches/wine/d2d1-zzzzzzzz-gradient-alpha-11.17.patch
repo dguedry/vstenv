@@ -1,0 +1,33 @@
+--- a/dlls/d2d1/device.c	2026-12-26 12:08:44.882667285 -0600
++++ b/dlls/d2d1/device.c	2026-12-26 12:08:44.910667287 -0600
+@@ -4126,6 +4126,12 @@
+     "    return c_high;\n"
+     "}\n"
+     "\n"
++    "/* The stops' colours have straight alpha; what is blended has premultiplied. */\n"
++    "float4 premultiply(float4 colour)\n"
++    "{\n"
++    "    return float4(colour.rgb * colour.a, colour.a);\n"
++    "}\n"
++    "\n"
+     "float4 brush_linear(struct brush brush, Buffer<float4> gradient, float2 position)\n"
+     "{\n"
+     "    float2 start, end, v_p, v_q;\n"
+@@ -4140,7 +4146,7 @@
+     "    v_q = end - start;\n"
+     "    p = dot(v_q, v_p) / dot(v_q, v_q);\n"
+     "\n"
+-    "    return sample_gradient(gradient, stop_count, p);\n"
++    "    return premultiply(sample_gradient(gradient, stop_count, p));\n"
+     "}\n"
+     "\n"
+     "float4 brush_radial(struct brush brush, Buffer<float4> gradient, float2 position)\n"
+@@ -4173,7 +4179,7 @@
+     "    c = dot(v_q, v_q) - 1.0;\n"
+     "    t = -b + sqrt(b * b - c);\n"
+     "\n"
+-    "    return sample_gradient(gradient, stop_count, l / t);\n"
++    "    return premultiply(sample_gradient(gradient, stop_count, l / t));\n"
+     "}\n"
+     "\n"
+     "float4 brush_bitmap(struct brush brush, Texture2D t, SamplerState s, float2 position)\n"

@@ -1,0 +1,336 @@
+--- a/dlls/d2d1/geometry.c	2026-12-26 12:08:44.799072310 -0600
++++ b/dlls/d2d1/geometry.c	2026-12-26 12:08:44.829667280 -0600
+@@ -288,6 +288,12 @@
+     size_t length;
+ };
+ 
++/* By value, as the sort and the searches of the triangulation do: 0.0f and -0.0f are one place. */
++static BOOL d2d_point_equal(const D2D1_POINT_2F *a, const D2D1_POINT_2F *b)
++{
++    return a->x == b->x && a->y == b->y;
++}
++
+ static void d2d_curve_vertex_set(struct d2d_curve_vertex *b,
+         const D2D1_POINT_2F *p, float u, float v, float sign)
+ {
+@@ -984,7 +990,7 @@
+     size_t last = figure->vertex_count - 1;
+ 
+     if (figure->vertex_count && figure->vertex_types[last] == D2D_VERTEX_TYPE_LINE
+-            && !memcmp(&figure->vertices[last], &vertex, sizeof(vertex)))
++            && d2d_point_equal(&figure->vertices[last], &vertex))
+         return true;
+ 
+     if (!d2d_array_reserve((void **)&figure->vertices, &figure->vertices_size,
+@@ -1433,7 +1439,7 @@
+ {
+     d2d_figure_produce_vertices(figure);
+ 
+-    if (memcmp(&figure->vertices[0], &figure->vertices[figure->vertex_count - 1], sizeof(*figure->vertices)))
++    if (!d2d_point_equal(&figure->vertices[0], &figure->vertices[figure->vertex_count - 1]))
+         figure->vertex_types[figure->vertex_count - 1] = D2D_VERTEX_TYPE_LINE;
+     else
+         figure->vertex_types[figure->vertex_count - 1] = D2D_VERTEX_TYPE_END;
+@@ -2215,82 +2221,135 @@
+     return FALSE;
+ }
+ 
+-static BOOL d2d_cdt_fixup(struct d2d_cdt *cdt, const struct d2d_cdt_edge_ref *base_edge)
++struct d2d_cdt_edge_list
+ {
+-    struct d2d_cdt_edge_ref candidate, next, new_base;
+-    unsigned int count = 0;
++    struct d2d_cdt_edge_ref *edges;
++    size_t size;
++    size_t count;
++};
+ 
+-    d2d_cdt_edge_next_left(cdt, &next, base_edge);
+-    if (next.idx == base_edge->idx)
++static BOOL d2d_cdt_edge_list_push(struct d2d_cdt_edge_list *list, const struct d2d_cdt_edge_ref *e)
++{
++    if (!d2d_array_reserve((void **)&list->edges, &list->size, list->count + 1, sizeof(*list->edges)))
+     {
+-        ERR("Degenerate face.\n");
++        ERR("Failed to grow edge list.\n");
+         return FALSE;
+     }
++    list->edges[list->count++] = *e;
++    return TRUE;
++}
+ 
+-    candidate = next;
+-    while (d2d_cdt_edge_destination(cdt, &next) != d2d_cdt_edge_origin(cdt, base_edge))
+-    {
+-        if (d2d_cdt_incircle(cdt, d2d_cdt_edge_origin(cdt, base_edge), d2d_cdt_edge_destination(cdt, base_edge),
+-                d2d_cdt_edge_destination(cdt, &candidate), d2d_cdt_edge_destination(cdt, &next)))
+-            candidate = next;
+-        d2d_cdt_edge_next_left(cdt, &next, &next);
+-        ++count;
+-    }
++/* The faces left to fix are kept in a list, not on the stack: a program's window thread may have
++ * 1 MB of it, and the depth grows with the number of vertices. */
++static BOOL d2d_cdt_fixup(struct d2d_cdt *cdt, const struct d2d_cdt_edge_ref *first_edge)
++{
++    struct d2d_cdt_edge_ref base_edge, candidate, next, new_base;
++    struct d2d_cdt_edge_list list = {0};
++    BOOL ret = FALSE;
++    size_t count;
+ 
+-    if (count > 1)
++    if (!d2d_cdt_edge_list_push(&list, first_edge))
++        return FALSE;
++
++    while (list.count)
+     {
+-        d2d_cdt_edge_next_left(cdt, &next, &candidate);
+-        if (d2d_cdt_edge_destination(cdt, &next) == d2d_cdt_edge_origin(cdt, base_edge))
+-            d2d_cdt_edge_next_left(cdt, &next, base_edge);
+-        else
+-            next = *base_edge;
+-        if (!d2d_cdt_connect(cdt, &new_base, &candidate, &next))
+-            return FALSE;
+-        if (!d2d_cdt_fixup(cdt, &new_base))
+-            return FALSE;
+-        d2d_cdt_edge_sym(&new_base, &new_base);
+-        if (!d2d_cdt_fixup(cdt, &new_base))
+-            return FALSE;
++        base_edge = list.edges[--list.count];
++        count = 0;
++
++        d2d_cdt_edge_next_left(cdt, &next, &base_edge);
++        if (next.idx == base_edge.idx)
++        {
++            ERR("Degenerate face.\n");
++            goto done;
++        }
++
++        candidate = next;
++        while (d2d_cdt_edge_destination(cdt, &next) != d2d_cdt_edge_origin(cdt, &base_edge))
++        {
++            if (d2d_cdt_incircle(cdt, d2d_cdt_edge_origin(cdt, &base_edge), d2d_cdt_edge_destination(cdt, &base_edge),
++                    d2d_cdt_edge_destination(cdt, &candidate), d2d_cdt_edge_destination(cdt, &next)))
++                candidate = next;
++            d2d_cdt_edge_next_left(cdt, &next, &next);
++            /* A face has each edge at most twice, once from either side. */
++            if (++count > 2 * cdt->edge_count)
++            {
++                WARN("Face does not close.\n");
++                goto done;
++            }
++        }
++
++        if (count > 1)
++        {
++            d2d_cdt_edge_next_left(cdt, &next, &candidate);
++            if (d2d_cdt_edge_destination(cdt, &next) == d2d_cdt_edge_origin(cdt, &base_edge))
++                d2d_cdt_edge_next_left(cdt, &next, &base_edge);
++            else
++                next = base_edge;
++            if (!d2d_cdt_connect(cdt, &new_base, &candidate, &next))
++                goto done;
++            d2d_cdt_edge_sym(&next, &new_base);
++            if (!d2d_cdt_edge_list_push(&list, &next) || !d2d_cdt_edge_list_push(&list, &new_base))
++                goto done;
++        }
+     }
++    ret = TRUE;
+ 
+-    return TRUE;
++done:
++    free(list.edges);
++    return ret;
+ }
+ 
+-static void d2d_cdt_cut_edges(struct d2d_cdt *cdt, struct d2d_cdt_edge_ref *end_edge,
++static BOOL d2d_cdt_cut_edges(struct d2d_cdt *cdt, struct d2d_cdt_edge_ref *end_edge,
+         const struct d2d_cdt_edge_ref *base_edge, size_t start_vertex, size_t end_vertex)
+ {
++    struct d2d_cdt_edge_list list = {0};
+     struct d2d_cdt_edge_ref next;
++    BOOL ret = FALSE;
+     float ccw;
+ 
+-    d2d_cdt_edge_next_left(cdt, &next, base_edge);
+-    if (d2d_cdt_edge_destination(cdt, &next) == end_vertex)
++    next = *base_edge;
++    for (;;)
+     {
+-        *end_edge = next;
+-        return;
+-    }
++        d2d_cdt_edge_next_left(cdt, &next, &next);
++        if (d2d_cdt_edge_destination(cdt, &next) == end_vertex)
++            break;
+ 
+-    ccw = d2d_cdt_ccw(cdt, d2d_cdt_edge_destination(cdt, &next), end_vertex, start_vertex);
+-    if (ccw == 0.0f)
+-    {
+-        *end_edge = next;
+-        return;
+-    }
++        ccw = d2d_cdt_ccw(cdt, d2d_cdt_edge_destination(cdt, &next), end_vertex, start_vertex);
++        if (ccw == 0.0f)
++            break;
+ 
+-    if (ccw > 0.0f)
+-        d2d_cdt_edge_next_left(cdt, &next, &next);
++        if (ccw > 0.0f)
++            d2d_cdt_edge_next_left(cdt, &next, &next);
++
++        d2d_cdt_edge_sym(&next, &next);
++        /* A segment crosses an edge at most once. */
++        if (list.count > cdt->edge_count)
++        {
++            WARN("Segment does not reach its end.\n");
++            goto done;
++        }
++        if (!d2d_cdt_edge_list_push(&list, &next))
++            goto done;
++    }
++    *end_edge = next;
++    while (list.count)
++        d2d_cdt_destroy_edge(cdt, &list.edges[--list.count]);
++    ret = TRUE;
+ 
+-    d2d_cdt_edge_sym(&next, &next);
+-    d2d_cdt_cut_edges(cdt, end_edge, &next, start_vertex, end_vertex);
+-    d2d_cdt_destroy_edge(cdt, &next);
++done:
++    free(list.edges);
++    return ret;
+ }
+ 
+ static BOOL d2d_cdt_insert_segment(struct d2d_cdt *cdt, struct d2d_geometry *geometry,
+-        const struct d2d_cdt_edge_ref *origin, struct d2d_cdt_edge_ref *edge, size_t end_vertex)
++        const struct d2d_cdt_edge_ref *first_origin, struct d2d_cdt_edge_ref *edge, size_t end_vertex)
+ {
+-    struct d2d_cdt_edge_ref base_edge, current, new_origin, next, target;
++    struct d2d_cdt_edge_ref base_edge, current, origin, next, target;
+     size_t current_destination, current_origin;
++    size_t steps = 0;
+ 
+-    for (current = *origin;; current = next)
++    origin = *first_origin;
++    for (current = origin;; current = next)
+     {
+         d2d_cdt_edge_next_origin(cdt, &next, &current);
+ 
+@@ -2308,16 +2367,15 @@
+                 && (cdt->vertices[current_destination].y > cdt->vertices[current_origin].y)
+                 == (cdt->vertices[end_vertex].y > cdt->vertices[current_origin].y))
+         {
+-            d2d_cdt_edge_sym(&new_origin, &current);
+-            return d2d_cdt_insert_segment(cdt, geometry, &new_origin, edge, end_vertex);
++            d2d_cdt_edge_sym(&origin, &current);
+         }
+-
+-        if (d2d_cdt_rightof(cdt, end_vertex, &next) && d2d_cdt_leftof(cdt, end_vertex, &current))
++        else if (d2d_cdt_rightof(cdt, end_vertex, &next) && d2d_cdt_leftof(cdt, end_vertex, &current))
+         {
+             d2d_cdt_edge_next_left(cdt, &base_edge, &current);
+ 
+             d2d_cdt_edge_sym(&base_edge, &base_edge);
+-            d2d_cdt_cut_edges(cdt, &target, &base_edge, d2d_cdt_edge_origin(cdt, origin), end_vertex);
++            if (!d2d_cdt_cut_edges(cdt, &target, &base_edge, d2d_cdt_edge_origin(cdt, &origin), end_vertex))
++                return FALSE;
+             d2d_cdt_destroy_edge(cdt, &base_edge);
+ 
+             if (!d2d_cdt_connect(cdt, &base_edge, &target, &current))
+@@ -2331,15 +2389,25 @@
+ 
+             if (d2d_cdt_edge_origin(cdt, edge) == end_vertex)
+                 return TRUE;
+-            new_origin = *edge;
+-            return d2d_cdt_insert_segment(cdt, geometry, &new_origin, edge, end_vertex);
++            origin = *edge;
++        }
++        else
++        {
++            if (next.idx == origin.idx)
++            {
++                ERR("Triangle not found.\n");
++                return FALSE;
++            }
++            continue;
+         }
+ 
+-        if (next.idx == origin->idx)
++        /* On to the next vertex along the segment: there are no more of them than vertices. */
++        if (++steps > geometry->fill.vertex_count)
+         {
+-            ERR("Triangle not found.\n");
++            WARN("Segment does not reach its end.\n");
+             return FALSE;
+         }
++        next = origin;
+     }
+ }
+ 
+@@ -2362,8 +2430,10 @@
+         if (figure->vertex_count < 2)
+             continue;
+ 
+-        p = bsearch(&figure->vertices[figure->vertex_count - 1], cdt->vertices,
+-                geometry->fill.vertex_count, sizeof(*p), d2d_cdt_compare_vertices);
++        /* Not found: a coordinate is not a number. */
++        if (!(p = bsearch(&figure->vertices[figure->vertex_count - 1], cdt->vertices,
++                geometry->fill.vertex_count, sizeof(*p), d2d_cdt_compare_vertices)))
++            return FALSE;
+         start_vertex = p - cdt->vertices;
+ 
+         for (k = 0, found = FALSE; k < cdt->edge_count; ++k)
+@@ -2395,8 +2465,9 @@
+ 
+         for (j = 0; j < figure->vertex_count; start_vertex = end_vertex, ++j)
+         {
+-            p = bsearch(&figure->vertices[j], cdt->vertices,
+-                    geometry->fill.vertex_count, sizeof(*p), d2d_cdt_compare_vertices);
++            if (!(p = bsearch(&figure->vertices[j], cdt->vertices,
++                    geometry->fill.vertex_count, sizeof(*p), d2d_cdt_compare_vertices)))
++                return FALSE;
+             end_vertex = p - cdt->vertices;
+ 
+             if (start_vertex == end_vertex)
+@@ -2847,7 +2918,7 @@
+     qsort(vertices, vertex_count, sizeof(*vertices), d2d_cdt_compare_vertices);
+     for (i = 1; i < vertex_count; ++i)
+     {
+-        if (!memcmp(&vertices[i - 1], &vertices[i], sizeof(*vertices)))
++        if (!d2d_cdt_compare_vertices(&vertices[i - 1], &vertices[i]))
+         {
+             --vertex_count;
+             memmove(&vertices[i], &vertices[i + 1], (vertex_count - i) * sizeof(*vertices));
+@@ -3508,6 +3579,23 @@
+     return d2d_geometry_get_bezier_segment_idx(geometry, idx, TRUE);
+ }
+ 
++/* A curve that leaves its chord by less than 1/65536 of its coordinates' magnitude, close to what
++ * a float can tell apart.  Splitting such a one does not separate it from its neighbours, only
++ * rounds, and hundreds of them on one spot were split without end.  The limit goes with the
++ * coordinates, not with the flattening tolerance: a transform may enlarge the geometry later. */
++static BOOL d2d_bezier_is_line(const D2D1_POINT_2F *p0, const D2D1_POINT_2F *c, const D2D1_POINT_2F *p1)
++{
++    double cx = (double)c->x - p0->x, cy = (double)c->y - p0->y;
++    double dx = (double)p1->x - p0->x, dy = (double)p1->y - p0->y;
++    double cross = cx * dy - cy * dx, limit;
++
++    limit = max(max(fabs(p0->x), fabs(p0->y)), max(fabs(p1->x), fabs(p1->y)));
++    limit = max(limit, max(fabs(c->x), fabs(c->y))) / 65536.0;
++
++    /* the distance is |cross| / (2 * |p1 - p0|) */
++    return cross == 0.0 || cross * cross <= 4.0 * limit * limit * (dx * dx + dy * dy);
++}
++
+ static BOOL d2d_geometry_check_bezier_overlap(struct d2d_geometry *geometry,
+         const struct d2d_segment_idx *idx_p, const struct d2d_segment_idx *idx_q)
+ {
+@@ -3527,7 +3615,7 @@
+     b[1] = &figure->bezier_controls[idx_q->control_idx];
+     b[2] = &figure->vertices[idx_q->vertex_idx + 1];
+ 
+-    if (d2d_point_ccw(a[0], a[1], a[2]) == 0.0f || d2d_point_ccw(b[0], b[1], b[2]) == 0.0f)
++    if (d2d_bezier_is_line(a[0], a[1], a[2]) || d2d_bezier_is_line(b[0], b[1], b[2]))
+         return FALSE;
+ 
+     d2d_point_subtract(&v_q[0], b[1], b[0]);

@@ -1827,3 +1827,36 @@ compositing window manager: before, the "+" menu blacked out the screen; after, 
 menu, its submenus and the Preferences drop-downs show over the window, a click
 outside closes them, Dexed loads from the menu, and reopening eight times, filmed
 at 60 frames a second, showed no black frame. Upstream's dcomp is a stub.
+
+## d2d1-zzzzzzz-triangulation-ends-<version>.patch
+
+Serum 2's wavetable editor froze the DAW (issue #57): "virtual_setup_exception
+stack overflow 1920 bytes". Known upstream as bug 60115, unfixed on 2026-12-26.
+Serum fills a shape without area whose points mix 0.0 and -0.0. d2d1 sorts and
+looks up points by value, where the two are equal, but removed duplicates with
+memcmp(), where they are not. A point left in twice sends `d2d_cdt_insert_segment`
+round in circles, by recursion, until the thread's stack is used up. Wine then
+ends the thread and the DAW waits for it.
+
+Points are now compared by value everywhere. `d2d_cdt_insert_segment`,
+`d2d_cdt_cut_edges` and `d2d_cdt_fixup` are loops instead of recursion, each with
+a limit that a valid triangulation cannot reach; past it the one shape fails. A
+point that is not found (not a number) fails the shape instead of being read
+from NULL. Splitting overlapping curves also ends: a curve that leaves its chord
+by less than 1/65536 of its coordinates counts as a line (512 curves on one spot
+never returned).
+
+Tested with 6000 generated shapes, with and without curves. Before: 211 crashes
+with the message above, one hang, 304 refused. After: none of these; the 5471
+shapes that worked before give the same triangles bit for bit, two more the same
+number and area, and eleven whose triangles could not be read out now can be.
+
+## d2d1-zzzzzzzz-gradient-alpha-<version>.patch
+
+Serum 2's envelope fills were solid white and bright cyan where they should fade
+(issue #57). Gradient stops have straight alpha, but the pixel shader handed
+their colour to the blender as if premultiplied, so a white gradient at 25 % drew
+pure white. Solid brushes were right. The colour is multiplied by its alpha after
+interpolation. Pixel test on a dark grey ground: white at 25 % as a gradient was
+ffffff, now 585858, the same as the solid brush; opaque gradients are unchanged.
+Upstream master had the same code on 2026-12-26.

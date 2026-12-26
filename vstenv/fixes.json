@@ -441,6 +441,19 @@
       "status": "fixed",
       "fixed_in": "0.1.327",
       "note": "In Komplete Kontrol 3, choosing another plugin covered the whole screen with a black window, with only the menu showing. The menu sits in a see-through window the size of the screen, and Wine drew the see-through part black. Since 0.1.327 it stays see-through: the menus open over Komplete Kontrol and a click beside them closes them. Wine fixes are put in when VST Environment opens after the update, or after a program from the app menu closes."
+    },
+    {
+      "names": [
+        "Serum 2",
+        "Serum"
+      ],
+      "formats": [
+        "VST3",
+        "VST2"
+      ],
+      "status": "fixed",
+      "fixed_in": "0.1.328",
+      "note": "Opening the wavetable editor froze the DAW, and envelope fills were drawn solid white instead of see-through. Both were faults in Wine's Direct2D: certain flat shapes sent it round in circles until it crashed, and see-through colour gradients were drawn at full strength. Not yet confirmed in Serum's own wavetable editor: please answer Works? again afterwards. Wine fixes are put in when VST Environment opens after the update, or after a program from the app menu closes."
     }
   ]
 }
