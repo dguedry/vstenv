@@ -33,7 +33,7 @@ RELEASE_REPO = wine.RELEASE_REPO
 PE_DIR = "lib/wine/x86_64-windows"
 MARKER_NAME = "vstenv-wine-fixes.json"
 FIXES = {"dcomp.dll": "DirectComposition (Steinberg's VSTGUI: HALion Sonic 7, Cubase, Dorico; JUCE 8 GUIs: Spitfire Audio; Komplete Kontrol 3), "
-                     "and hands composition-swapchain content to the host window",
+                     "and hands composition-swapchain content to the host window; see-through menu windows stay see-through (Komplete Kontrol 3's menus blacked out the screen)",
          "dxgi.dll": "DXGI composition swapchains that present into the host window (JUCE 8 apps like the Spitfire app), and follow the app's resizes (TONEX drew pixelated after a resize)",
          "wined3d.dll": "keep-back-buffers swapchains and the composition GL present path (composition swapchains)",
          "win32u.dll": "window and OpenGL plumbing for composition swapchains",
@@ -71,7 +71,7 @@ FIXES = {"dcomp.dll": "DirectComposition (Steinberg's VSTGUI: HALion Sonic 7, Cu
          "x86_64-unix/ntdll.so": "a program that asks for it (WINE_FILE_BIRTH_TIME=1, set for D16 plugins) gets the real creation date of files and folders instead of the last change: D16 plugins asked to be activated again each time (#53)",
          "x86_64-unix/winealsa.so": "MIDI ports that cannot be connected to are no longer listed (PipeWire's own ports showed as MIDI inputs that failed with \"the driver was not enabled\" in FL Studio), and an input that fails to open can be opened again instead of staying \"already allocated\"",
          "x86_64-unix/opengl32.so": "single-buffered OpenGL windows show what they draw instead of black (FluxCenter)",
-         "x86_64-unix/win32u.so": "menu icons keep their alpha (32-bit menu bitmaps are alpha-blended); built with FreeType and fontconfig",
+         "x86_64-unix/win32u.so": "menu icons keep their alpha (32-bit menu bitmaps are alpha-blended); a see-through window drawn through DirectComposition keeps its alpha when its opacity changes (Komplete Kontrol 3); built with FreeType and fontconfig",
          "bin/wineserver": "a program can open a name below a device interface, as on Windows (the eLicenser key's pipes); a plugin's new threads start at normal priority, as on Windows, instead of inheriting the bridge's realtime policy (twelve SINE Players' busy workers froze the desktop and caused xruns, #41); time-critical ones get the strongest nice value; WINE_KEEP_INHERITED_RT=1 keeps the old inheritance; in a program whose audio_helpers setting is on, threads at priority 15 and up (the audio workers) run SCHED_FIFO 70-80 where RLIMIT_RTPRIO allows (Cubase on WineASIO at 64 samples dropped periods)"}
 
 # Windows Runtime classes a fix adds. Wine finds a class's DLL through

@@ -1,0 +1,182 @@
+--- a/dlls/dcomp/dcomp_private.h	2026-12-26 11:20:29.604500417 -0600
++++ b/dlls/dcomp/dcomp_private.h	2026-12-26 11:20:29.618319685 -0600
+@@ -79,6 +79,11 @@
+     HANDLE shared_visual_handle;
+     HBITMAP back_bitmap;           /* off-screen frame the compositor draws a tick into, kept while the size holds */
+     int back_width, back_height;
++    HBITMAP layer_bitmap;          /* the frame of a see-through window, with its alpha */
++    DWORD *layer_bits, *layer_shown;   /* its pixels, and those handed to the window last */
++    int layer_width, layer_height;
++    BYTE layer_alpha;
++    unsigned int layer_idle;       /* ticks since they were */
+     struct list entry;
+     LONG ref;
+ };
+--- a/dlls/dcomp/device.c	2026-12-26 11:20:29.604615803 -0600
++++ b/dlls/dcomp/device.c	2026-12-26 11:20:29.618200622 -0600
+@@ -937,6 +937,136 @@
+     return count;
+ }
+ 
++/* The first visual of a tree that draws something. */
++static struct composition_visual *first_drawing_visual(struct composition_visual *visual)
++{
++    struct composition_visual *child, *found;
++
++    if (visual->content) return visual;
++    LIST_FOR_EACH_ENTRY(child, &visual->child_visuals, struct composition_visual, entry)
++        if ((found = first_drawing_visual(child))) return found;
++    return NULL;
++}
++
++static BOOL is_premultiplied_swapchain(struct composition_visual *visual)
++{
++    DXGI_SWAP_CHAIN_DESC1 desc;
++    IDXGISwapChain1 *swapchain;
++    HRESULT hr;
++
++    if (!visual || !IsEqualGUID(&visual->content_iid, &IID_IDXGISwapChain1)) return FALSE;
++    if (FAILED(IUnknown_QueryInterface(visual->content, &IID_IDXGISwapChain1, (void **)&swapchain))) return FALSE;
++    hr = IDXGISwapChain1_GetDesc1(swapchain, &desc);
++    IDXGISwapChain1_Release(swapchain);
++    return SUCCEEDED(hr) && desc.AlphaMode == DXGI_ALPHA_MODE_PREMULTIPLIED;
++}
++
++/* win32u: the window keeps the opacity the program gave it with SetLayeredWindowAttributes */
++#define ULW_WINE_COMPOSED 0x80000000
++
++/* composition_target.layer_idle: ticks since the window was given a frame */
++#define LAYER_RESEND 15     /* give it the next one even if nothing changed */
++#define LAYER_HIDDEN ~0u    /* hidden, and clear */
++
++/* A layered top-level window whose picture is a premultiplied swapchain is see-through where that
++ * picture is: the desktop shows there.  Blended onto the window with GDI it came out black, as the
++ * window has no alpha of its own then (Komplete Kontrol 3's menus: Qt Quick popups in a window the
++ * size of the screen).  The frame is composed over nothing and given to the window with its alpha.
++ * Returns FALSE when the window is not such a one, or cannot take it. */
++static BOOL composite_layered_window(struct composition_target *target, struct composition_visual *visual)
++{
++    BLENDFUNCTION blend = { AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
++    UPDATELAYEREDWINDOWINFO info = { sizeof(info) };
++    POINT origin = { 0, 0 };
++    HBITMAP old_bitmap;
++    DWORD flags = 0;
++    BYTE alpha = 255;
++    COLORREF key;
++    size_t bytes;
++    BOOL ret, visible;
++    RECT rect;
++    SIZE size;
++
++    if (!(GetWindowLongW(target->hwnd, GWL_EXSTYLE) & WS_EX_LAYERED)) return FALSE;
++    if (GetAncestor(target->hwnd, GA_PARENT) != GetDesktopWindow()) return FALSE;
++    if (!is_premultiplied_swapchain(first_drawing_visual(visual))) return FALSE;
++    if (GetLayeredWindowAttributes(target->hwnd, &key, &alpha, &flags))
++    {
++        if (flags & LWA_COLORKEY) return FALSE;
++        if (!(flags & LWA_ALPHA)) alpha = 255;
++    }
++    /* a hidden window has its clear frame already, see below */
++    visible = IsWindowVisible(target->hwnd);
++    if (!visible && target->layer_idle == LAYER_HIDDEN) return TRUE;
++
++    /* a window with a frame has a client area elsewhere than its picture: not handled */
++    GetClientRect(target->hwnd, &rect);
++    size.cx = rect.right;
++    size.cy = rect.bottom;
++    GetWindowRect(target->hwnd, &rect);
++    if (size.cx <= 0 || size.cy <= 0 || rect.right - rect.left != size.cx || rect.bottom - rect.top != size.cy)
++        return FALSE;
++
++    bytes = (size_t)size.cx * size.cy * sizeof(DWORD);
++    if (target->layer_bitmap && (target->layer_width != size.cx || target->layer_height != size.cy))
++    {
++        DeleteObject(target->layer_bitmap);
++        target->layer_bitmap = NULL;
++    }
++    if (!target->layer_bitmap)
++    {
++        BITMAPINFO bmi = { { sizeof(BITMAPINFOHEADER), size.cx, -size.cy, 1, 32, BI_RGB } };
++
++        free(target->layer_shown);
++        target->layer_shown = malloc(bytes);
++        target->layer_bitmap = CreateDIBSection(0, &bmi, DIB_RGB_COLORS, (void **)&target->layer_bits, NULL, 0);
++        target->layer_width = size.cx;
++        target->layer_height = size.cy;
++        target->layer_idle = LAYER_RESEND;
++        if (!target->layer_bitmap || !target->layer_shown)
++        {
++            if (target->layer_bitmap) DeleteObject(target->layer_bitmap);
++            target->layer_bitmap = NULL;
++            return FALSE;
++        }
++    }
++
++    if (!(back_dc = CreateCompatibleDC(0))) return FALSE;
++    old_bitmap = SelectObject(back_dc, target->layer_bitmap);
++    memset(target->layer_bits, 0, bytes);
++    /* A hidden window is left clear, not with its last picture: shown again it would come up
++     * with that, or black, until the next tick. */
++    if (visible) do_composite(target, visual, 0.0f, 0.0f);
++    GdiFlush();
++
++    /* A window the size of the screen, sixty times a second: only what changed is sent.  Now and
++     * then all the same, as a hide and show between two ticks loses the window's surface. */
++    ret = TRUE;
++    if (!visible || target->layer_idle >= LAYER_RESEND || alpha != target->layer_alpha
++            || memcmp(target->layer_bits, target->layer_shown, bytes))
++    {
++        blend.SourceConstantAlpha = alpha;
++        info.psize = &size;
++        info.hdcSrc = back_dc;
++        info.pptSrc = &origin;
++        info.pblend = &blend;
++        info.dwFlags = ULW_ALPHA | ULW_WINE_COMPOSED;
++        if ((ret = UpdateLayeredWindowIndirect(target->hwnd, &info)))
++        {
++            memcpy(target->layer_shown, target->layer_bits, bytes);
++            target->layer_alpha = alpha;
++            target->layer_idle = visible ? 0 : LAYER_HIDDEN;
++        }
++        else TRACE("Window %p does not take the frame, error %lu.\n", target->hwnd, GetLastError());
++    }
++    else target->layer_idle++;
++
++    SelectObject(back_dc, old_bitmap);
++    DeleteDC(back_dc);
++    back_dc = NULL;
++    return ret;
++}
++
+ /* One composite tick of a target, through the off-screen frame.  The window's
+  * current content is copied in first so that what no visual draws (and what
+  * the application paints on its own) is kept.  Falls back to drawing onto the
+@@ -953,6 +1083,8 @@
+     POINT parent_pt;
+     int w, h;
+ 
++    if (composite_layered_window(target, visual)) return S_OK;
++
+     /* The off-screen frame is there to keep a frame that is only partly composed off the
+      * screen, and to put a child target over its parent's frame.  A tree with one drawing
+      * visual and no composed window above it (a JUCE 8 plugin editor: one swapchain) has
+@@ -1047,6 +1179,8 @@
+     /* TODO: Implement and use D3DKMTWaitForVerticalBlankEvent() */
+     hdc = GetDC(0);
+     frequency = GetDeviceCaps(hdc, VREFRESH);
++    /* 0 and 1 stand for "the default rate", not for one frame a second */
++    if (frequency <= 1) frequency = 60;
+     refresh_period = 1000 / frequency;
+     ReleaseDC(0, hdc);
+ 
+--- a/dlls/dcomp/target.c	2026-12-26 11:20:29.604528369 -0600
++++ b/dlls/dcomp/target.c	2026-12-26 11:20:29.618292905 -0600
+@@ -82,6 +82,8 @@
+         dcomp_unlock();
+         if (target->back_bitmap)
+             DeleteObject(target->back_bitmap);
++        if (target->layer_bitmap) DeleteObject(target->layer_bitmap);
++        free(target->layer_shown);
+         IDCompositionDevice_Release(target->device);
+         if (target->root)
+         {

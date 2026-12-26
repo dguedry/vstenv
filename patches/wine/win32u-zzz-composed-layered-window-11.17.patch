@@ -1,0 +1,93 @@
+--- a/dlls/win32u/ntuser_private.h	2026-12-26 11:20:29.614427104 -0600
++++ b/dlls/win32u/ntuser_private.h	2026-12-26 11:20:29.623359588 -0600
+@@ -82,6 +82,7 @@
+ #define WIN_CHILDREN_MOVED        0x0040 /* children may have moved, ignore stored positions */
+ #define WIN_HAS_IME_WIN           0x0080 /* the window has been registered with imm32 */
+ #define WIN_IS_IN_ACTIVATION      0x0100 /* the window is in an activation process */
++#define WIN_COMPOSED_LAYER        0x0200 /* layered window whose picture, with alpha, comes from dcomp */
+ 
+ #define WND_OTHER_PROCESS ((WND *)1)  /* returned by get_win_ptr on unknown window handles */
+ #define WND_DESKTOP       ((WND *)2)  /* returned by get_win_ptr on the desktop window */
+--- a/dlls/win32u/window.c	2026-12-26 11:20:29.614817066 -0600
++++ b/dlls/win32u/window.c	2026-12-26 11:20:29.623191092 -0600
+@@ -1634,7 +1634,11 @@
+         }
+     }
+ 
+-    if (offset == GWL_EXSTYLE && ((style.styleOld ^ style.styleNew) & WS_EX_LAYERED)) layered = TRUE;
++    if (offset == GWL_EXSTYLE && ((style.styleOld ^ style.styleNew) & WS_EX_LAYERED))
++    {
++        layered = TRUE;
++        win->flags &= ~WIN_COMPOSED_LAYER;
++    }
+     if ((offset == GWL_STYLE && ((style.styleOld ^ style.styleNew) & WS_VISIBLE)) || layered)
+     {
+         made_visible = (win->dwStyle & WS_VISIBLE) != 0;
+@@ -2720,6 +2724,23 @@
+ 
+     if (ret)
+     {
++        WND *win = get_win_ptr( hwnd );
++        BOOL composed = FALSE;
++
++        if (win && win != WND_DESKTOP && win != WND_OTHER_PROCESS)
++        {
++            if (flags & LWA_COLORKEY) win->flags &= ~WIN_COMPOSED_LAYER;
++            composed = !!(win->flags & WIN_COMPOSED_LAYER);
++            release_win_ptr( win );
++        }
++        /* only the opacity changes: the driver would replace the surface with an opaque one,
++         * and the window would be black until dcomp's next frame */
++        if (composed)
++        {
++            user_driver->pUpdateLayeredWindow( hwnd, (flags & LWA_ALPHA) ? alpha : 255, ULW_ALPHA );
++            return ret;
++        }
++
+         user_driver->pSetLayeredWindowAttributes( hwnd, key, alpha, flags );
+         update_window_state( hwnd );
+     }
+@@ -2727,6 +2748,8 @@
+     return ret;
+ }
+ 
++#define ULW_WINE_COMPOSED 0x80000000  /* dcomp.dll: see NtUserUpdateLayeredWindow */
++
+ /*****************************************************************************
+  *           UpdateLayeredWindow (win32u.@)
+  */
+@@ -2742,9 +2765,15 @@
+     SIZE offset;
+     BOOL ret = FALSE;
+ 
++    /* dcomp's compositor gives a window its picture with alpha whatever opacity the program set
++     * with SetLayeredWindowAttributes: on Windows the two go together, only a program's own
++     * UpdateLayeredWindow is refused then */
++    BOOL composed = !!(flags & ULW_WINE_COMPOSED);
++
++    flags &= ~ULW_WINE_COMPOSED;
+     if (flags & ~(ULW_COLORKEY | ULW_ALPHA | ULW_OPAQUE | ULW_EX_NORESIZE) ||
+         !(get_window_long( hwnd, GWL_EXSTYLE ) & WS_EX_LAYERED) ||
+-        NtUserGetLayeredWindowAttributes( hwnd, NULL, NULL, NULL ))
++        (!composed && NtUserGetLayeredWindowAttributes( hwnd, NULL, NULL, NULL )))
+     {
+         RtlSetLastWin32Error( ERROR_INVALID_PARAMETER );
+         return FALSE;
+@@ -2826,6 +2855,17 @@
+         if (!(flags & ULW_COLORKEY)) key = CLR_INVALID;
+         window_surface_set_layered( surface, key, -1, 0xff000000 );
+ 
++        if (composed && ret)
++        {
++            WND *win = get_win_ptr( hwnd );
++
++            if (win && win != WND_DESKTOP && win != WND_OTHER_PROCESS)
++            {
++                win->flags |= WIN_COMPOSED_LAYER;
++                release_win_ptr( win );
++            }
++        }
++
+         user_driver->pUpdateLayeredWindow( hwnd, source_alpha, flags );
+         window_surface_flush( surface );
+     }

@@ -430,6 +430,17 @@
       "status": "fixed",
       "fixed_in": "0.1.323",
       "note": "FL Studio's MIDI settings listed \"PipeWire-System\" and \"PipeWire-RT-Event\" inputs that failed with \"The driver was not enabled\". They are PipeWire's own ports, which no program can connect to. Since 0.1.323 Wine leaves them out, so only usable MIDI devices are listed; a plugged-in keyboard shows as before."
+    },
+    {
+      "names": [
+        "Komplete Kontrol"
+      ],
+      "formats": [
+        "App"
+      ],
+      "status": "fixed",
+      "fixed_in": "0.1.327",
+      "note": "In Komplete Kontrol 3, choosing another plugin covered the whole screen with a black window, with only the menu showing. The menu sits in a see-through window the size of the screen, and Wine drew the see-through part black. Since 0.1.327 it stays see-through: the menus open over Komplete Kontrol and a click beside them closes them. Wine fixes are put in when VST Environment opens after the update, or after a program from the app menu closes."
     }
   ]
 }

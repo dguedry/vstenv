@@ -1796,3 +1796,34 @@ is the one input and output, and it opens and reopens.
 The unix half (winealsa.so) is the part rebuilt, so the second configure in the
 build script no longer passes `--without-alsa` and needs libasound2-dev.
 Upstream master lists ports the same way as 11.17 (checked 2026-12-25).
+
+## dcomp-zzzzzzz-layered-window-alpha-<version>.patch, win32u-zzz-composed-layered-window-<version>.patch
+
+Komplete Kontrol 3 (Qt 6.8): choosing another plugin covered the screen with a
+black window, only the menu showing. Its menus are Qt Quick popups in a layered
+window the size of the screen (WS_POPUP, WS_EX_LAYERED | WS_EX_TOPMOST |
+WS_EX_TOOLWINDOW) with a premultiplied composition swapchain. On Windows the
+desktop shows wherever that picture is clear. Our compositor blended the picture
+onto the window with GDI; the window has no alpha of its own then, so the clear
+part came out black.
+
+dcomp: such a window (layered, top-level, no frame, first drawing visual a
+premultiplied swapchain, no colour key) gets its frame composed over nothing and
+handed over with UpdateLayeredWindowIndirect. Only a changed frame is sent, and
+one in fifteen ticks in any case. While hidden it is given a clear frame once, so
+it does not come up with an old picture. Other windows take the old path. Also: a
+display that reports a refresh rate of 0 or 1 ("default") counts as 60 Hz; 1 made
+the compositor draw once a second (Xvfb).
+
+win32u: Wine refuses UpdateLayeredWindow while SetLayeredWindowAttributes is in
+force, as Windows does for a program's own call; Qt sets an opacity with it, so
+dcomp passes a private flag (0x80000000) that skips the refusal. A window that
+took such a frame keeps its surface when the opacity changes: the driver replaced
+it with an opaque one, black until the next frame. The two patches belong
+together; dcomp falls back to the old path if win32u refuses.
+
+Tested in a scratch setup with Komplete Kontrol 3.5.5, with and without a
+compositing window manager: before, the "+" menu blacked out the screen; after, the
+menu, its submenus and the Preferences drop-downs show over the window, a click
+outside closes them, Dexed loads from the menu, and reopening eight times, filmed
+at 60 frames a second, showed no black frame. Upstream's dcomp is a stub.
