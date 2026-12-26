@@ -198,3 +198,26 @@ def maximized(win: int) -> bool | None:
         if x is None: return None
         state = x.cardinals(win, "_NET_WM_STATE") or []
         return bool({x.atom("_NET_WM_STATE_MAXIMIZED_VERT"), x.atom("_NET_WM_STATE_MAXIMIZED_HORZ")} & set(state))
+
+
+def screen_areas() -> tuple[tuple[int, int, int, int], tuple[int, int, int, int]] | None:
+    """(the whole screen, the part the panels leave free) as (x, y, width, height);
+    the free part is the whole screen when the window manager does not say. None
+    when the display cannot be read."""
+    with _Display() as x:
+        if x is None: return None
+        root = x.lib.XDefaultRootWindow(x.d)
+        a = _Attributes()
+        if not x.lib.XGetWindowAttributes(x.d, root, ctypes.byref(a)): return None
+        whole = (0, 0, a.width, a.height)
+        wa = x.cardinals(root, "_NET_WORKAREA") or []
+        free = tuple(int(v) for v in wa[:4]) if len(wa) >= 4 and wa[2] and wa[3] else whole
+        return whole, free
+
+
+def move(win: int, left: int, top: int) -> bool:
+    """Ask the window manager to move a window, keeping its size (_NET_MOVERESIZE_WINDOW).
+    Wine follows such a move even while the window is disabled by a dialog, which it does
+    not do for a maximize request."""
+    with _Display() as x:
+        return bool(x and x.message(win, "_NET_MOVERESIZE_WINDOW", (1 << 8) | (1 << 9) | (2 << 12), left, top, 0, 0))

@@ -56,6 +56,50 @@ def resync_if_maximized(win: str, sh=host.sh) -> bool:
     return True
 
 
+OFFSCREEN_WATCH = 60.0   # seconds after the first window during which a window that opens off the screen is moved back
+                         # (FL Studio's main window comes about 30 s after its splash screen)
+SLACK = 8                # pixels a window may stick out (shadows, rounding) before it counts as off the screen
+
+def into_view(win: dict, whole, free) -> tuple[int, int] | None:
+    """Where to move a window so that it is on the screen, or None when it is fine
+    where it is. FL Studio 2026 (2026-12-25) remembered a 1920x1080 window at
+    35,189 on a 1920x1080 screen -- Cinnamon had placed it there once, as a new
+    window too tall for the space above the panel -- and every start put its own
+    minimize/restore/close buttons, drawn at the top right, off the screen, with no
+    window-manager frame to fall back on. Only ordinary windows that stick out past
+    the edge of the whole screen count; full-screen, maximized and hidden ones are
+    the window manager's business. The window keeps its size: its top-left corner
+    goes where as much of it as possible fits in the free area, and never above or
+    left of it, so its title bar and buttons can be reached."""
+    if not win.get("mapped") or win.get("override_redirect"): return None
+    if set(win.get("type") or ["normal"]) - {"normal", "dialog"}: return None
+    if {"fullscreen", "maximized_vert", "maximized_horz", "hidden"} & set(win.get("state") or []): return None
+    x, y, w, h = win["x"], win["y"], win["width"], win["height"]
+    wx, wy, ww, wh = whole
+    if x >= wx - SLACK and y >= wy - SLACK and x + w <= wx + ww + SLACK and y + h <= wy + wh + SLACK: return None
+    fx, fy, fw, fh = free
+    nx = max(fx, min(x, fx + fw - w)); ny = max(fy, min(y, fy + fh - h))
+    return None if (nx, ny) == (x, y) else (nx, ny)
+
+
+def bring_into_view(pids, describe=None, areas=None, move=None, watch=OFFSCREEN_WATCH,
+                    sleep=time.sleep, now=time.monotonic) -> list[int]:
+    """For a while after the program's first window, move any of its windows that
+    opens (partly) off the screen back onto it, each window once. Returns the ids moved."""
+    from . import xwin
+    describe = describe or xwin.describe_windows; areas = areas or xwin.screen_areas; move = move or xwin.move
+    done: list[int] = []; t0 = now()
+    while True:
+        a = areas(); wins = describe(pids()) if a else None
+        if not a or wins is None: return done
+        for win in wins:
+            if win["id"] in done: continue
+            to = into_view(win, *a)
+            if to is not None and move(win["id"], *to): done.append(win["id"])
+        if now() - t0 >= watch: return done
+        sleep(1.5)
+
+
 RAISE_WAIT = 6.0    # seconds for a second copy to show its own window before the running one is raised
 
 def running_pids(p, exe_names) -> set[int]:
@@ -174,7 +218,12 @@ def watch_and_resync(p, exe_names, windowed=None, windows_of=None, before: set[i
                 # its maximized state made a second Cubase window flicker the first
                 for win in windows_of(pids() - set(before or ())): resync_if_maximized(win)
                 threading.Thread(target=register_new_services, args=(p, pids), daemon=True, name="service-watch").start()
+                into_view = threading.Thread(target=bring_into_view, args=(lambda: pids() - set(before or ()),),
+                                             daemon=True, name="into-view")
+                into_view.start()
                 hand_over_new_schemes(p, pids)
+                # `vstenv run` (the menu entries) waits for this thread only: a daemon thread it does not wait for dies with it
+                into_view.join()
         except Exception: pass
     t = threading.Thread(target=work, daemon=True, name="window-watch")
     t.start(); return t
