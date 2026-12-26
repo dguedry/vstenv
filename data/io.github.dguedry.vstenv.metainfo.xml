@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.324" date="2026-12-26">
+      <description>
+        <p>Restart Wine where it is needed: a banner on every page when the Wine session is on another screen or opens no windows</p>
+      </description>
+    </release>
     <release version="0.1.323" date="2026-12-26">
       <description>
         <p>MIDI ports no program can connect to are no longer listed (PipeWire's own inputs failed in FL Studio with "the driver was not enabled")</p>
