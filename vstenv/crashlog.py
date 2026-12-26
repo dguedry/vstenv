@@ -41,6 +41,7 @@ MAX_LOG = 20_000_000                 # a program repeating one error must not fi
 KEEP = 2_000_000                     # what stays of a log that reached it: the end
 
 # A Windows exit code reaches Linux as its last byte; these are worth a word.
+GONE = "wine: failed to open"      # Wine, when the .exe it is asked to start does not exist
 EXIT_WORDS = {5: "what a crash ends with", 53: "a DLL it needs is missing", 57: "a DLL lacks a function it needs",
               66: "a DLL failed to start"}
 
@@ -84,6 +85,11 @@ def watch(proc, out, sleep=time.sleep, now=time.monotonic) -> threading.Thread:
                     out.write(b"== (the start of this log was dropped: it grew too long)\n" + tail); out.flush()
             rc = proc.returncode
             word = EXIT_WORDS.get(rc)
+            if rc == 53:           # 53 is also what Wine ends with when the .exe itself is not there
+                try:
+                    out.seek(max(0, os.fstat(out.fileno()).st_size - 4096))
+                    if GONE.encode() in out.read(): word = "its program file is not there: moved or removed"
+                except (OSError, ValueError): pass
             out.write(f"== ended after {now() - t0:.0f} s, exit code {rc}{f' ({word})' if word else ''}\n".encode()); out.flush()
         except (OSError, ValueError): pass
         finally:

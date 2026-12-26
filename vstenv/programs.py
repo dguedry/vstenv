@@ -257,6 +257,53 @@ def find_exe(p: Prefix, install_dir: str) -> str:
     best = max(cands, key=lambda e: e.stat().st_size)
     return install_dir.rstrip("\\") + "\\" + best.name
 
+def _host_file(p: Prefix, winpath: str) -> Path | None:
+    """The file a Windows path names, found the way Windows would, ignoring case
+    (a shortcut may say "Program Files (x86)\\Arturia" for a folder Linux has as
+    "ARTURIA"). None when it is not there."""
+    f = p.to_host(winpath)
+    if f.is_file(): return f
+    parts = winpath.replace("/", "\\").split("\\")
+    if len(parts) < 2 or not re.match(r"^[A-Za-z]:$", parts[0]): return None
+    cur = p.to_host(parts[0] + "\\")
+    for part in [x for x in parts[1:] if x]:
+        try: hit = next((c for c in cur.iterdir() if c.name.lower() == part.lower()), None)
+        except OSError: return None
+        if hit is None: return None
+        cur = hit
+    return cur if cur.is_file() else None
+
+def launcher_present(p: Prefix, prog: Program) -> bool:
+    """Is the program's launcher on disk? If its shortcut or record points at a
+    file that is gone, look where it may have moved -- the other Program Files
+    folder, or its install folder -- and take that (prog.exe and workdir change).
+    False when it is nowhere: the program was moved or removed, and starting it
+    would only end in Wine's "failed to open" (exit 53, which read as "a DLL it
+    needs is missing": Arturia MIDI Control Center, 2026-12-26)."""
+    exe = prog.exe or ""
+    # Only C: is looked at: a bare name or Wine's own is found by Wine, and another
+    # drive (Z: is the host's /) may be out of this sandbox's sight or unplugged
+    if not re.match(r"^c:\\", exe, re.I) or re.match(r"^c:\\windows\\", exe, re.I): return True
+    if _host_file(p, exe) is not None: return True
+    alts = []
+    for a, b in (("\\program files (x86)\\", "\\Program Files\\"), ("\\program files\\", "\\Program Files (x86)\\")):
+        i = exe.lower().find(a)
+        if i >= 0: alts.append(exe[:i] + b + exe[i + len(a):]); break
+    if prog.install_dir:
+        found = find_exe(p, prog.install_dir)
+        if found and found.rsplit("\\", 1)[-1].lower() == exe.rsplit("\\", 1)[-1].lower(): alts.append(found)
+    for alt in alts:
+        if _host_file(p, alt) is not None:
+            old_dir = _win_parent(exe)
+            prog.exe = alt
+            if not prog.workdir or prog.workdir.rstrip("\\").lower() == old_dir.rstrip("\\").lower(): prog.workdir = _win_parent(alt)
+            return True
+    return False
+
+def gone_words(prog: Program) -> str:
+    return (f"{prog.name} is no longer where its menu entry points ({prog.exe}): it was moved or removed. "
+            f"Install it again, then open it from VST Environment's Programs page.")
+
 # One refresh of the GUI asks for this list several times: the Plugins page, the
 # Programs page, and dcomp.program_exes() which walks it to read import tables.
 # Each build reads the registry and the Start Menu (about two seconds), so the
@@ -429,6 +476,7 @@ def run(p: Prefix, prog: Program, reporter=None):
     why = v.cannot_run(p, prog) if v is not None else None
     if why: raise RuntimeError(f"{prog.name} cannot run here: {why}")
     if not prog.exe: raise RuntimeError(f"{prog.name} has no known launcher (only an uninstaller)")
+    if not launcher_present(p, prog): raise RuntimeError(gone_words(prog))
     if prog.install_dir: quirks.apply(p, prog.name, prog.install_dir, r)
     try: fmx.apply_if_fmx(p, p.to_host(prog.exe), r)      # a FireMonkey GUI draws right only with GDI+
     except Exception: pass

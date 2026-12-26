@@ -339,6 +339,11 @@ class MergeSlashStyleTest(unittest.TestCase):
 class WatchProgramThreadTest(unittest.TestCase):
     """run() hands the live program to a vendor that observes it (watch_program)
     on a thread the caller can join -- and only to a vendor that overrides it."""
+    def setUp(self):
+        from unittest import mock
+        m = mock.patch.object(programs, "launcher_present", lambda p, x: True)   # the .exe files are not made here
+        m.start(); self.addCleanup(m.stop)
+
     def test_watcher_started_and_attached_only_when_overridden(self):
         import tempfile, threading
         from unittest import mock

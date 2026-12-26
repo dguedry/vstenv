@@ -419,7 +419,11 @@ def cmd_run(a):
     prog = programs.find(p, a.name)
     if _wine_needs_restart(p, prog.name): sys.exit(1)
     try: proc = programs.run(p, prog, r)
-    except RuntimeError as e: sys.exit(str(e))
+    except RuntimeError as e:
+        if not sys.stdin.isatty():             # a desktop-menu launch: nobody reads stderr
+            from . import host
+            host.notify(f"{prog.name} was not opened", str(e))
+        sys.exit(str(e))
     if a.wait:
         proc.wait(); setup.after_change(p, r)           # the program may have installed plugins
     elif getattr(proc, "vstenv_watch", None) is not None:

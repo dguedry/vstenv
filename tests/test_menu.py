@@ -17,7 +17,8 @@ class MenuTest(unittest.TestCase):
                       Program(name="Amp \"Live\" 2", publisher="Someone", exe=r"C:\Program Files\K\amp.exe")]
         self.patches = [mock.patch.object(menu, "APPS", self.apps), mock.patch.object(menu, "ICONS", self.icons),
                         mock.patch.object(programs, "installed", lambda p: list(self.progs)),
-                        mock.patch.object(menu.host, "which", return_value=None)]
+                        mock.patch.object(menu.host, "which", return_value=None),
+                        mock.patch.object(programs, "launcher_present", lambda p, x: True)]   # the .exe files are not made here
         for x in self.patches: x.start()
 
     def tearDown(self):

@@ -146,12 +146,18 @@ def options(tech: str, exit_code: int | None = None, log_text: str = "") -> list
 _MISSING_DLL = re.compile(r"Library (\S+?\.dll) \(which is needed by", re.I)
 
 
+# Wine's words when the .exe a launch names does not exist (exit 53, as for a missing DLL)
+GONE = "wine: failed to open"
+
+
 def diagnose(tech: str, exit_code: int | None, log_text: str) -> list[str]:
     """What the exit code and Wine's output say, in plain words. Empty when
     nothing recognisable is there."""
     out = []
     m = _MISSING_DLL.search(log_text or "")
-    if m or exit_code in (53, 0xC0000135, -1073741515):
+    if GONE in (log_text or ""):               # the same exit code, but the file itself is not there
+        out.append("It could not start: the program file is not there (it was moved or removed). Install it again.")
+    elif m or exit_code in (53, 0xC0000135, -1073741515):
         out.append(f"It could not start: a DLL it needs is missing" + (f" ({m.group(1)})" if m else "") +
                    ". A 32-bit program needs the 32-bit copy; re-running setup installs what the app knows about.")
     if "Unknown exception caught" in (log_text or ""):

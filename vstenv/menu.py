@@ -126,7 +126,8 @@ def sync(p: Prefix, reporter=None) -> dict:
     # No shortcut for a vendor manager/installer: it has to run through the app so
     # its launch fixes apply (a raw shortcut would start it without them).
     progs = [x for x in programs.installed(p) if x.runnable and not vendors.run_through_app(x)
-             and "webview2 runtime" not in x.name.lower()]          # Microsoft plumbing, not a user app
+             and "webview2 runtime" not in x.name.lower()          # Microsoft plumbing, not a user app
+             and programs.launcher_present(p, x)]      # a moved launcher is followed; a removed one loses its entry
     want = {desktop_path(x.name): x for x in progs}
     written = removed = 0
     try:
