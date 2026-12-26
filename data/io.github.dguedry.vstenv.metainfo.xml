@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.327" date="2026-12-26">
+      <description>
+        <p>Komplete Kontrol 3: choosing a plugin no longer covers the screen with a black window</p>
+      </description>
+    </release>
     <release version="0.1.326" date="2026-12-26">
       <description>
         <p>"Still foreign: ntdll.dll" after an update: the prefix's copy from an older fixes release is replaced</p>
