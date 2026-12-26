@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.323" date="2026-12-26">
+      <description>
+        <p>MIDI ports no program can connect to are no longer listed (PipeWire's own inputs failed in FL Studio with "the driver was not enabled")</p>
+      </description>
+    </release>
     <release version="0.1.322" date="2026-12-26">
       <description>
         <p>Windows that open partly off the screen are moved back onto it (FL Studio's own buttons were unreachable)</p>
