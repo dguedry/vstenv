@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.328" date="2026-12-26">
+      <description>
+        <p>Serum 2: the wavetable editor no longer freezes the DAW, see-through fills are see-through (#57)</p>
+      </description>
+    </release>
     <release version="0.1.327" date="2026-12-26">
       <description>
         <p>Komplete Kontrol 3: choosing a plugin no longer covers the screen with a black window</p>
