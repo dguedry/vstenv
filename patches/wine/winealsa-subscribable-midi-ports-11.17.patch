@@ -1,0 +1,38 @@
+--- a/dlls/winealsa.drv/alsamidi.c
++++ b/dlls/winealsa.drv/alsamidi.c
+@@ -289,7 +289,9 @@
+     struct midi_dest *dest;
+     struct midi_src *src;
+ 
+-    if (cap & SND_SEQ_PORT_CAP_WRITE) {
++    /* A port that refuses subscriptions cannot be connected to (PipeWire's own
++     * system and RT-event ports); listing it only gives an error on open. */
++    if ((cap & (SND_SEQ_PORT_CAP_WRITE | SND_SEQ_PORT_CAP_SUBS_WRITE)) == (SND_SEQ_PORT_CAP_WRITE | SND_SEQ_PORT_CAP_SUBS_WRITE)) {
+         TRACE("OUT (%d:%s:%s:%d:%s:%x)\n",snd_seq_client_info_get_client(cinfo),
+               snd_seq_client_info_get_name(cinfo),
+               snd_seq_client_info_get_type(cinfo) == SND_SEQ_USER_CLIENT ? "user" : "kernel",
+@@ -364,7 +366,7 @@
+ 
+         num_dests++;
+     }
+-    if (cap & SND_SEQ_PORT_CAP_READ) {
++    if ((cap & (SND_SEQ_PORT_CAP_READ | SND_SEQ_PORT_CAP_SUBS_READ)) == (SND_SEQ_PORT_CAP_READ | SND_SEQ_PORT_CAP_SUBS_READ)) {
+         TRACE("IN  (%d:%s:%s:%d:%s:%x)\n",snd_seq_client_info_get_client(cinfo),
+               snd_seq_client_info_get_name(cinfo),
+               snd_seq_client_info_get_type(cinfo) == SND_SEQ_USER_CLIENT ? "user" : "kernel",
+@@ -1180,7 +1182,15 @@
+     ret = snd_seq_connect_from(midi_seq, port_in, src->addr.client, src->addr.port);
+     seq_unlock();
+     if (ret < 0)
++    {
++        WARN("Could not connect %d:%d to input port %d: %s\n", src->addr.client, src->addr.port,
++             port_in, snd_strerror(ret));
++        /* Leave the device closed, or every later open says it is already allocated. */
++        memset(&src->midiDesc, 0, sizeof(src->midiDesc));
++        src->seq = NULL;
++        seq_close();
+         return MMSYSERR_NOTENABLED;
++    }
+ 
+     TRACE("Input port :%d connected %d:%d\n", port_in, src->addr.client, src->addr.port);
+ 

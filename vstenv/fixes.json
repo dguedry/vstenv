@@ -418,6 +418,18 @@
       "status": "fixed",
       "fixed_in": "0.1.322",
       "note": "FL Studio could open with its window partly off the screen, so its own minimize, restore and close buttons at the top right could not be reached (it draws no window-manager title bar). Since 0.1.322 a program window that opens partly off the screen is moved back onto it. After that, FL's middle button or Alt+Enter fits it to the screen."
+    },
+    {
+      "names": [
+        "FL Studio 2026",
+        "FL Studio"
+      ],
+      "formats": [
+        "App"
+      ],
+      "status": "fixed",
+      "fixed_in": "0.1.323",
+      "note": "FL Studio's MIDI settings listed \"PipeWire-System\" and \"PipeWire-RT-Event\" inputs that failed with \"The driver was not enabled\". They are PipeWire's own ports, which no program can connect to. Since 0.1.323 Wine leaves them out, so only usable MIDI devices are listed; a plugged-in keyboard shows as before."
     }
   ]
 }

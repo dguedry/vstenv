@@ -1769,3 +1769,30 @@ Tested in a scratch setup with FL Studio 2026.2.3: before, the error above;
 with this crypt32.dll, both of its checks (FL64.exe, FLEngine_x64.dll) return 0
 and FL Studio opens. Also built for 32-bit, as 32-bit installers check
 signatures the same way.
+
+## winealsa-subscribable-midi-ports-<version>.patch
+
+FL Studio 2026 showed "The driver was not enabled" for two MIDI inputs,
+"PipeWire-System - input" and "PipeWire-RT-Event - input". PipeWire's own ALSA
+sequencer ports have the READ and WRITE capabilities but not SUBS_READ or
+SUBS_WRITE: nobody else may connect to them. Wine's `port_add` lists any port
+with READ as an input and any with WRITE as an output, so `midi_in_open` then
+failed in `snd_seq_connect_from` (MMSYSERR_NOTENABLED). An output to such a port
+opened, but Wine sends only to subscribers, so it never delivered anything. The
+same is true of JUCE programs' own receive ports (StageRig's), which have WRITE
+without SUBS_WRITE.
+
+The patch lists an input only with READ and SUBS_READ, an output only with
+WRITE and SUBS_WRITE (what `aconnect -i` / `aconnect -o` show). It also undoes
+a failed input open: Wine left `midiDesc` set, so every later open of that
+input said MMSYSERR_ALLOCATED, until the program was restarted.
+
+Hardware MIDI ports (kernel clients) and Midi Through have all four bits and
+are listed as before. Checked with a winmm test program in a scratch setup on
+PipeWire: before, inputs PipeWire-System and PipeWire-RT-Event failed to open
+(3, then 4 on the second try) and five outputs were listed; after, Midi Through
+is the one input and output, and it opens and reopens.
+
+The unix half (winealsa.so) is the part rebuilt, so the second configure in the
+build script no longer passes `--without-alsa` and needs libasound2-dev.
+Upstream master lists ports the same way as 11.17 (checked 2026-12-25).

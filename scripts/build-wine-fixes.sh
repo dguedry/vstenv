@@ -42,7 +42,9 @@ MODULES=(wbemprox.dll crypt32.dll d2d1.dll dwrite.dll sensapi.dll dcomp.dll adva
 # and fontconfig, or the rebuilt library has no fonts.
 # opengl32.so is opengl32's unix half: single-buffered OpenGL windows (FluxCenter) were black.
 # ntdll.so is the core of Wine's unix side: a D16 plugin host reads real file creation dates from it (#53).
-UNIX_MODULES=(winex11.so nsiproxy.so win32u.so opengl32.so ntdll.so)
+# winealsa.so is the ALSA driver's unix half: it lists MIDI ports, and must leave out ports that
+# cannot be connected to (PipeWire's own), or programs show "the driver was not enabled".
+UNIX_MODULES=(winex11.so nsiproxy.so win32u.so opengl32.so ntdll.so winealsa.so)
 # Where each is built: a graphics driver in dlls/<name>.drv, a kernel driver's unix half in dlls/<name>.sys.
 unix_module_path() { case "$1" in nsiproxy.so) echo "dlls/nsiproxy.sys/$1";; win32u.so) echo "dlls/win32u/$1";; opengl32.so) echo "dlls/opengl32/$1";; ntdll.so) echo "dlls/ntdll/$1";; *) echo "dlls/${1%.so}.drv/$1";; esac; }
 # WINE_FIXES_WORK=<dir> keeps the patched tree (unstripped DLL for symbols).
@@ -95,7 +97,7 @@ echo "== configure again, with X/OpenGL/Vulkan, for the unix libraries"
 # has none), and every wait then costs a round trip through the server. The header is vendored.
 # linux/userfaultfd.h: the pinned build was made without it. With it ntdll.so tracks written memory
 # through the kernel (write watches), a change for every program that nobody asked for.
-ac_cv_header_linux_userfaultfd_h=no CPPFLAGS="-I$HERE/patches/wine/include" ./configure --enable-win64 --disable-tests --without-alsa --without-pulse \
+ac_cv_header_linux_userfaultfd_h=no CPPFLAGS="-I$HERE/patches/wine/include" ./configure --enable-win64 --disable-tests --without-pulse \
     --without-gstreamer --without-wayland --without-dbus --without-usb --without-udev \
     --without-gnutls --without-krb5 --without-sane --without-gphoto --without-cups --without-netapi \
     --without-opencl --without-pcap --without-pcsclite --without-capi --without-v4l2 --without-oss --without-ffmpeg \
