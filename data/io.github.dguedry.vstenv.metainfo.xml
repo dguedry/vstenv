@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.322" date="2026-12-26">
+      <description>
+        <p>Windows that open partly off the screen are moved back onto it (FL Studio's own buttons were unreachable)</p>
+      </description>
+    </release>
     <release version="0.1.321" date="2026-12-25">
       <description>
         <p>FL Studio 2026 opens: carry Wine's crypt32 signature-order fix; installers that exit oddly after a real install count as installed</p>
