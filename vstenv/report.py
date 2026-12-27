@@ -28,7 +28,35 @@ REDACT = [
      lambda m: m.group(0) if m.group(1) else "<uuid>"),
     (re.compile(r"eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]+"), "<token>"),
     (re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}\b"), "<email>"),
+    (re.compile(r"(\b(?:machine|device|hardware|computer)[ _-]?(?:id|identifier|fingerprint)\b[\"']?[ :=]{1,3}[\"']?)[0-9a-f]{16,}\b", re.I), r"\1<id>"),
 ]
+
+# The person's own name, as programs greet or name whoever is signed in ("Welcome Jane Doe.").
+# A greeting is followed by capitalised words only when it is a name; "Welcome to ..." is not.
+_WORD = r"[^\W\d_a-z][^\W\d_]*(?:['\u2019-][^\W\d_]+)*\.?"
+_NAMED = [
+    re.compile(r"\b(?:[Ww]elcome(?: [Bb]ack)?|WELCOME(?: BACK)?|[Hh]ello),? (?!(?:To|TO|Back|BACK)\b)(" + _WORD + r"(?: " + _WORD + r"){0,3})(?<!\.)"),
+    re.compile(r"\b(?i:signed in as|logged in as|logged in user|licensed to|registered to)[ :=]{1,3}[\"']?(" + _WORD + r"(?: " + _WORD + r"){0,3})(?<!\.)"),
+    re.compile(r"\b(?i:user[ _]?name|full[ _]?name|first[ _]?name|last[ _]?name|account[ _]?name|account[ _]?holder)[\"']?\s?[:=]\s?[\"']?([^\s\"'<>,;][^\"'<>,;\r\n]*)"),
+]
+
+def _real_name() -> str:
+    """The name this login was set up with, when it is a full one ("" for "ubuntu" and the like)."""
+    try:
+        import pwd
+        name = pwd.getpwuid(os.getuid()).pw_gecos.split(",")[0].strip()
+    except (ImportError, KeyError, OSError): return ""
+    return name if " " in name else ""
+
+def _without_names(text: str) -> str:
+    found = {_real_name()}
+    def hide(m):
+        if " " in m[1].strip(): found.add(m[1].strip())
+        return m[0][:m.start(1) - m.start()] + "<name>" + m[0][m.end(1) - m.start():]
+    for rx in _NAMED: text = rx.sub(hide, text)
+    for n in sorted(found - {""}, key=len, reverse=True):          # the same name anywhere else in the log
+        text = re.sub(r"(?i)(?<!\w)" + re.escape(n) + r"(?!\w)", "<name>", text)
+    return text
 
 # A computer named like its distribution says nothing about anybody, and the word is needed in the log
 _PLAIN_NODES = {"ubuntu", "fedora", "debian", "mint", "arch", "archlinux", "linux", "localhost", "cachyos", "manjaro", "zorin",
@@ -46,6 +74,7 @@ def scrub(text: str) -> str:
         text = re.sub(r"(?i)((?:users|home)[\\/]+)" + re.escape(n) + r"(?=[\\/\s\"']|$)", r"\1<user>", text)
         if len(n) >= 4: text = re.sub(r"(?<![A-Za-z0-9])" + re.escape(n) + r"(?![A-Za-z0-9])", "<user>", text)
     for rx, sub in REDACT: text = rx.sub(sub, text)
+    text = _without_names(text)
     node = platform.node().split(".")[0]          # people name computers after themselves
     if len(node) >= 4 and node.lower() not in _PLAIN_NODES:
         text = re.sub(r"(?i)(?<![A-Za-z0-9])" + re.escape(node) + r"(?![A-Za-z0-9])", "<computer>", text)

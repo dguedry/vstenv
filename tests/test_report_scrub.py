@@ -51,5 +51,20 @@ class ScrubTest(unittest.TestCase):
         for keep in ("0024:trace:seh:dispatch_exception code=c0000005 addr=00006FFFFFB50000", "err:module:import_dll Library X.dll (which is needed by L\"C:\\\\a.exe\") not found",
                      "basic initialization1 done", "what? yes: http://x.org/a"): self.assertEqual(self.scrub(keep), keep)
 
+    def test_the_persons_name_goes_when_a_program_greets_them(self):
+        for said, want in (("[License] App activated with a fallback account. Welcome Jane Doe.\nnext", "[License] App activated with a fallback account. Welcome <name>.\nnext"),
+                           ("Welcome back, Zo\u00eb O'Neil-Smith!", "Welcome back, <name>!"),
+                           ("Signed in as Jane Doe", "Signed in as <name>"),
+                           ('{"first_name": "jane", "x": 1}', '{"first_name": "<name>", "x": 1}'),
+                           ("Welcome Jane Doe\nowner JANE DOE ok", "Welcome <name>\nowner <name> ok")):
+            self.assertEqual(self.scrub(said), want)
+        for keep in ("Welcome to Kontakt 8", "Welcome To Kontakt", "welcome screen shown", "Hello node=app-1 heartbeat=20s", "DisplayName=Kontakt 8",
+                     "[Hardware] found: External Effect"): self.assertEqual(self.scrub(keep), keep)
+
+    def test_the_name_of_the_login_and_the_machine_identifier_go(self):
+        with mock.patch.object(report, "_real_name", lambda: "Jane Doe"):
+            self.assertEqual(self.scrub("project by jane doe, 2026"), "project by <name>, 2026")
+        self.assertEqual(self.scrub("[Hardware] Machine identifier " + "ab12" * 16), "[Hardware] Machine identifier <id>")
+
 
 if __name__ == "__main__": unittest.main()
