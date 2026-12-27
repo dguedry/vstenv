@@ -139,6 +139,12 @@ class MinimalAudio(Vendor):
         from ... import yabridge
         return [(bundle, yabridge.HIDE_WINE_VERSION) for bundle in plugins(p)]
 
+    def owns_exe(self, exe):
+        """Current's setup leaves only a shortcut, no uninstall record and so no publisher:
+        its launches got no launch_env, and its window stayed grey (reported on 0.1.320)."""
+        root = "c:\\" + str(PRODUCTS_DIR).replace("/", "\\").lower() + "\\"
+        return exe.replace("/", "\\").lower().startswith(root)
+
     def launch_env(self, p, prog):
         """The standalone apps (Current, Squash...) are the same JUCE 8.0.13+ code as
         the plugins and show the same empty gray card when they find Wine: hide it

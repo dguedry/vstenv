@@ -129,6 +129,11 @@ class Vendor:
     def is_manager_program(self, prog: "Program") -> bool:
         return bool(self.manager_name) and prog.name.lower() == self.manager_name.lower()
 
+    def owns_exe(self, exe: str) -> bool:
+        """Whether a program is this vendor's by where it is installed (a Windows path): for
+        setups that write no uninstall record, so that nothing names their publisher."""
+        return False
+
     # -- the prefix ------------------------------------------------------------------
     def prepare(self, p: "Prefix", r: "Reporter | None" = None):
         """Prefix-level things this vendor's software needs; idempotent. Runs at setup after the core."""
@@ -316,6 +321,7 @@ def for_program(prog: "Program") -> Vendor | None:
     for v in all():
         if prog.publisher and v.publisher.search(prog.publisher): return v
         if prog.name.lower().startswith(v.name.lower() + " "): return v
+        if prog.exe and v.owns_exe(prog.exe): return v
     return None
 
 def can_remove(v: Vendor) -> bool:

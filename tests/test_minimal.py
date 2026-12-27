@@ -173,6 +173,32 @@ class InventoryTest(unittest.TestCase):
                 self.assertEqual(hub_env, {"WINE_HIDE_WINE_VERSION_FOR": "C:\\Program Files\\Minimal\\;Current.exe"})
                 self.assertEqual(self.v.launch_env(p, prog(r"C:\Program Files\Minimal\Gone\Gone.exe")), {})
 
+    def test_a_standalone_app_known_only_by_its_shortcut_is_minimals(self):
+        """Current's setup writes no uninstall record: no publisher, only a shortcut."""
+        from vstenv import vendors
+        from vstenv.programs import Program
+        def of(exe): return vendors.for_program(Program(name="Current", exe=exe, sources=["shortcut"]))
+        self.assertEqual(of(r"C:\Program Files\Minimal\Current\Current.exe").id, "minimal")
+        self.assertIsNone(of(r"C:\Program Files\Minimalist\Current.exe"))
+        self.assertIsNone(of(""))
+
+    def test_starting_current_from_the_app_hides_wine(self):
+        """The whole way, from a shortcut-only program to the process: launch_env alone was
+        tested before, and the launch never asked for it (0.1.318 to 0.1.331)."""
+        from vstenv import launchwait, paths, programs
+        from vstenv.programs import Program
+        with tempfile.TemporaryDirectory() as tmp:
+            p = _prefix(tmp); p.spawn = mock.Mock()
+            app = p.drive_c / "Program Files/Minimal/Current"; app.mkdir(parents=True)
+            (app / "Current.exe").write_bytes(b"MZ x https://api.minimal.audio y")
+            prog = Program(name="Current", exe=r"C:\Program Files\Minimal\Current\Current.exe", sources=["shortcut"])
+            with mock.patch.object(paths, "DATA", Path(tmp)), mock.patch.object(paths, "LOGS", Path(tmp) / "logs"), \
+                 mock.patch("vstenv.webview2.write_dxvk_conf"), mock.patch("vstenv.fmx.apply_if_fmx"), \
+                 mock.patch("vstenv.recipes.drop_impossible_gdi"), mock.patch("vstenv.diag.take_trace", return_value=False), \
+                 mock.patch.object(launchwait, "running_pids", return_value=set()), mock.patch.object(launchwait, "watch_and_resync"):
+                programs.run(p, prog)
+            self.assertEqual(p.spawn.call_args.kwargs["env"], {"WINE_HIDE_WINE_VERSION": "1"})
+
     def test_products_come_from_the_minimal_folder(self):
         with tempfile.TemporaryDirectory() as tmp:
             p = _prefix(tmp)

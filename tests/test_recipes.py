@@ -140,6 +140,18 @@ class ApplyTest(unittest.TestCase):
                 recipes.apply_program(p, "SINE Player.exe", {"rendering": "gdi"}, exe_path=exe)
                 self.assertEqual(p.values[key]["dxgi"], "disabled")
 
+    def test_no_direct3d_is_never_given_to_a_plugin_that_imports_it(self):
+        # Reason Rack Plugin imports d2d1: with d3d11 disabled the DAW could not load it (2026-12-27)
+        with tempfile.TemporaryDirectory() as tmp:
+            p = FakePrefix(tmp); d = Path(tmp) / "VST3"
+            for n in ("Reason Rack Plugin", "Old Synth"):
+                f = d / f"{n}.vst3/Contents/x86_64-win/{n}.vst3"; f.parent.mkdir(parents=True); f.write_bytes(b"MZ")
+                recipes.set_choice(p, "plugins", n, rendering="gdi")
+            with mock.patch("vstenv.yabridge.plugin_dirs", return_value=[d]), \
+                 mock.patch("vstenv.pe.imports", side_effect=lambda f: ["d2d1.dll"] if "Reason" in f.name else ["gdi32.dll"]):
+                self.assertTrue(recipes.plugin_needs_d3d11(p, "Reason Rack Plugin"))
+                self.assertEqual(recipes.plugin_overrides(p), [("Old Synth", "d3d11,dxgi=d")])
+
     def test_window_manager_and_browser_knobs(self):
         with tempfile.TemporaryDirectory() as tmp:
             p = FakePrefix(tmp)

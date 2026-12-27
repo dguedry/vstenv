@@ -381,8 +381,8 @@
         "App"
       ],
       "status": "fixed",
-      "fixed_in": "0.1.318",
-      "note": "Minimal Audio's standalone apps (Current, and the standalone versions of their other plugins) opened with an empty grey box in the middle and nothing to click: they notice they run under Wine and then leave their window empty. Their plugins have been hidden from that check since November; since 0.1.318 the standalone apps are too, when you start them from VST Environment or the app menu, and since 0.1.319 also from Minimal Hub's own Open button. Wine fixes are put in when VST Environment opens after the update, or after a program from the app menu closes."
+      "fixed_in": "0.1.332",
+      "note": "Minimal Audio's standalone apps (Current, and the standalone versions of their other plugins) opened with an empty grey box in the middle and nothing to click: they notice they run under Wine and then leave their window empty. Their plugins have been hidden from that check since November; since 0.1.319 the standalone apps are too when Minimal Hub's Open button starts them, and since 0.1.332 also when you start them from VST Environment or the app menu (0.1.318 was meant to do that, but did not recognise Current when its own installer had put it there). Wine fixes are put in when VST Environment opens after the update, or after a program from the app menu closes."
     },
     {
       "names": [

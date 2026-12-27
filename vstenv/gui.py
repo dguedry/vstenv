@@ -224,7 +224,8 @@ class TroubleshootDialog(Adw.Dialog):
                                                                      if kind == "programs" else " Changes apply the next time your DAW loads the plugin."))
         self.rows = {}
         rendering = dict(_RENDERING_LABELS)
-        if kind == "programs" and recipes.needs_d3d11(exe_path): rendering.pop("gdi")   # it would not start (exit 53)
+        if (recipes.needs_d3d11(exe_path) if kind == "programs" else recipes.plugin_needs_d3d11(win.prefix, key)):
+            rendering.pop("gdi")                      # it would not start (exit 53), or not load in the DAW
         self.rows["rendering"] = self._combo(g, "Direct3D", rendering, recipes.RENDERING_TEXT, eff["rendering"])
         if kind == "plugins":
             self.rows["hide_wine"] = self._combo(g, "Hide Wine from the plugin", _TRI_LABELS, _HIDE_WINE_TEXT, eff["hide_wine"])

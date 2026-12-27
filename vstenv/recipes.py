@@ -447,6 +447,22 @@ def needs_d3d11(exe_path) -> bool:
     except Exception: return False
 
 
+def plugin_needs_d3d11(p: Prefix, name: str) -> bool:
+    """Whether a plugin of this name imports Direct3D 11 (or what loads it) in its import
+    table: with d3d11 and dxgi disabled the DAW cannot load it at all (Reason Rack Plugin,
+    which imports d2d1, 2026-12-27). Matched as the host launcher does, by name in the path."""
+    from . import yabridge
+    want = name.strip("/").lower()
+    if not want: return False
+    try:
+        for d in yabridge.plugin_dirs(p):
+            for f in d.rglob("*"):
+                if f.suffix.lower() in (".vst3", ".clap", ".dll") and want in str(f.relative_to(d)).lower() \
+                   and f.is_file() and needs_d3d11(f): return True
+    except OSError: pass
+    return False
+
+
 def drop_impossible_gdi(p: Prefix, exe_name: str, exe_path, reporter=None) -> bool:
     """Undo "No Direct3D 11" for a program that cannot start without it: forget the
     person's choice (it can only stop the program), take the disabled DLLs out and put
@@ -575,6 +591,7 @@ def plugin_overrides(p: Prefix) -> list[tuple[str, str]]:
     out = []
     for name in sorted(set(mine) | set(theirs)):
         rend = mine.get(name, {}).get("rendering") or theirs.get(name, {}).get("rendering")
+        if rend == "gdi" and plugin_needs_d3d11(p, name): continue      # it would not load: leave it to detection
         if rend and rend != "auto": out.append((name, _PLUGIN_RENDERING[rend]))
     return out
 
