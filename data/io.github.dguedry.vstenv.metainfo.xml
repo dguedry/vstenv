@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.330" date="2026-12-27">
+      <description>
+        <p>Reports no longer carry your name when a program greets you by it, nor its machine identifier</p>
+      </description>
+    </release>
     <release version="0.1.329" date="2026-12-27">
       <description>
         <p>Questions about a problem you reported are asked in the app, no email needed; "does not work" asks one more thing</p>
