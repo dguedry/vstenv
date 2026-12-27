@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.331" date="2026-12-27">
+      <description>
+        <p>Reports from plugins with a space in their name carry their log again; they also say how the window is drawn; one question asks whether a fix worked</p>
+      </description>
+    </release>
     <release version="0.1.330" date="2026-12-27">
       <description>
         <p>Reports no longer carry your name when a program greets you by it, nor its machine identifier</p>
