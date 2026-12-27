@@ -266,6 +266,10 @@ class CompatTest(unittest.TestCase):
         self.assertNotIn("\\", body["note"]); self.assertNotIn("/", body["note"])
         self.assertEqual(body["vendor"], "Maker Inc.")                   # from the plugin's file
         self.assertEqual(compat.my_vote("VST3", "good synth"), {"verdict": "broken", "problem": "other", "v": compat.__version__})
+        compat.vote(self.p, "VST3", "Good Synth", "broken", "licence", f"It shows an error message: no file in {Path.home()} for a@b.org", log_dir=self.logs)
+        self.assertEqual(self.sent[-1][2]["note"], "It shows an error message: no file in ~ for <email>")   # kept for every problem, cleaned
+        compat.vote(self.p, "VST3", "Good Synth", "broken", "crash", log_dir=self.logs)
+        self.assertNotIn("note", self.sent[-1][2])
         compat.vote(self.p, "VST3", "Good Synth", "works")
         self.assertNotIn("problem", self.sent[-1][2])
         self.assertEqual(compat.my_vote("VST3", "Good Synth")["verdict"], "works")

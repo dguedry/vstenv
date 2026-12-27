@@ -488,7 +488,16 @@ Everyone's answers are on the
 [which plugins work](https://stagerig.org/works.html) page, and the Plugins page
 can sort by them.
 
-When you say something is wrong, you can leave your email address. It's
+When you say something is wrong, the app asks one more thing, such as what the
+error message says. You can skip it, but it's often what we need to find the
+cause. If we still need to know more, we can ask in the app: a line at the top
+of the window says there's a question, and you can answer it, say no, or leave it
+for later. Your report and the answer carry a random number, not your name, and
+the app looks for questions only if a problem was reported from your computer.
+Questions and answers are deleted after 180 days. **Health → Ask me about
+problems I reported** turns this off.
+
+You can also leave your email address. It's
 optional: we write once, when there is a fix to try, then delete the address. A
 problem report is only taken from the newest version. If yours is behind, the
 button offers the update first, since the problem may already be fixed.

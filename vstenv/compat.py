@@ -58,6 +58,26 @@ def ask_after(fmt: str) -> int:
     return APP_ASK_AFTER if fmt == "App" else ASK_AFTER
 PROBLEMS = {"no-sound": "No sound", "display": "Its window draws wrong", "licence": "Licence or sign-in fails",
             "crash": "Crashes while in use", "other": "Something else"}
+# One more question per problem, asked beside the log, and never needed to send it. "The licence fails" or "it
+# draws wrong" alone cannot be looked into; which of these it is usually says where to look.
+# {problem: (the question, the answers to pick from, what to type)}
+FOLLOW_UPS = {
+    "no-sound": ("When is there no sound?", ("Never any sound", "It stops after a while", "It crackles or drops out", "Only some presets are silent"),
+                 "Anything else? Which preset?"),
+    "display": ("What does its window look like?", ("Black, white or empty", "Cut off or the wrong size", "Flickers or smears", "It looks right, but clicks or menus do not work"),
+                "Anything else? Which part of it?"),
+    "licence": ("What happens when you sign in or activate?", ("The sign-in page does not open", "It signs in, then asks again", "It says it is not activated", "It shows an error message"),
+                "What does the message say?"),
+    "crash": ("When does it crash?", ("As it opens", "When I click or change something", "While it plays", "When I close it or save"),
+              "What did you do just before?"),
+}
+NOTE_MAX = 200
+
+
+def note_of(picked: str, typed: str) -> str:
+    """The answer to a follow-up as one line: what was picked, then what was typed."""
+    return ": ".join(x for x in (picked.strip(), " ".join(typed.split())) if x)[:NOTE_MAX]
+
 
 _HEADER = re.compile(r"^== (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) pid ")
 _PREPARING = re.compile(r"Preparing to load (VST2|VST3|CLAP) plugin at '(.+)'\s*$")
@@ -1094,7 +1114,9 @@ def vote(p, fmt: str, name: str, verdict: str, problem: str = "", note: str = ""
             "vendor": _clean(vendor, 60), "version": _clean(version, 30)}
     if verdict == "broken":
         body["problem"] = problem
-        if problem == "other": body["note"] = " ".join(note.replace("/", " ").replace("\\", " ").split())[:200]
+        if note.strip():
+            from . import report
+            body["note"] = " ".join(report.scrub(note).replace("/", " ").replace("\\", " ").split())[:NOTE_MAX]
         if verdict == "broken" and log: body["log"] = log[-LOG_LIMIT:]     # crash_log(): only when the person said to send it
         email = email.strip()
         if email:        # "email me when it's fixed": kept by the library for that one mail, then deleted

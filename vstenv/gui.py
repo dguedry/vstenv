@@ -5,7 +5,7 @@ from pathlib import Path
 import gi
 gi.require_version("Gtk", "4.0"); gi.require_version("Adw", "1")
 from gi.repository import Adw, GLib, Gtk, Gio, Gdk, Pango
-from . import __version__, APP_ID, APP_NAME, selfupdate, paths, wine, yabridge, doctor, programs, setup, vendors, menu, runtime, dcomp, unmanaged, recipes, webview2, plugfiles, library, downloadslib, checkin, compat, storenotice, psscripts, winid, devaccess, winefixes, tellothers
+from . import __version__, APP_ID, APP_NAME, selfupdate, paths, wine, yabridge, doctor, programs, setup, vendors, menu, runtime, dcomp, unmanaged, recipes, webview2, plugfiles, library, downloadslib, checkin, compat, storenotice, psscripts, questions, winid, devaccess, winefixes, tellothers
 from .progress import Reporter, OK, FAIL, SKIP, RUN
 from .filtering import Filter
 
@@ -561,6 +561,9 @@ class Window(Adw.ApplicationWindow):
         # Something would not open or load: offer to tell us, on whichever page the person is (compat.failures)
         self.fail_strip, self._fail_label = self._strip("Tell us…", self.tell_failure, self.drop_failure); self._failure = None
         tv.add_top_bar(self.fail_strip)
+        # A question about something reported from here (questions.py), until it is answered or put off
+        self.question_strip, self._question_label = self._strip("Answer…", self.show_question, self.put_off_question); self._question = None
+        tv.add_top_bar(self.question_strip)
         # Tab icons ship with the app (vstenv/icons/README.md): a desktop theme could
         # replace a stock name with one that draws nothing, or lack it altogether.
         Gtk.IconTheme.get_for_display(self.get_display()).add_search_path(str(Path(__file__).parent / "icons"))
@@ -603,13 +606,13 @@ class Window(Adw.ApplicationWindow):
             if first:
                 time.sleep(60)
                 if not checkin.enabled(): return
-            checkin.check_in(); self.show_update_banner(); compat.report(prefix); psscripts.auto_send(prefix)
+            checkin.check_in(); self.show_update_banner(); compat.report(prefix); psscripts.auto_send(prefix); self.look_for_questions()
         threading.Thread(target=counted, daemon=True).start()
         # The one-time screen. Not over a copy that is being brought in; it comes at the next start then
         if compat.should_ask() and incoming is None: GLib.timeout_add(700, lambda: (self.ask_to_share(), False)[1])
         # Left open for days (a rig): ask again when the day turns over
         GLib.timeout_add_seconds(3600, lambda: (threading.Thread(target=lambda: (checkin.check_in(), self.show_update_banner(),
-                                                                                 compat.report(self.prefix), psscripts.auto_send(self.prefix), self.check_feedback()),
+                                                                                 compat.report(self.prefix), psscripts.auto_send(self.prefix), self.check_feedback(), self.look_for_questions()),
                                                                  daemon=True).start(), True)[1])
         threading.Thread(target=self._watch_unbridged, daemon=True, name="unbridged").start()
         self.check_wine_session()
@@ -1857,6 +1860,11 @@ class Window(Adw.ApplicationWindow):
                                                   "Kept for 90 days, and never published.")
         self.logs_switch.set_active(compat.LOGS_ON.exists()); self.logs_switch.set_sensitive(checkin.enabled())
         self.logs_switch.connect("notify::active", lambda sw, *_: self.on_logs_switch()); g.add(self.logs_switch)
+        self.questions_switch = Adw.SwitchRow(title="Ask me about problems I reported",
+                                              subtitle="If we need to know more about a problem reported from this computer, the question is shown in this window. "
+                                                       "You can answer it here or say no. We do not see who you are, and no email address is needed.")
+        self.questions_switch.set_active(not questions.OFF.exists()); self.questions_switch.set_sensitive(checkin.enabled())
+        self.questions_switch.connect("notify::active", lambda sw, *_: self.on_questions_switch()); g.add(self.questions_switch)
         self.scripts_switch = Adw.SwitchRow(title="Send unrecognised scripts to us",
                                             subtitle="Some Windows programs run small PowerShell scripts, and this app carries out the kinds it knows. "
                                                      "This sends us the ones it does not know, so we can add them. Your user name, serials and "
@@ -1879,6 +1887,7 @@ class Window(Adw.ApplicationWindow):
         checkin.set_enabled(self.count_switch.get_active())
         self.compat_switch.set_sensitive(checkin.enabled())          # the plugin report rides on the check
         self.scripts_switch.set_sensitive(checkin.enabled()); self.logs_switch.set_sensitive(checkin.enabled())
+        self.questions_switch.set_sensitive(checkin.enabled())
         threading.Thread(target=lambda: (checkin.check_in(), self.show_update_banner()), daemon=True).start()
     def on_compat_switch(self):
         compat.set_enabled(self.compat_switch.get_active())
@@ -2046,6 +2055,26 @@ class Window(Adw.ApplicationWindow):
         # person can read it first, or not answer, but not ask for help without it. Nothing is sent until they say.
         found = {"log": "", "problem": "", "note": ""}
         step = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, margin_start=10, margin_end=10, margin_top=10, margin_bottom=10)
+        # Between the reason and the log: one more question (compat.FOLLOW_UPS), a step of its own so that Send stays in sight
+        more = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, margin_start=10, margin_end=10, margin_top=10, margin_bottom=10)
+        follow = {"picks": [], "entry": None}
+        def ask_more(problem):
+            """Fill that step; False when this problem has no question. Optional: what is picked or typed goes as the note."""
+            while (w := more.get_first_child()) is not None: more.remove(w)
+            follow.update(picks=[], entry=None)
+            if problem not in compat.FOLLOW_UPS: return False
+            question, picks, hint = compat.FOLLOW_UPS[problem]
+            more.append(Gtk.Label(label=question, xalign=0, wrap=True, max_width_chars=44, css_classes=["heading"]))
+            for t in picks:
+                c = Gtk.CheckButton(label=t, group=follow["picks"][0] if follow["picks"] else None); follow["picks"].append(c); more.append(c)
+            follow["entry"] = Gtk.Entry(placeholder_text=hint, max_length=140); more.append(follow["entry"])
+            follow["entry"].connect("activate", lambda *_: stack.set_visible_child_name("log"))
+            more.append(Gtk.Label(label="This often tells us where to look. You can skip it.", xalign=0, wrap=True, max_width_chars=44, css_classes=["dim-label", "caption"]))
+            go = Gtk.Button(label="Next", css_classes=["suggested-action"], margin_top=6); go.connect("clicked", lambda *_: stack.set_visible_child_name("log")); more.append(go)
+            return True
+        def noted():
+            if follow["entry"] is None: return found["note"]
+            return compat.note_of(next((c.get_label() for c in follow["picks"] if c.get_active()), ""), follow["entry"].get_text())
         step.append(Gtk.Label(label=f"Your answer goes with {name}'s log", xalign=0, css_classes=["heading"]))
         why = Gtk.Label(xalign=0, wrap=True, max_width_chars=44); step.append(why)
         step.append(Gtk.Label(label="Your user name, folders, email addresses and serial numbers are taken out first.",
@@ -2057,7 +2086,7 @@ class Window(Adw.ApplicationWindow):
         step.append(Gtk.Label(label="Optional. We write once, when there is something to try, then delete the address.",
                               xalign=0, wrap=True, max_width_chars=44, css_classes=["dim-label", "caption"]))
         with_log = Gtk.Button(label="Send with the log", css_classes=["suggested-action"])
-        sent = lambda log="": send("broken", found["problem"], found["note"], log=log)
+        sent = lambda log="": send("broken", found["problem"], noted(), log=log)
         with_log.connect("clicked", lambda *_: sent(found["log"])); step.append(with_log)
         see = Gtk.Button(label="See the log first…", css_classes=["flat"])
         see.connect("clicked", lambda *_: (pop.popdown(), self._show_text(f"{name}: the log that would be sent", found["log"],
@@ -2072,7 +2101,7 @@ class Window(Adw.ApplicationWindow):
         behind_now = {}
         upd_go.connect("clicked", lambda *_: (pop.popdown(), self._do_update_first(behind_now)))
         def offer_log(problem, note=""):
-            found.update(problem=problem, note=note)
+            found.update(problem=problem, note=note); asked = ask_more(problem)
             exe = None
             if fmt == "App":                              # a program row's exe, or a store app's launcher
                 exe = (getattr(self, "_prog_vote_exes", {}) or {}).get(name)
@@ -2083,7 +2112,7 @@ class Window(Adw.ApplicationWindow):
                           + ", and the facts we need about this computer (versions of Linux, Wine, graphics and sound, screens, memory and disk space). Without it we cannot "
                           "find the cause, so it is sent with every \"does not work\".")
             with_log.set_sensitive(False); see.set_sensitive(False); with_log.set_label("Checking for updates…")
-            stack.set_visible_child_name("log")
+            stack.set_visible_child_name("more" if asked else "log")
             prefix = self.prefix
             def gather():                                 # off the main loop: it reads files and asks a few programs
                 behind = compat.update_first(prefix, name, fresh=True)
@@ -2103,7 +2132,7 @@ class Window(Adw.ApplicationWindow):
                     with_log.set_label("Send with the log"); with_log.set_sensitive(True); see.set_sensitive(True)
                 ui(show)
             threading.Thread(target=gather, daemon=True).start()
-        stack.add_named(box, "ask"); stack.add_named(step, "log"); stack.add_named(upd, "update")
+        stack.add_named(box, "ask"); stack.add_named(more, "more"); stack.add_named(step, "log"); stack.add_named(upd, "update")
         pop.connect("closed", lambda *_: stack.set_visible_child_name("ask"))
         return b
     def _draw_store_votes(self):
@@ -2205,6 +2234,55 @@ class Window(Adw.ApplicationWindow):
                 ui(lambda: (self.toast(msg), self.refresh_plugins(cached=True), self._draw_store_votes()))
             threading.Thread(target=work, daemon=True).start()
         d.connect("response", picked); d.present(self)
+    def look_for_questions(self):
+        """Off the main loop: has somebody asked about a report from here? (questions.py says how rarely it looks)"""
+        try: qs = questions.fetch()
+        except Exception: return
+        if qs: ui(lambda: self._offer_question(qs[0]))
+    def _offer_question(self, q):
+        if self._question is not None or compat.should_ask(): return
+        self._question = q
+        self._question_label.set_label(f"We have a question about {q['name']}, which you told us about." if compat.my_vote(q["format"], q["name"])
+                                       else f"We have a question about {q['name']}, which failed here.")
+        self.question_strip.set_reveal_child(True)
+    def _next_question(self):
+        self._question = None; self.question_strip.set_reveal_child(False)
+        qs = questions.waiting()
+        if qs: self._offer_question(qs[0])
+    def put_off_question(self):
+        if self._question is not None: questions.later(self._question["id"])
+        self._next_question()
+    def show_question(self):
+        """The question, and a box for the answer. Nothing goes until Send."""
+        q = self._question
+        if q is None: return
+        d = Adw.AlertDialog(heading=f"About {q['name']}", body=q["question"], body_use_markup=False)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        tv = Gtk.TextView(wrap_mode=Gtk.WrapMode.WORD_CHAR, left_margin=10, right_margin=10, top_margin=10, bottom_margin=10, accepts_tab=False)
+        buf = tv.get_buffer(); text = lambda: buf.get_text(buf.get_start_iter(), buf.get_end_iter(), False)
+        box.append(Gtk.ScrolledWindow(child=tv, min_content_height=110, css_classes=["card"]))
+        box.append(Gtk.Label(label="We do not know who you are, and your name is not sent. Folders, email addresses and serial numbers are taken out of what you type.",
+                             xalign=0, wrap=True, css_classes=["dim-label", "caption"]))
+        d.set_extra_child(box); d.set_focus(tv)
+        d.add_response("later", "Later"); d.add_response("no", "No thanks"); d.add_response("send", "Send")
+        d.set_response_appearance("send", Adw.ResponseAppearance.SUGGESTED); d.set_close_response("later"); d.set_response_enabled("send", False)
+        buf.connect("changed", lambda *_: d.set_response_enabled("send", bool(text().strip())))
+        def picked(_d, r):
+            if r == "later": self.put_off_question(); return
+            said = text()
+            def work():
+                try: questions.answer(q["id"], said, declined=r == "no"); msg = "Thank you: your answer is sent." if r == "send" else "All right. That question will not come back."
+                except Exception as e: msg = f"Not sent: {e}" + ("" if r == "no" else ". Your answer is copied, so you can paste it later.")
+                def done():
+                    if msg.startswith("Not sent") and r == "send": self.get_clipboard().set(said)
+                    self.toast(msg, 8); self._next_question()
+                ui(done)
+            threading.Thread(target=work, daemon=True).start()
+        d.connect("response", picked); d.present(self)
+    def on_questions_switch(self):
+        questions.set_enabled(self.questions_switch.get_active())
+        if not questions.enabled(): self._question = None; self.question_strip.set_reveal_child(False)
+        else: threading.Thread(target=self.look_for_questions, daemon=True).start()
     def drop_failure(self):
         self._failure = None; self.fail_strip.set_reveal_child(False)
     def _update_first_label(self, behind):
@@ -2240,7 +2318,7 @@ class Window(Adw.ApplicationWindow):
                                  "If it got stuck, also what it was doing: its windows, the other Windows programs running, and the internet addresses it was connecting to. "
                                  "Your user name, folders, email addresses and serial numbers are taken out first.")
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        saw = Gtk.Entry(placeholder_text="What did you see? (optional)", max_length=140); box.append(saw)
+        saw = Gtk.Entry(placeholder_text="What did you do, and what did you see? (optional)", max_length=140); box.append(saw)
         box.append(Gtk.Label(label="Want an email when a fix is out?", xalign=0, css_classes=["heading"], margin_top=4))
         mail = Gtk.Entry(placeholder_text="you@example.com", max_length=254, input_purpose=Gtk.InputPurpose.EMAIL,
                          text=compat.notify_email()); box.append(mail)

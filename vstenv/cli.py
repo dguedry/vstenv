@@ -745,6 +745,23 @@ def cmd_scripts(a):
         except RuntimeError as e: sys.exit(f"not sent: {e}")
     elif items: print(f"\nnot sent; to send them: {APP_NAME} scripts send")
 
+def cmd_questions(a):
+    from . import checkin, questions
+    if a.action in ("on", "off"):
+        if a.action == "on" and not checkin.enabled(): sys.exit(f"the update check is off, and questions ride on it: {APP_NAME} updates on")
+        questions.set_enabled(a.action == "on")
+        print("on: a question about a problem reported from here is shown in the window" if questions.enabled() else "off: nothing is asked"); return
+    qs = questions.fetch(force=True)
+    if a.action == "show":
+        if not questions.enabled(): print(f"off: nothing is asked ({APP_NAME} questions on)"); return
+        print("\n\n".join(f"{i}. {q['name']} ({q['format']}):\n{q['question']}" for i, q in enumerate(qs, 1)) or "no question is waiting")
+        if qs: print(f"\nTo answer the first: {APP_NAME} questions answer \"your words\"   or, to say no: {APP_NAME} questions decline")
+        return
+    if not qs: sys.exit("no question is waiting")
+    try: questions.answer(qs[0]["id"], " ".join(a.text), declined=a.action == "decline")
+    except RuntimeError as e: sys.exit(f"not sent: {e}")
+    print("sent, thank you" if a.action == "answer" else "all right, it will not come back")
+
 def cmd_compat(a):
     from . import checkin, compat
     if a.action in ("on", "off"):
@@ -806,6 +823,8 @@ def main(argv=None):
     s.add_argument("state", nargs="?", choices=["on", "off"]); s.set_defaults(f=cmd_updates)
     s = sp.add_parser("scripts", help="PowerShell scripts of Windows programs that this app did not understand: show | send | on | off (send new ones by itself)")
     s.add_argument("action", nargs="?", default="show", choices=["show", "send", "on", "off"]); s.set_defaults(f=cmd_scripts)
+    s = sp.add_parser("questions", help="questions about a problem reported from here, and your answers: show | answer <text> | decline | on | off")
+    s.add_argument("action", nargs="?", default="show", choices=["show", "answer", "decline", "on", "off"]); s.add_argument("text", nargs="*"); s.set_defaults(f=cmd_questions)
     s = sp.add_parser("compat", help="share which of your Windows plugins and vendor apps work, so others can see (off unless turned on)")
     s.add_argument("action", nargs="?", choices=["on", "off", "show", "send", "logs-on", "logs-off"],
                    help="omit to show the current setting; show: exactly what is sent; logs-on: also send the log of what crashes or will not open"); s.set_defaults(f=cmd_compat)
