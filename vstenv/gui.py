@@ -2242,7 +2242,8 @@ class Window(Adw.ApplicationWindow):
     def _offer_question(self, q):
         if self._question is not None or compat.should_ask(): return
         self._question = q
-        self._question_label.set_label(f"We have a question about {q['name']}, which you told us about." if compat.my_vote(q["format"], q["name"])
+        self._question_label.set_label(f"{q['name']}: we think it is fixed. Does it work now?" if q.get("fix") else
+                                       f"We have a question about {q['name']}, which you told us about." if compat.my_vote(q["format"], q["name"])
                                        else f"We have a question about {q['name']}, which failed here.")
         self.question_strip.set_reveal_child(True)
     def _next_question(self):
@@ -2260,21 +2261,42 @@ class Window(Adw.ApplicationWindow):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         tv = Gtk.TextView(wrap_mode=Gtk.WrapMode.WORD_CHAR, left_margin=10, right_margin=10, top_margin=10, bottom_margin=10, accepts_tab=False)
         buf = tv.get_buffer(); text = lambda: buf.get_text(buf.get_start_iter(), buf.get_end_iter(), False)
-        box.append(Gtk.ScrolledWindow(child=tv, min_content_height=110, css_classes=["card"]))
+        box.append(Gtk.ScrolledWindow(child=tv, min_content_height=60 if q.get("fix") else 110, css_classes=["card"]))
         box.append(Gtk.Label(label="We do not know who you are, and your name is not sent. Folders, email addresses and serial numbers are taken out of what you type.",
                              xalign=0, wrap=True, css_classes=["dim-label", "caption"]))
-        d.set_extra_child(box); d.set_focus(tv)
-        d.add_response("later", "Later"); d.add_response("no", "No thanks"); d.add_response("send", "Send")
-        d.set_response_appearance("send", Adw.ResponseAppearance.SUGGESTED); d.set_close_response("later"); d.set_response_enabled("send", False)
-        buf.connect("changed", lambda *_: d.set_response_enabled("send", bool(text().strip())))
+        d.set_extra_child(box); fix = q.get("fix"); found = {"log": ""}; with_log = None
+        d.add_response("later", "Later"); d.add_response("no", "No thanks"); d.set_close_response("later")
+        if fix:                                           # "does it work now?": yes or no, and words only if they want to
+            if hasattr(d, "set_prefer_wide_layout"): d.set_prefer_wide_layout(True)      # the tick about the log must be in sight
+            with_log = Gtk.CheckButton(label="If it still does not work, send its log too", active=True); box.append(with_log)
+            see = Gtk.Button(label="Gathering the log…", css_classes=["flat"], sensitive=False); box.append(see)
+            see.connect("clicked", lambda *_: self._show_text(f"{q['name']}: the log that would be sent", found["log"]))
+            d.add_response("broken", "No, it does not"); d.add_response("works", "Yes, it works")
+            d.set_response_appearance("works", Adw.ResponseAppearance.SUGGESTED); d.set_response_enabled("broken", False)
+            exe = None
+            if q["format"] == "App":
+                exe = (getattr(self, "_prog_vote_exes", {}) or {}).get(q["name"]); sp = (getattr(self, "_store_prog", {}) or {}).get(q["name"])
+                if not exe and sp is not None: exe = sp.exe
+            prefix = self.prefix
+            def gather():
+                try: t = compat.problem_log(prefix, q["format"], q["name"], exe=exe)
+                except Exception as e: t = f"(the log could not be gathered: {e})"
+                ui(lambda: (found.update(log=t), see.set_label("See the log first…"), see.set_sensitive(True), d.set_response_enabled("broken", True)))
+            threading.Thread(target=gather, daemon=True).start()
+        else:
+            d.set_focus(tv); d.add_response("send", "Send")
+            d.set_response_appearance("send", Adw.ResponseAppearance.SUGGESTED); d.set_response_enabled("send", False)
+            buf.connect("changed", lambda *_: d.set_response_enabled("send", bool(text().strip())))
         def picked(_d, r):
             if r == "later": self.put_off_question(); return
-            said = text()
+            said = text(); works = {"works": True, "broken": False}.get(r); log = found["log"] if with_log is not None and with_log.get_active() else ""
             def work():
-                try: questions.answer(q["id"], said, declined=r == "no"); msg = "Thank you: your answer is sent." if r == "send" else "All right. That question will not come back."
-                except Exception as e: msg = f"Not sent: {e}" + ("" if r == "no" else ". Your answer is copied, so you can paste it later.")
+                try:
+                    questions.answer(q["id"], said, declined=r == "no", works=works, log=log)
+                    msg = {"no": "All right. That question will not come back.", "works": "Thank you, good to know.", "broken": "Thank you: we will look at it again."}.get(r, "Thank you: your answer is sent.")
+                except Exception as e: msg = f"Not sent: {e}" + ("" if r == "no" or not said.strip() else ". Your answer is copied, so you can paste it later.")
                 def done():
-                    if msg.startswith("Not sent") and r == "send": self.get_clipboard().set(said)
+                    if msg.startswith("Not sent") and said.strip() and r != "no": self.get_clipboard().set(said)
                     self.toast(msg, 8); self._next_question()
                 ui(done)
             threading.Thread(target=work, daemon=True).start()

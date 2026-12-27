@@ -50,6 +50,17 @@ class QuestionsTest(unittest.TestCase):
         self.reply = {"questions": []}
         self.assertEqual(questions.fetch(), []); self.assertEqual(len(self.calls), 2)      # taken back meanwhile
 
+    def test_a_question_about_a_fix_is_answered_yes_or_no_and_the_report_follows(self):
+        self.reported(); self.reply = {"questions": [dict(Q, fix="0.1.331")]}
+        self.assertEqual(questions.fetch(force=True)[0]["fix"], "0.1.331")
+        questions.answer(Q["id"], works=False, log="its new log")
+        self.assertEqual({k: self.calls[-1][2].get(k) for k in ("works", "log", "answer")}, {"works": False, "log": "its new log", "answer": ""})
+        self.assertEqual(compat.my_vote("VST3", "Zen Synth")["verdict"], "broken"); self.assertEqual(questions.waiting(), [])
+        questions.fetch(force=True); questions.answer(Q["id"], works=True, log="never sent")
+        self.assertNotIn("log", self.calls[-1][2]); self.assertIs(self.calls[-1][2]["works"], True)
+        self.assertEqual(compat.my_vote("VST3", "Zen Synth")["verdict"], "works")
+        self.reply = {"questions": [dict(Q, fix="<b>")]}; self.reported(); self.assertNotIn("fix", questions.fetch(force=True)[0])
+
     def test_off_means_off(self):
         self.reported(); questions.fetch(force=True); n = len(self.calls)
         questions.set_enabled(False)

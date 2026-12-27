@@ -340,6 +340,34 @@ class CompatTest(unittest.TestCase):
             self.assertNotIn("email", self.sent[-1][2])
             self.assertNotIn("notify", compat.my_vote("VST3", "Good Synth"))
 
+    def test_a_plugin_with_spaces_in_its_name_gets_its_own_log(self):
+        # its socket has the same spaces; the headers are as the launcher writes them
+        d = "/home/x/.local/share/vstenv/prefix/drive_c/Program Files/Common Files/VST3"
+        self.write_log("plugin-host.log", [
+            f"== {stamp(time.time() - 90)} pid 1: VST3 {d}/Kontakt 8.vst3 /run/user/1000/yabridge-Kontakt 8-3456JLMT 213010", "kontakt line",
+            f"== {stamp(time.time() - 80)} pid 2: VST3 {d}/Zen/Zen V2 Light.vst3/Contents/x86_64-win/Zen V2 Light.vst3 /run/user/1000/yabridge-Zen V2 Light-aB3 9", "zen line",
+            f"== {stamp(time.time() - 70)} pid 3: VST2 /home/x/vst/WaveShell1-VST 14.12_x64.dll /tmp/yabridge-WaveShell1-VST 14.12_x64-Zz9 7", "waves line"])
+        for fmt, name, line in (("VST3", "Kontakt 8", "kontakt line"), ("VST3", "Zen V2 Light", "zen line"), ("VST2", "WaveShell1-VST 14.12_x64", "waves line")):
+            log = compat.crash_log(fmt, name, self.logs)
+            self.assertIn(line, log); self.assertEqual(log.count(" line"), 1)
+
+    def test_the_facts_say_how_it_is_drawn_and_which_windows_are_open(self):
+        from unittest import mock
+        from vstenv import xwin, yabridge, diag
+        root = self.logs.parent / "pfx"; (root / "drive_c/Program Files (x86)/Microsoft/EdgeWebView/Application/140.0.1").mkdir(parents=True)
+        (root / "drive_c/Program Files (x86)/Microsoft/EdgeWebView/Application/140.0.1/msedgewebview2.exe").write_text("")
+        (root / "user.reg").write_text('WINE REGISTRY Version 2\n\n[Software\\\\Wine\\\\AppDefaults\\\\Zen.exe\\\\DllOverrides] 1\n"d3d11"="builtin"\n')
+        win = {"title": "Zen", "class": "zen.exe", "x": 0, "y": 0, "width": 800, "height": 600, "mapped": True, "override_redirect": False, "state": [], "type": []}
+        p = mock.Mock(path=root, drive_c=root / "drive_c"); p.processes.side_effect = lambda n=None: [(7, "Zen.exe")] if n == "Zen.exe" else []
+        ovr = self.logs / "ovr"; ovr.write_text("# x\nGood Synth|d3d11=b\nOther|d3d11=n\n")
+        with mock.patch.object(xwin, "describe_windows", lambda pids: [win]), mock.patch.object(diag, "_screens", lambda: None), \
+             mock.patch.object(yabridge, "PLUGIN_OVERRIDES_FILE", ovr), mock.patch.object(yabridge, "PLUGIN_ENV_FILE", self.logs / "none"), \
+             mock.patch.object(compat, "_seen", lambda d: {"/x/Good Synth.vst3": {"format": "VST3"}}):
+            app = "\n".join(compat._drawing_words(p, "App", "Zen", "C:\\Zen\\Zen.exe", self.logs))
+            plug = "\n".join(compat._drawing_words(p, "VST3", "Good Synth", None, self.logs))
+        self.assertIn("d3d11=builtin", app); self.assertIn("WebView2 140.0.1", app); self.assertIn("800x600", app)
+        self.assertIn("overrides     d3d11=b", plug); self.assertNotIn("d3d11=n", plug); self.assertNotIn("windows now", plug)
+
     def test_a_does_not_work_answer_may_carry_the_plugins_own_log_scrubbed(self):
         from unittest import mock
         home = str(Path.home())

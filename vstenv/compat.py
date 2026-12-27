@@ -649,6 +649,14 @@ def can_vote() -> bool:
 LOG_LIMIT = 60000        # characters of a plugin's log that may go with a "does not work" answer: the end, where the trouble is
 LOG_SECTIONS = 3         # its last few starts
 _SECTION = re.compile(r"^== \S+ \S+ pid \d+: (VST2|VST3|CLAP) (.+)$")
+# After the plugin's path come the socket and the DAW's pid. The socket is named after the plugin, so it
+# has spaces when the plugin has ("/run/user/1000/yabridge-Kontakt 8-3456JLMT 213010"): cutting one word
+# off left half of it on the path, and until 0.1.330 every such plugin's log went out empty.
+_SOCKET = re.compile(r" (?:/\S*/yabridge-[^/]*|\S+) \d+$")
+
+def _section_path(rest: str) -> str:
+    """The plugin's path from a host log's header (_SECTION's second part)."""
+    return _SOCKET.sub("", rest)
 
 def crash_log(fmt: str, name: str, log_dir: Path | None = None, exe: str | None = None, p=None) -> str:
     """What the plugin hosts wrote the last few times they loaded this plugin, with the person's
@@ -691,7 +699,7 @@ def crash_log(fmt: str, name: str, log_dir: Path | None = None, exe: str | None 
                     m = _SECTION.match(line.rstrip("\n"))
                     cur = None
                     if m and m.group(1) == fmt:
-                        path = re.sub(r" \S+ \d+$", "", m.group(2))       # "<plugin path> <socket> <host pid>"
+                        path = _section_path(m.group(2))
                         try: mine = _name(path, fmt).lower() == name.lower()
                         except Exception: mine = False
                         if mine:
@@ -823,6 +831,9 @@ def problem_context(p, fmt: str, name: str, exe: str | None = None, log_dir: Pat
         from . import diag
         fact("file", lambda: diag.file_facts(binary))
         fact("imports", lambda: diag.imports_words(diag.import_problems(p, binary)))
+    if p is not None:
+        try: out += _drawing_words(p, fmt, name, exe, log_dir)
+        except Exception as e: w(f"drawing       (unknown: {str(e)[:60]})")
     # What a person or a recipe changed for this item, and what they tried
     try:
         from . import recipes
@@ -862,6 +873,34 @@ def problem_context(p, fmt: str, name: str, exe: str | None = None, log_dir: Pat
     except OSError: pass
     from . import report
     return _tail_lines(report.scrub("\n".join(out)), CONTEXT_LIMIT) + "\n"
+
+def _drawing_words(p, fmt: str, name: str, exe: str | None, log_dir: Path) -> list[str]:
+    """What "its window looks wrong" cannot be looked into without: Wine's settings for the program it
+    draws in, the plugin's own overrides and variables, the web page runtime, and its windows, when it
+    is open now. Read from files, /proc and the display: no Wine call."""
+    from . import programs, webview2, xwin, yabridge, diag
+    plugin = fmt in ("VST2", "VST3", "CLAP"); out = []
+    host_exe = "yabridge-host.exe" if plugin else (exe or "").replace("/", "\\").rsplit("\\", 1)[-1]
+    if host_exe:
+        root = f"software\\wine\\appdefaults\\{host_exe}".lower(); found = []
+        for k, v in programs.hive_sections(p.path / "user.reg").items():
+            if v and (k.lower() == root or k.lower().startswith(root + "\\")):
+                found.append((k[len(root) + 1:] or "general") + ": " + ", ".join(f"{a}={b}" for a, b in sorted(v.items())))
+        out.append(f"{'drawing':<14}" + ("; ".join(found)[:500] or f"nothing set apart for {host_exe}: DXVK when it is installed"))
+    seen = [x for x in _seen(log_dir) if _name(x, fmt).lower() == name.lower()] if plugin else []
+    for label, f in (("overrides", yabridge.PLUGIN_OVERRIDES_FILE), ("variables", yabridge.PLUGIN_ENV_FILE)) if plugin else ():
+        try: lines = [l.split("|", 1) for l in f.read_text(errors="replace").splitlines() if "|" in l and not l.startswith("#")]
+        except OSError: continue
+        mine = sorted({val for pat, val in lines if pat and any(pat in x for x in seen)})
+        if mine: out.append(f"{label:<14}" + "; ".join(mine)[:400])
+    web = sorted({d.name for d in webview2.runtime_dirs(p) if re.fullmatch(r"[\d.]+", d.name)})
+    out.append(f"{'web pages':<14}" + (f"WebView2 {', '.join(web)}" if web else "WebView2 is not installed"))
+    if host_exe:
+        pids = {pid for pid, cmd in p.processes(host_exe) if not plugin or any(x in cmd for x in seen)}
+        if pids:
+            out.append(f"{'windows now':<14}(it is open while this is sent)")
+            out += diag._windows_words(xwin.describe_windows(pids), diag._screens())
+    return out
 
 def _item_file(p, fmt: str, name: str, exe: str | None, log_dir: Path) -> Path | None:
     """The Windows file a plugin or program is: the plugin as its host last loaded it, the program's exe."""
@@ -1046,6 +1085,13 @@ def problem_log(p, fmt: str, name: str, exe: str | None = None, log_dir: Path | 
     return head + "\n== its own log\n" + _tail_lines(own, room)
 
 NOTIFY_EMAIL = paths.CONFIG / "notify-email"     # the address last typed for "email me when it's fixed", to offer it again
+
+def remember_vote(fmt: str, name: str, verdict: str):
+    """An answer the library took down by itself (questions.answer: "does it work now?")."""
+    d = _votes(); k = f"{fmt}:{name.lower()}"; old = d.get(k) if isinstance(d.get(k), dict) else {}
+    d[k] = {"verdict": verdict, "problem": "" if verdict == "works" else old.get("problem") or "other", "v": __version__}
+    try: VOTES.parent.mkdir(parents=True, exist_ok=True); paths.write_atomic(VOTES, json.dumps(d))
+    except OSError: pass
 
 def notify_email() -> str:
     try: return NOTIFY_EMAIL.read_text().strip()[:254]

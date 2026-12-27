@@ -494,6 +494,8 @@ cause. If we still need to know more, we can ask in the app: a line at the top
 of the window says there's a question, and you can answer it, say no, or leave it
 for later. Your report and the answer carry a random number, not your name, and
 the app looks for questions only if a problem was reported from your computer.
+When a fix comes out for something you reported and you have that version, the app
+asks once whether it works now: yes or no is enough.
 Questions and answers are deleted after 180 days. **Health → Ask me about
 problems I reported** turns this off.
 

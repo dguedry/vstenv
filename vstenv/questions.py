@@ -11,7 +11,9 @@ The library is asked only when something was reported from here (relevant), at
 most every FETCH_HOURS, while the update check is on; Health → "Ask me about
 problems I reported" turns it off. An answer goes only when the person presses
 Send, with the user name, folders, email addresses and serial numbers taken out
-(report.scrub) as from a log. "No thanks" is an answer too: that question does
+(report.scrub) as from a log. A question with a `fix` was asked by the library itself:
+a version that should fix what was reported is here, does it work now? Yes or no is
+an answer to it, and the report is changed to match. "No thanks" is an answer too: that question does
 not come back. "Later" keeps it, and it is not shown again for LATER_HOURS.
 """
 from __future__ import annotations
@@ -62,7 +64,8 @@ def _plain(q) -> dict | None:
     text = "".join(c for c in str(q.get("question", "")) if c == "\n" or c.isprintable()).strip()[:500]
     name = "".join(c for c in str(q.get("name", "")) if c.isprintable()).strip()[:80]
     if not text or not name: return None
-    return {"id": q["id"], "format": str(q.get("format", ""))[:8], "name": name, "question": text, "at": str(q.get("at", ""))[:30]}
+    return {"id": q["id"], "format": str(q.get("format", ""))[:8], "name": name, "question": text, "at": str(q.get("at", ""))[:30],
+            **({"fix": q["fix"]} if re.fullmatch(r"[0-9][0-9.]{0,19}", str(q.get("fix") or "")) else {})}
 
 
 def fetch(force: bool = False, timeout: float = 15) -> list[dict]:
@@ -111,14 +114,19 @@ def cleaned(text: str) -> str:
     return report.scrub(text.strip())[:ANSWER_MAX]
 
 
-def answer(qid: str, text: str = "", declined: bool = False, timeout: float = 20):
-    """Send the answer, or "no thanks". Raises RuntimeError with a sentence for the person when it cannot be sent."""
+def answer(qid: str, text: str = "", declined: bool = False, timeout: float = 20, works: bool | None = None, log: str = ""):
+    """Send the answer, or "no thanks"; `works` answers a question about a fix, with the new `log` when it does not. Raises RuntimeError with a sentence for the person when it cannot be sent."""
     text = "" if declined else cleaned(text)
-    if not declined and not text: raise RuntimeError("Type an answer first")
+    if declined: works = None
+    if not declined and not text and works is None: raise RuntimeError("Type an answer first")
     install = checkin._state().get("id", "")
     if not install or not checkin.enabled(): raise RuntimeError("Turn on Health → Check for updates first: answers are tied to it")
     from . import library
     body = {"id": install, "v": __version__, **({"declined": True} if declined else {"answer": text})}
+    if works is not None:
+        body.update(works=works, distro=checkin.distro())
+        if not works and log: body["log"] = log[-compat.LOG_LIMIT:]
+    about = next((q for q in waiting() if q["id"] == qid), None)
     try: library.request("POST", f"/questions/{qid}", body, auth=False, timeout=timeout)
     except Exception as e:
         if getattr(e, "status", 0) == 404:               # taken back, or answered already: nothing to try again
@@ -127,3 +135,4 @@ def answer(qid: str, text: str = "", declined: bool = False, timeout: float = 20
             raise RuntimeError("That question is not needed any more. Thank you all the same") from None
         raise RuntimeError(str(e)) from None
     _done(qid)
+    if works is not None and about: compat.remember_vote(about["format"], about["name"], "works" if works else "broken")
