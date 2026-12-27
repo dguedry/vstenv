@@ -109,6 +109,7 @@ class InstallFailureTest(unittest.TestCase):
             a = self._program("App"); a.name = "App"; a.exe = "C:\\Program Files\\App\\app.exe"
             p = self._prefix(199); p.drive_c = drive_c
             def run(*args, **kw):
+                time.sleep(0.02)         # file times come from a coarser clock, up to some ms behind time.time()
                 exe.write_bytes(b"MZ"); return mock.Mock(returncode=199)
             p.run.side_effect = run
             with mock.patch.object(programs, "installed", side_effect=[[a], [a]] + [[a]] * 20), \

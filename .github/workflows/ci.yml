@@ -174,9 +174,17 @@ jobs:
           echo "$GPG_KEY" | base64 -d | gpg --batch --import
           KEY=$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr:/ {print $10; exit}')
           flatpak build-sign repo --gpg-sign="$KEY"
+          # The builder has already made the appstream commits, unsigned.
+          # build-update-repo keeps them when their content is the same, so the
+          # software centres' `flatpak update --appstream` was refused (#58).
+          # Without the refs it makes them again, signed.
+          rm -rf repo/refs/heads/appstream repo/refs/heads/appstream2
           flatpak build-update-repo --generate-static-deltas --prune \
             --default-branch=master --title=vstenv --gpg-sign="$KEY" repo
           test -f repo/summary.sig    # a remote with no signature is not worth publishing
+          for ref in repo/refs/heads/appstream/* repo/refs/heads/appstream2/*; do
+            c=$(cat "$ref"); test -f "repo/objects/${c:0:2}/${c:2}.commitmeta" || { echo "$ref is not signed"; exit 1; }
+          done
       - uses: actions/upload-artifact@v4
         if: env.GPG_KEY != '' && github.event_name == 'push'
         env:

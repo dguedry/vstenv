@@ -454,6 +454,18 @@
       "status": "fixed",
       "fixed_in": "0.1.328",
       "note": "Opening the wavetable editor froze the DAW, and envelope fills were drawn solid white instead of see-through. Both were faults in Wine's Direct2D: certain flat shapes sent it round in circles until it crashed, and see-through colour gradients were drawn at full strength. Not yet confirmed in Serum's own wavetable editor: please answer Works? again afterwards. Wine fixes are put in when VST Environment opens after the update, or after a program from the app menu closes."
+    },
+    {
+      "names": [
+        "Splice INSTRUMENT",
+        "Janggo"
+      ],
+      "formats": [
+        "App"
+      ],
+      "status": "fixed",
+      "fixed_in": "0.1.333",
+      "note": "The window could flicker or smear. These programs draw through DirectComposition and need Wine's own Direct3D, which VST Environment sets by itself, but it looked for the program only in the folder its installer registers, and these two are in another one. Since 0.1.333 it also looks where the program really is. We found this in a report's log and have not seen the window ourselves: please answer Works? again. Update, open VST Environment once, then start the program again."
     }
   ]
 }

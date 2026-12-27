@@ -174,12 +174,15 @@ def program_exes(p: Prefix) -> list[str]:
     cache = _load(); out = set()
     browser = browser_window_exes(p)
     for prog in programs.installed(p):
-        if not prog.exe or not prog.install_dir: continue
-        try: d = p.to_host(prog.install_dir)
-        except Exception: continue
-        if not d.is_dir(): continue
-        exe = prog.exe.rsplit("\\", 1)[-1]
-        files = [f for f in d.iterdir() if f.is_file() and f.suffix.lower() in (".exe", ".dll")]
+        if not prog.exe: continue
+        # Its own folder as well as the one its setup registered: Splice INSTRUMENT registers
+        # Program Files\\Splice and lives one folder deeper, so it was missed and ran on DXVK,
+        # flickering (2026-12-27).
+        folder, _, exe = prog.exe.replace("/", "\\").rpartition("\\")
+        files = []
+        for win in dict.fromkeys(x.rstrip("\\") for x in (prog.install_dir, folder) if x):
+            try: d = p.to_host(win); files += [f for f in d.iterdir() if f.is_file() and f.suffix.lower() in (".exe", ".dll")]
+            except Exception: continue
         if not any(imports_dcomp(f, cache) for f in files): continue
         if exe in browser: continue
         out.add(exe)

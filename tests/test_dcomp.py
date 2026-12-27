@@ -36,6 +36,21 @@ class ProgramsAndPluginsTest(unittest.TestCase):
                  mock.patch.object(programs, "installed", return_value=progs):
                 self.assertEqual(dcomp.program_exes(p), ["HALion Sonic.exe", "Spitfire Audio.exe"])
                 self.assertTrue(dcomp.is_dcomp_program(progs[0], ["Spitfire Audio.exe"])); self.assertFalse(dcomp.is_dcomp_program(progs[2], ["Spitfire Audio.exe"]))
+    def test_program_found_in_its_own_folder_when_setup_registered_another(self):
+        """Splice INSTRUMENT registers Program Files\\Splice and lives one folder deeper; Janggo
+        registers its VST3 bundle: both were missed and ran on DXVK (flicker, 2026-12-27)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            p = self._prefix(tmp)
+            for rel in ("Program Files/Splice/Splice INSTRUMENT/Splice INSTRUMENT.exe", "Program Files/Tones/Janggo/Janggo.exe",
+                        "Program Files/Common Files/VST3/Janggo.vst3/desktop.ini", "Program Files/Plain/Plain.exe"):
+                f = p.drive_c / rel; f.parent.mkdir(parents=True, exist_ok=True); f.write_bytes(b"MZ")
+            progs = [programs.Program(name="Splice INSTRUMENT", exe=r"C:\Program Files\Splice\Splice INSTRUMENT\Splice INSTRUMENT.exe", install_dir="C:\\Program Files\\Splice\\"),
+                     programs.Program(name="Janggo", exe=r"C:\Program Files\Tones\Janggo\Janggo.exe", install_dir=r"C:\Program Files\Common Files\VST3\Janggo.vst3"),
+                     programs.Program(name="Plain", exe=r"C:\Program Files\Plain\Plain.exe", install_dir=r"C:\Program Files\Gone")]
+            def imports(f): return ["dcomp.dll"] if f.name in ("Splice INSTRUMENT.exe", "Janggo.exe") else ["user32.dll"]
+            with mock.patch.object(dcomp, "CACHE", Path(tmp) / "cache.json"), mock.patch.object(pe, "imports", side_effect=imports), \
+                 mock.patch.object(programs, "installed", return_value=progs):
+                self.assertEqual(dcomp.program_exes(p), ["Janggo.exe", "Splice INSTRUMENT.exe"])
     def test_plugin_entry_names_the_bundle_yabridge_passes(self):
         with tempfile.TemporaryDirectory() as tmp:
             p = self._prefix(tmp)
