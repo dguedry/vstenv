@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.333" date="2026-12-27">
+      <description>
+        <p>Splice INSTRUMENT and Janggo no longer flicker: programs are looked for where they really are; software centres can read the update server's catalogue again (#58)</p>
+      </description>
+    </release>
     <release version="0.1.332" date="2026-12-27">
       <description>
         <p>Current's own window no longer stays an empty grey box when started from the app menu; "No Direct3D 11" is not offered for plugins that need it</p>
