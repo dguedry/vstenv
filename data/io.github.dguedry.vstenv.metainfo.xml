@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.329" date="2026-12-27">
+      <description>
+        <p>Questions about a problem you reported are asked in the app, no email needed; "does not work" asks one more thing</p>
+      </description>
+    </release>
     <release version="0.1.328" date="2026-12-26">
       <description>
         <p>Serum 2: the wavetable editor no longer freezes the DAW, see-through fills are see-through (#57)</p>
