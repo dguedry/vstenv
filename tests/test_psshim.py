@@ -62,6 +62,14 @@ class PowerShellShimTest(unittest.TestCase):
         for needle in ('L"-WindowStyle"', 'L"-ExecutionPolicy"', 'L"-File"', 'L"-EncodedCommand"'):
             self.assertIn(needle, bare[:1500])
 
+    def test_a_web_address_is_opened_in_the_browser(self):
+        """`Start "https://..."`, mostly as -EncodedCommand: how the "open" package of
+        Electron apps shows a sign-in page. The stub's success opened nothing."""
+        src = self.SRC.read_text()
+        for needle in ("static int open_link(", 'L"::Start("', 'L"explorer.exe"', "ShellExecuteW(NULL", 'what = L"link"'):
+            self.assertIn(needle, src)
+        self.assertLess(src.index("open_link(cmd)) >= 0"), src.index("start_process_command()) >= 0"))
+
     def test_build_script_tags_it_as_a_wine_builtin(self):
         sh = Path("scripts/build-wine-fixes.sh").read_text()
         self.assertIn("tools/psshim/powershell.c", sh)

@@ -43,6 +43,11 @@
    A question for $PSVersionTable is answered with 5.1, the version Windows ships
    (Waves Central refuses to start without an answer).
 
+   Start-Process (or start, saps, explorer, [Diagnostics.Process]::Start) with a web
+   address opens it in the browser. The "open" package many Electron apps use for their
+   sign-in page runs `-EncodedCommand` with `Start "https://..."`; the stub's success
+   meant no browser and no message (2026-12-28).
+
    Anything else exits 0, exactly as the stub did. Every call is logged to
    %LOCALAPPDATA%\vstenv-powershell.log so the next surprise can be read, and one that was
    not understood to vstenv-powershell-unknown.log, with who asked and the script's text. */
@@ -525,6 +530,39 @@ static int start_process_command(void)
     return rc;
 }
 
+/* A command that starts a web address: open it in the browser. 0 if one was opened, 1 if
+   that failed, -1 if this is not such a command. Only http(s): a program's path keeps
+   going through start_process_command. */
+static int open_link(const wchar_t *cmd)
+{
+    static const wchar_t *starts[] = { L"Start-Process", L"start", L"saps", L"explorer.exe", L"explorer", L"::Start(", NULL };
+    for (const wchar_t *u = cmd; (u = find_ci(u, L"http")); u += 4)
+    {
+        if (_wcsnicmp(u, L"http://", 7) && _wcsnicmp(u, L"https://", 8)) continue;
+        const wchar_t *b = u;               /* back over the quote (\" on a command line) and blanks */
+        while (b > cmd && wcschr(L" \t'\"`\\", b[-1])) b--;
+        if (b - cmd >= 9 && !_wcsnicmp(b - 9, L"-FilePath", 9)) { b -= 9; while (b > cmd && iswspace(b[-1])) b--; }
+        BOOL start = FALSE;
+        for (const wchar_t **k = starts; *k && !start; k++)
+        {
+            size_t n = wcslen(*k);
+            if ((size_t)(b - cmd) < n || _wcsnicmp(b - n, *k, n)) continue;
+            const wchar_t *before = b - n;  /* a word of its own, not the end of another one */
+            start = **k == L':' || before == cmd || wcschr(L" \t\r\n;&|{('\"\\", before[-1]);
+        }
+        if (!start) continue;
+        size_t len = wcscspn(u, L" \t\r\n'\"`\\");
+        if (u == b || !wcschr(L"'\"`", u[-1])) len = min(len, wcscspn(u, L";)"));     /* not quoted: ends with the statement */
+        wchar_t *url = calloc(len + 1, sizeof(wchar_t));
+        if (!url) return -1;
+        wcsncpy(url, u, len);
+        int rc = (INT_PTR)ShellExecuteW(NULL, L"open", url, NULL, NULL, SW_SHOWNORMAL) > 32 ? 0 : 1;
+        free(url);
+        return rc;
+    }
+    return -1;
+}
+
 /* `$PSVersionTable.PSVersion...`: the version of Windows PowerShell that Windows 10 and 11
    ship, 5.1.  The stub printed nothing, and Waves Central (V17, 2026-12-15), which asks for
    "{Major}.{Minor}" as it starts, said it "cannot access PowerShell" and stopped. */
@@ -561,6 +599,7 @@ int wmain(void)
         wchar_t *what = L"service script";
         int src = service_script(&what);
         if (src < 0 && (src = start_process_script()) >= 0) what = L"install script";
+        if (src < 0 && (src = open_link(cmd)) >= 0) what = L"link";
         if (src < 0 && (src = start_process_command()) >= 0) what = L"start-process";
         if (src < 0 && (src = ps_version(cmd)) >= 0) what = L"version";
         if (src >= 0) { rc = src; log_line(what, cmd, rc); }
