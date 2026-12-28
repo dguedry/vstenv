@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.336" date="2026-12-28">
+      <description>
+        <p>Splice INSTRUMENT no longer flickers: a program does not paint over the web page inside its window</p>
+      </description>
+    </release>
     <release version="0.1.335" date="2026-12-28">
       <description>
         <p>Sign-in pages open in the browser for programs that open links through PowerShell</p>
