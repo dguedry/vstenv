@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.337" date="2026-12-28">
+      <description>
+        <p>Softube Central, UA Connect and the UJAM App can check their own updates, so they can install them</p>
+      </description>
+    </release>
     <release version="0.1.336" date="2026-12-28">
       <description>
         <p>Splice INSTRUMENT no longer flickers: a program does not paint over the web page inside its window</p>
