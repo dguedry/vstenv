@@ -1,3 +1,4 @@
+import re
 import unittest
 from pathlib import Path
 
@@ -69,6 +70,27 @@ class PowerShellShimTest(unittest.TestCase):
         for needle in ("static int open_link(", 'L"::Start("', 'L"explorer.exe"', "ShellExecuteW(NULL", 'what = L"link"'):
             self.assertIn(needle, src)
         self.assertLess(src.index("open_link(cmd)) >= 0"), src.index("start_process_command()) >= 0"))
+
+    def test_a_signature_is_only_valid_when_everything_holds(self):
+        """electron-updater asks who signed an update before running it. WinVerifyTrust alone
+        called a made-up certificate and a signature moved to another file valid under Wine
+        (2026-12-28), so all four checks must hold before Status 0."""
+        src = self.SRC.read_text()
+        self.assertIn("if (rc == 0 && errors == 0 && whole && subject) { status = 0;", src)
+        self.assertEqual(src.count("status = 0;"), 1)
+        for needle in ("DWORD errors = ~0u;", "int whole = 0;", "szOID_PKIX_KP_CODE_SIGNING",
+                       "szOID_RSA_messageDigest", "prov->csSigners == 1", "return ok && found == 1;"):
+            self.assertIn(needle, src)
+        self.assertLess(src.index("signature(cmd)) >= 0"), src.index("open_link(cmd)) >= 0"))
+
+    def test_code_signing_roots_are_whole_fingerprints(self):
+        src = self.SRC.read_text()
+        table = src[src.index("code_roots[] ="):]
+        prints = re.findall(r'L"([^"]*)"', table[:table.index("};")])
+        self.assertEqual(len(prints), 13)
+        self.assertEqual(len(set(prints)), 13)
+        for fp in prints:
+            self.assertRegex(fp, r"^[0-9A-F]{64}$")
 
     def test_build_script_tags_it_as_a_wine_builtin(self):
         sh = Path("scripts/build-wine-fixes.sh").read_text()

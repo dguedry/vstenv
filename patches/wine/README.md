@@ -210,7 +210,23 @@ lines, and exits 1 if any failed. Verified with the Hub's exact chain: Squash
 it (`powershell.exe Start-Process ... -Verb runAs -Wait`, as PowerShell itself
 reads it: the first argument that is not one of its switches starts the
 command) is carried out the same way; the UJAM App sets up its Install Service
-with one (#50). Anything else exits 0, as before. Every
+with one (#50).
+
+`Get-AuthenticodeSignature '<file>' | ConvertTo-Json` is how electron-updater asks, before
+an app updates itself, who signed the download (Softube Central, UA Connect, the UJAM App
+and Slate's do; the stub's empty answer made them refuse every update). It gets a real
+answer. Wine's WinVerifyTrust alone will not do: on 11.17 it called two forgeries valid
+(2026-12-28), a file signed with a made-up certificate, and an unsigned file carrying another
+file's genuine signature with the file hash inside it rewritten. So "valid" also needs the
+signer's chain to end at a trusted root and allow code signing, and the hash in the signed
+attributes to be the content's own. Linux's root list is for web sites and lacks the roots
+that only sign code (Softube's, Universal Audio's); those are in the source by fingerprint,
+from the list of Microsoft's root program. Checked with genuine files from Softube, Universal
+Audio, UJAM and Splice (none from Slate), 15 forgeries, and electron-updater 6.8.9's own
+code reading the answers; a whole update inside one of the apps was not seen. Not looked at:
+revocation, and time stamps, so a file whose certificate has since run out is refused.
+
+Anything else exits 0, as before. Every
 call is logged to `%LOCALAPPDATA%\vstenv-powershell.log`, and one that was not
 understood also to `vstenv-powershell-unknown.log`, with the program that asked and
 the text of a `-File` script (`vstenv/psscripts.py` shows them in Health and sends

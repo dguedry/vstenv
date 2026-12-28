@@ -43,6 +43,11 @@
    A question for $PSVersionTable is answered with 5.1, the version Windows ships
    (Waves Central refuses to start without an answer).
 
+   Get-AuthenticodeSignature '<file>' | ConvertTo-Json verifies the file's signature and
+   answers as PowerShell does. Electron apps check a downloaded update this way before
+   they install it (Slate Audio Center, Softube Central, UA Connect, UJAM); an empty
+   answer meant no update, every time (2026-12-28).
+
    Start-Process (or start, saps, explorer, [Diagnostics.Process]::Start) with a web
    address opens it in the browser. The "open" package many Electron apps use for their
    sign-in page runs `-EncodedCommand` with `Start "https://..."`; the stub's success
@@ -59,6 +64,8 @@
 #include <wctype.h>
 #include <shellapi.h>
 #include <shlobj.h>
+#include <softpub.h>
+#include <wintrust.h>
 
 /* %LOCALAPPDATA%\<name>, opened to append; a full file (1 MB) becomes <name>.1 first, so
    the newest calls are always there. */
@@ -563,6 +570,227 @@ static int open_link(const wchar_t *cmd)
     return -1;
 }
 
+/* `text` to stdout as UTF-8. */
+static void put(const wchar_t *text)
+{
+    int n = WideCharToMultiByte(CP_UTF8, 0, text, -1, NULL, 0, NULL, NULL);
+    char *out = n > 0 ? malloc(n) : NULL;
+    DWORD written;
+    if (!out) return;
+    WideCharToMultiByte(CP_UTF8, 0, text, -1, out, n, NULL, NULL);
+    WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), out, n - 1, &written, NULL);
+    free(out);
+}
+
+/* `text` as a JSON string, or null. */
+static void put_json(const wchar_t *text)
+{
+    if (!text) { put(L"null"); return; }
+    wchar_t *out = calloc(wcslen(text) * 6 + 3, sizeof(wchar_t)), *o = out;
+    if (!out) { put(L"null"); return; }
+    *o++ = L'"';
+    for (; *text; text++)
+    {
+        if (*text == L'"' || *text == L'\\') { *o++ = L'\\'; *o++ = *text; }
+        else if (*text < 0x20) o += swprintf(o, 7, L"\\u%04x", *text);
+        else *o++ = *text;
+    }
+    *o++ = L'"';
+    put(out);
+    free(out);
+}
+
+/* A certificate's subject or issuer as .NET writes it: `CN=Name, O="Company, Inc.", C=US`. Malloc'd. */
+static wchar_t *cert_name(CERT_NAME_BLOB *name)
+{
+    DWORD flags = CERT_X500_NAME_STR | CERT_NAME_STR_REVERSE_FLAG;
+    DWORD n = CertNameToStrW(X509_ASN_ENCODING, name, flags, NULL, 0);
+    wchar_t *out = n > 1 ? calloc(n, sizeof(wchar_t)) : NULL;
+    if (out) CertNameToStrW(X509_ASN_ENCODING, name, flags, out, n);
+    return out;
+}
+
+/* Roots that only sign code, by SHA-256 fingerprint. Wine takes its trusted roots from Linux,
+   whose list is for web sites and has none of these, so a genuine Softube or Universal Audio
+   file would not lead anywhere. From the list of Microsoft's root program (Included, no server
+   authentication), https://www.ccadb.org/resources, read 2026-12-28; the two cross-signed ones,
+   the same key as Sectigo's R46, from crt.sectigo.com/SectigoPublicCodeSigningRootR46.p7c. */
+static const wchar_t *const code_roots[] =
+{
+    L"7B9D553E1C92CB6E8803E137F4F287D4363757F5D44B37D52F9FCA22FB97DF86",  /* GlobalSign Code Signing Root R45 */
+    L"26C6C5FD4928FD57A8A4C5724FDD279745869C60C338E262FFE901C31BD1DB2B",  /* GlobalSign Code Signing Root E45 */
+    L"7E76260AE69A55D3F060B0FD18B2A8C01443C87B60791030C9FA0B0585101A38",  /* Sectigo Public Code Signing Root R46 */
+    L"8F6371D8CC5AA7CA149667A98B5496398951E4319F7AFBCC6A660D673E438D0B",  /* Sectigo Public Code Signing Root E46 */
+    L"7353B6D6C2D6DA4247773F3F07D075DECB5134212BEAD0928EF1F46115260941",  /* DigiCert CS RSA4096 Root G5 */
+    L"26C56AD2208D1E9B152F66853BF4797CBEB7552C1F3F477251E8CB1AE7E797BF",  /* DigiCert CS ECC P384 Root G5 */
+    L"253E3CA36E37E867EE68867B997B9EC724DCC3161063AB0393B54F2BB7B6C315",  /* SSL.com Code Signing RSA Root CA 2022 */
+    L"E17DB396AFC136FF1D6DCDA4BB443DA2D817131855BE1C4B6FECEA221036722A",  /* SSL.com Code Signing ECC Root CA 2022 */
+    L"BC7C4E46DA2DCF0C25866027B7D164D8EA0D2E82DECA3B520A67070947B7B5D4",  /* IdenTrust Commercial Root Code Signing RSA CA 2 */
+    L"B80847FDA453BF6ED876CA7BC046A2481909E15B6ED376E665E7AD09F3864E71",  /* Entrust Code Signing Root Certification Authority - CSBR1 */
+    L"5367F20C7ADE0E2BCA790915056D086B720C33C1FA2A2661ACF787E3292E1270",  /* Microsoft Identity Verification Root Certificate Authority 2020 */
+    L"17A999FE8BB02FAE28C5EA8B0FDA68AE4828B6B589E13E27D9D5E4017F776418",  /* Sectigo Public Code Signing Root R46, signed by USERTrust */
+    L"7DB9F7402A523DD338663B33D55AAD0DD08CB67E687DF0D4D98E7C5FCA27EFD1",  /* Sectigo Public Code Signing Root R46, signed by AAA Certificate Services */
+};
+
+static int is_code_root(const CERT_CONTEXT *cert)
+{
+    BYTE hash[32]; DWORD size = sizeof hash;
+    wchar_t text[65];
+    if (!CryptHashCertificate(0, CALG_SHA_256, 0, cert->pbCertEncoded, cert->cbCertEncoded, hash, &size) || size != 32) return 0;
+    for (DWORD i = 0; i < 32; i++) swprintf(text + 2 * i, 3, L"%02X", hash[i]);
+    for (size_t i = 0; i < sizeof code_roots / sizeof *code_roots; i++)
+        if (!wcscmp(text, code_roots[i])) return 1;
+    return 0;
+}
+
+/* The error flags of the signer's own certificate chain; 0 only when it leads to a root this
+   computer trusts, or to one of code_roots, and is meant for signing code. WinVerifyTrust alone is not enough: Wine's called
+   a file valid whose certificate anybody could have made (2026-12-28). */
+static DWORD chain_errors(const CERT_CONTEXT *cert)
+{
+    char *usage[] = { (char *)szOID_PKIX_KP_CODE_SIGNING };
+    CERT_CHAIN_PARA para = { sizeof para };
+    const CERT_CHAIN_CONTEXT *chain = NULL;
+    para.RequestedUsage.dwType = USAGE_MATCH_TYPE_AND;
+    para.RequestedUsage.Usage.cUsageIdentifier = 1;
+    para.RequestedUsage.Usage.rgpszUsageIdentifier = usage;
+    if (!CertGetCertificateChain(NULL, cert, NULL, cert->hCertStore, &para, 0, NULL, &chain)) return ~0u;
+    DWORD errors = chain->TrustStatus.dwErrorStatus;
+    if (chain->cChain != 1 || !chain->rgpChain[0]->cElement) errors = ~0u;
+    else if (errors && !(errors & ~(CERT_TRUST_IS_UNTRUSTED_ROOT | CERT_TRUST_IS_PARTIAL_CHAIN)))
+    {
+        const CERT_SIMPLE_CHAIN *path = chain->rgpChain[0];
+        if (is_code_root(path->rgpElement[path->cElement - 1]->pCertContext)) errors = 0;
+    }
+    CertFreeCertificateChain(chain);
+    return errors;
+}
+
+/* CryptMsgGetParam's answer, malloc'd, or NULL. */
+static void *msg_param(HCRYPTMSG msg, DWORD type, DWORD *size)
+{
+    void *out;
+    *size = 0;
+    if (!CryptMsgGetParam(msg, type, 0, NULL, size) || !*size || !(out = calloc(1, *size))) return NULL;
+    if (CryptMsgGetParam(msg, type, 0, out, size)) return out;
+    free(out);
+    return NULL;
+}
+
+/* Whether the signed attributes name the hash of this very content. The signature covers only
+   the attributes; the content holds the file's hash. Wine compares the file with the content and
+   the signature with the attributes, but not these two with each other, so a genuine signature
+   could be moved to any other file (2026-12-28). */
+static int content_is_signed(HCRYPTMSG msg)
+{
+    DWORD signer_size, content_size, size = 64, skip = 2;
+    CMSG_SIGNER_INFO *signer = msg_param(msg, CMSG_SIGNER_INFO_PARAM, &signer_size);
+    BYTE *content = msg_param(msg, CMSG_CONTENT_PARAM, &content_size), hash[64];
+    int found = 0, ok = 0;
+    if (signer && signer->HashAlgorithm.pszObjId && content && content_size > 6 && content[0] == 0x30)
+    {
+        ALG_ID id = CertOIDToAlgId(signer->HashAlgorithm.pszObjId);
+        if (content[1] & 0x80) skip += content[1] & 0x7f;       /* what is hashed starts after the tag and length */
+        if (id && skip < content_size
+            && CryptHashCertificate(0, id, 0, content + skip, content_size - skip, hash, &size))
+            for (DWORD i = 0; i < signer->AuthAttrs.cAttr; i++)
+            {
+                const CRYPT_ATTRIBUTE *a = &signer->AuthAttrs.rgAttr[i];
+                if (strcmp(a->pszObjId, szOID_RSA_messageDigest)) continue;
+                found++;
+                ok = a->cValue == 1 && a->rgValue[0].cbData == size + 2 && a->rgValue[0].pbData[0] == 0x04
+                     && a->rgValue[0].pbData[1] == size && !memcmp(a->rgValue[0].pbData + 2, hash, size);
+            }
+    }
+    free(signer); free(content);
+    return ok && found == 1;
+}
+
+/* `Get-AuthenticodeSignature [-LiteralPath|-FilePath] '<file>' | ConvertTo-Json`: verify the
+   file with WinVerifyTrust and print the parts of PowerShell's answer that say who signed it
+   and whether that holds. Status 0 (valid) comes from a verified signature and nothing else.
+   `ConvertTo-Json test`, how the same apps ask whether ConvertTo-Json is there, prints "test". */
+static int signature(const wchar_t *cmd)
+{
+    const wchar_t *p = find_ci(cmd, L"Get-AuthenticodeSignature");
+    if (!p)
+    {
+        const wchar_t *t = find_ci(cmd, L"ConvertTo-Json test");
+        if (!t || (t > cmd && !wcschr(L" \"", t[-1])) || (t[19] && !wcschr(L" \"", t[19]))) return -1;
+        put(L"\"test\"\r\n");
+        return 0;
+    }
+    if (!find_ci(p, L"ConvertTo-Json") || find_ci(p, L"where")) return -1;      /* another question about it */
+    p += 25;
+    while (iswspace(*p)) p++;
+    if (!_wcsnicmp(p, L"-LiteralPath", 12)) p += 12;
+    else if (!_wcsnicmp(p, L"-FilePath", 9)) p += 9;
+    const wchar_t *end;
+    wchar_t *file = ps_string(p, &end);
+    if (!file) return -1;
+    while (iswspace(*end)) end++;
+    if (*end != L'|') { free(file); return -1; }
+    if (GetFileAttributesW(file) == INVALID_FILE_ATTRIBUTES)
+    {
+        static const char err[] = "Get-AuthenticodeSignature : File was not found.\r\n";
+        DWORD n;
+        WriteFile(GetStdHandle(STD_ERROR_HANDLE), err, sizeof err - 1, &n, NULL);
+        free(file);
+        return 1;
+    }
+
+    GUID action = WINTRUST_ACTION_GENERIC_VERIFY_V2;
+    WINTRUST_FILE_INFO info = { sizeof info, file, NULL, NULL };
+    WINTRUST_DATA data = { sizeof data };
+    data.dwUIChoice = WTD_UI_NONE;
+    data.fdwRevocationChecks = WTD_REVOKE_NONE;
+    data.dwUnionChoice = WTD_CHOICE_FILE;
+    data.pFile = &info;
+    data.dwStateAction = WTD_STATEACTION_VERIFY;
+    LONG rc = WinVerifyTrust(INVALID_HANDLE_VALUE, &action, &data);
+
+    wchar_t *subject = NULL, *issuer = NULL, thumb[64] = L"";
+    DWORD errors = ~0u;
+    int whole = 0;
+    CRYPT_PROVIDER_DATA *prov = data.hWVTStateData ? WTHelperProvDataFromStateData(data.hWVTStateData) : NULL;
+    CRYPT_PROVIDER_SGNR *signer = prov ? WTHelperGetProvSignerFromChain(prov, 0, FALSE, 0) : NULL;
+    CRYPT_PROVIDER_CERT *cert = signer ? WTHelperGetProvCertFromChain(signer, 0) : NULL;
+    if (cert && cert->pCert)
+    {
+        BYTE hash[20]; DWORD size = sizeof hash;
+        errors = chain_errors(cert->pCert);
+        whole = prov->csSigners == 1 && prov->hMsg && content_is_signed(prov->hMsg);
+        subject = cert_name(&cert->pCert->pCertInfo->Subject);
+        issuer = cert_name(&cert->pCert->pCertInfo->Issuer);
+        if (CertGetCertificateContextProperty(cert->pCert, CERT_SHA1_HASH_PROP_ID, hash, &size))
+            for (DWORD i = 0; i < size; i++) swprintf(thumb + 2 * i, 3, L"%02X", hash[i]);
+    }
+    data.dwStateAction = WTD_STATEACTION_CLOSE;
+    WinVerifyTrust(INVALID_HANDLE_VALUE, &action, &data);
+
+    /* System.Management.Automation.SignatureStatus */
+    int status = 1; const wchar_t *text = L"The signature could not be verified.";
+    if (rc == 0 && errors == 0 && whole && subject) { status = 0; text = L"Signature verified."; }
+    else if (rc == TRUST_E_NOSIGNATURE) { status = 2; text = L"The file is not digitally signed."; }
+    else if (rc == TRUST_E_BAD_DIGEST || (rc == 0 && !whole)) { status = 3; text = L"The contents of the file do not match its signature."; }
+    else if (rc == TRUST_E_EXPLICIT_DISTRUST) { status = 4; text = L"The signer is not trusted."; }
+
+    wchar_t number[128];
+    put(L"{\"SignerCertificate\":");
+    if (subject)
+    {
+        put(L"{\"Subject\":"); put_json(subject); put(L",\"Issuer\":"); put_json(issuer);
+        put(L",\"Thumbprint\":"); put_json(thumb); put(L"}");
+    }
+    else put(L"null");
+    swprintf(number, 128, L",\"TimeStamperCertificate\":null,\"Status\":%d,\"StatusMessage\":", status);
+    put(number); put_json(text); put(L",\"Path\":"); put_json(file); put(L"}\r\n");
+    swprintf(number, 128, L"signature status %d (WinVerifyTrust %08lx, chain %08lx, content %d)", status, rc, errors, whole);
+    log_line(number, file, 0);
+    free(subject); free(issuer); free(file);
+    return 0;
+}
+
 /* `$PSVersionTable.PSVersion...`: the version of Windows PowerShell that Windows 10 and 11
    ship, 5.1.  The stub printed nothing, and Waves Central (V17, 2026-12-15), which asks for
    "{Major}.{Minor}" as it starts, said it "cannot access PowerShell" and stopped. */
@@ -599,6 +827,7 @@ int wmain(void)
         wchar_t *what = L"service script";
         int src = service_script(&what);
         if (src < 0 && (src = start_process_script()) >= 0) what = L"install script";
+        if (src < 0 && (src = signature(cmd)) >= 0) what = L"signature";
         if (src < 0 && (src = open_link(cmd)) >= 0) what = L"link";
         if (src < 0 && (src = start_process_command()) >= 0) what = L"start-process";
         if (src < 0 && (src = ps_version(cmd)) >= 0) what = L"version";
