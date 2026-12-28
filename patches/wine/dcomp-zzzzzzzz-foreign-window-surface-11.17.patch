@@ -1,0 +1,98 @@
+dcomp: keep a program's window surface off a page another process composes into it
+
+WebView2 composes its page in the browser's GPU process, into a window that is a
+child of the program's.  The program's window surface covers its whole top-level
+window and still holds what the program last drew under the page, so each time the
+program painted, the page was replaced by that until the browser's next frame.
+Splice INSTRUMENT, which shows its whole interface that way over a JUCE 8 window,
+alternated between the page and its loading picture (a third of all frames).
+
+The server leaves a child's area out of the surface only for windows known to be
+drawn by other means (PAINT_HAS_PIXEL_FORMAT), and adds it again for a child of
+such a window that is not one itself.  The compositor now says it about every
+window between its target and the top-level window, when that belongs to another
+process, and has the program compute the region again.
+
+Checked with Splice INSTRUMENT 3.3.12 on Xvfb: 240 frames at rest, none changed
+(released build: 89 to 154 did); hover, resize, minimize and restore; CPU the same.
+
+--- a/dlls/dcomp/dcomp_private.h
++++ b/dlls/dcomp/dcomp_private.h
+@@ -84,6 +84,9 @@
+     int layer_width, layer_height;
+     BYTE layer_alpha;
+     unsigned int layer_idle;       /* ticks since they were */
++    HWND foreign_parent;           /* the parent this window had when mark_foreign_windows() last ran */
++    unsigned int foreign_check;    /* ticks until it looks again */
++    unsigned int foreign_refresh;  /* times the program is still told to compute its surface's region */
+     struct list entry;
+     LONG ref;
+ };
+--- a/dlls/dcomp/device.c
++++ b/dlls/dcomp/device.c
+@@ -35,6 +35,7 @@
+ #include "dwmapi.h"
+ #include "d3d11_4.h"
+ #include "d3dcompiler.h"
++#include "ntuser.h"
+ #include "wine/server.h"
+ #include "wine/debug.h"
+ 
+@@ -1067,6 +1068,49 @@
+     return ret;
+ }
+ 
++/* A target inside another process's window: a browser's GPU process composes its page into a child
++ * of the program that embeds it (WebView2).  The page goes straight to the screen, but the program
++ * keeps a window surface for its whole top-level window and copies it out whenever it paints.  That
++ * surface knows nothing of the page and still holds what the program last drew there, so the two
++ * alternated (Splice INSTRUMENT: the page and the loading picture under it, many times a second).
++ * The server leaves a child's area out of the surface once the child is known to be drawn by other
++ * means, as OpenGL and Vulkan windows are; a child of such a window is added again unless it is one
++ * too.  So say it about every window from this one up to the top-level one, each in the process that
++ * owns it, and then have the program compute its surface's region again, which happens only when it
++ * positions a window.  The browser creates its window first and moves it into the program's later,
++ * so this looks again about once a second.  Nothing here waits: the caller holds dcomp_cs. */
++static void mark_foreign_windows(struct composition_target *target)
++{
++    DWORD pid = 0;
++    HWND hwnd, root;
++
++    if (target->foreign_check)
++    {
++        target->foreign_check--;
++        return;
++    }
++    target->foreign_check = target->foreign_refresh ? 10 : 60;
++
++    if (!(root = GetAncestor(target->hwnd, GA_ROOT)) || root == target->hwnd) return;
++    if (!GetWindowThreadProcessId(root, &pid) || pid == GetCurrentProcessId()) return;
++
++    if ((hwnd = GetAncestor(target->hwnd, GA_PARENT)) != target->foreign_parent)
++    {
++        TRACE("Target window %p is drawn inside window %p of process %04lx.\n", target->hwnd, root, pid);
++        target->foreign_parent = hwnd;
++        target->foreign_refresh = 3;    /* the other processes may take a moment to mark theirs */
++        target->foreign_check = 10;
++        for (hwnd = target->hwnd; hwnd && hwnd != root; hwnd = GetAncestor(hwnd, GA_PARENT))
++            PostMessageW(hwnd, WM_WINE_SETPIXELFORMAT, -1, TRUE);
++    }
++    else if (target->foreign_refresh)
++    {
++        target->foreign_refresh--;
++        SetWindowPos(root, 0, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE |
++                SWP_FRAMECHANGED | SWP_ASYNCWINDOWPOS);
++    }
++}
++
+ /* One composite tick of a target, through the off-screen frame.  The window's
+  * current content is copied in first so that what no visual draws (and what
+  * the application paints on its own) is kept.  Falls back to drawing onto the
+@@ -1083,6 +1127,7 @@
+     POINT parent_pt;
+     int w, h;
+ 
++    mark_foreign_windows(target);
+     if (composite_layered_window(target, visual)) return S_OK;
+ 
+     /* The off-screen frame is there to keep a frame that is only partly composed off the

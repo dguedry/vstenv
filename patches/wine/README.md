@@ -1860,3 +1860,23 @@ pure white. Solid brushes were right. The colour is multiplied by its alpha afte
 interpolation. Pixel test on a dark grey ground: white at 25 % as a gradient was
 ffffff, now 585858, the same as the solid brush; opaque gradients are unchanged.
 Upstream master had the same code on 2026-12-26.
+
+## dcomp-zzzzzzzz-foreign-window-surface-<version>.patch
+
+Splice INSTRUMENT flickered between its interface and its loading picture, as a
+program and as a plugin. The interface is a WebView2 page: the browser's GPU process
+composes it into a window inside the program's. The program's window surface covers
+its whole top-level window and still held the loading picture under the page, so
+every repaint of the program (a JUCE 8 window is composed sixty times a second)
+copied that over the page until the browser's next frame.
+
+Wine's server leaves a child out of the surface when it is known to be drawn by
+other means (an OpenGL or Vulkan window), but adds a child of such a window again
+unless it is one too. The compositor now says it about every window from its target
+up to the top-level one when that belongs to another process, then has the program
+compute its surface's region again. It looks about once a second, because the
+browser moves its window into the program's after making it.
+
+Measured on Xvfb, frames changed at rest: 89 to 154 of 240 before, none after; the
+plugin in REAPER 31 of 180 before, none after. Hover, resize, minimize and restore
+checked; CPU the same.
