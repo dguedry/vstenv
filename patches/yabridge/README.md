@@ -21,4 +21,14 @@ whenever a patch is added or changed, so installed builds get replaced.
   waiting; inside a mutually recursive call (init, activate, ...) they still
   run at once on the host's main thread, as before.
 
+- `host-exit-cannot-hang-the-daw.patch`: when a plugin is unloaded, the DAW side
+  closes the sockets, sends the Wine host SIGINT and waited for it without a
+  limit. Wine turns SIGINT into ExitProcess(), which ends every other thread
+  first (also the one about to call TerminateProcess()) and then runs the
+  plugin's DllMain(DLL_PROCESS_DETACH). A plugin that waits there for one of
+  its own, now dead, threads never returned, and the DAW hung while closing
+  (vstenv #59, Kontakt 8 while online). The host now ends at once on SIGINT,
+  and the DAW side ends a host that has not gone after 3 seconds with SIGKILL.
+  Reproduced with a small VST2 plugin that waits like this, not with Kontakt.
+
 These patches modify yabridge and are under its licence, GPL-3.0-or-later.

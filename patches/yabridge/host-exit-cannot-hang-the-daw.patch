@@ -1,0 +1,61 @@
+diff --git a/src/common/process.cpp b/src/common/process.cpp
+index ffd84b1a..2fd7210d 100644
+--- a/src/common/process.cpp
++++ b/src/common/process.cpp
+@@ -16,6 +16,8 @@
+ 
+ #include "process.h"
+ 
++#include <chrono>
++#include <thread>
+ #include <cassert>
+ #include <iostream>
+ 
+@@ -230,6 +232,23 @@ void Process::Handle::detach() noexcept {
+ 
+ void Process::Handle::terminate() const noexcept {
+     kill(pid_, SIGINT);
++
++    // vstenv: this used to wait without a limit. A Wine plugin host that gets
++    // stuck while exiting would then keep the DAW from ever closing, so after a
++    // while it's ended for good. Nothing is lost at this point: the plugin has
++    // already been closed and its sockets are gone.
++    using namespace std::literals::chrono_literals;
++    const auto deadline = std::chrono::steady_clock::now() + 3s;
++    while (std::chrono::steady_clock::now() < deadline) {
++        // This is also nonzero (-1) when the process has already been reaped
++        if (waitpid(pid_, nullptr, WNOHANG) != 0) {
++            return;
++        }
++
++        std::this_thread::sleep_for(5ms);
++    }
++
++    kill(pid_, SIGKILL);
+     wait();
+ }
+ 
+diff --git a/src/wine-host/host.cpp b/src/wine-host/host.cpp
+index 66760151..f660cb00 100644
+--- a/src/wine-host/host.cpp
++++ b/src/wine-host/host.cpp
+@@ -135,6 +135,19 @@ int YABRIDGE_EXPORT
+         const std::string socket_endpoint_path(argv[3]);
+         const pid_t parent_pid = std::stoi(argv[4]);
+ 
++        // vstenv: the native side sends SIGINT when it's done with us. Wine turns
++        // that into a regular `ExitProcess()`, which first kills every other
++        // thread (including the one below that would call `TerminateProcess()`)
++        // and then runs the plugin's `DllMain(DLL_PROCESS_DETACH)`. Plugins that
++        // wait there for one of their own, now dead, threads never return, and
++        // the DAW hangs while closing. Kontakt 8 does this when it's online.
++        SetConsoleCtrlHandler(
++            [](DWORD) WINAPI -> BOOL {
++                TerminateProcess(GetCurrentProcess(), 0);
++                return TRUE;
++            },
++            TRUE);
++
+         std::cerr << "Preparing to load " << plugin_type_to_string(plugin_type)
+                   << " plugin at '" << plugin_location << "'" << std::endl;
+ 

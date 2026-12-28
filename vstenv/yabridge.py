@@ -62,7 +62,8 @@ WINE_NEEDS_MASTER = (9, 22)
 # 4: built from dguedry/yabridge (vstenv branch): ARA bridging for VST3 (yabridge#500 + fixes).
 # 5: CLAP plugins' notifications (params rescan, request_restart, ...) no longer wait for
 #    the DAW's main thread: Bitwig said "Plug-in host is not responding" (WideFire).
-BUILD_REV = 5
+# 6: a plugin host stuck while exiting (Kontakt 8 online, #59) no longer keeps the DAW from closing.
+BUILD_REV = 6
 
 def build_rev(marker: dict | None) -> int:
     try: return int((marker or {}).get("vstenv_build_rev", 1))

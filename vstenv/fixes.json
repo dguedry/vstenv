@@ -358,7 +358,7 @@
       ],
       "status": "fixed",
       "fixed_in": "0.1.309",
-      "note": "Kontakt crashed when a DAW's plugin scanner started it without telling it which screen to use. Wine then could not open any window, and the plugins loaded after it could fail too. Since 0.1.309 a plugin started that way uses your desktop's screen. Since 0.1.308 the newest Wine fixes also arrive without opening VST Environment: they are put in after your DAW or a program started from the menu closes."
+      "note": "Kontakt crashed when a DAW's plugin scanner started it without telling it which screen to use. Wine then could not open any window, and the plugins loaded after it could fail too. Since 0.1.309 a plugin started that way uses your desktop's screen. Since 0.1.308 the newest Wine fixes also arrive without opening VST Environment: they are put in after your DAW or a program started from the menu closes. Since 0.1.334 a DAW should no longer hang while closing with Kontakt loaded and the computer online."
     },
     {
       "names": [
