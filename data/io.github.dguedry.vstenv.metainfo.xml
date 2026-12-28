@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.335" date="2026-12-28">
+      <description>
+        <p>Sign-in pages open in the browser for programs that open links through PowerShell</p>
+      </description>
+    </release>
     <release version="0.1.334" date="2026-12-28">
       <description>
         <p>DAWs no longer hang while closing because a plugin is stuck shutting down, seen with Kontakt 8 while online (#59)</p>
