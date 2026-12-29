@@ -843,7 +843,7 @@ def problem_context(p, fmt: str, name: str, exe: str | None = None, log_dir: Pat
         mine = {k: d for k, d in mine.items() if d}
         if mine: w("settings      " + json.dumps(mine)[:600])
         tried = recipes._read_tried(p) if p is not None else {}
-        hits = {n: v for n, v in (tried or {}).items() if any(x in str(n).lower() for x in keys)}
+        hits = {n: v for d in tried.values() for n, v in d.items() if any(x in str(n).lower() for x in keys)}
         if hits: w("tried         " + json.dumps(hits)[:800])
     except Exception: pass
     # Installs that look like this item's (vstenv's own install journal): which installer, its exit, the log's end

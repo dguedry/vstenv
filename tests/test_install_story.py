@@ -56,6 +56,15 @@ class InstallStoryTest(unittest.TestCase):
         self.assertEqual(prod, "")                                                                # not the vendor's: nothing
         self.assertLessEqual(len(text), compat.STORY_LIMIT + 10)
 
+    def test_what_a_person_tried_is_in_the_report(self):
+        """The list is kept per kind (plugins, programs); the names were looked for one level too high."""
+        from vstenv import recipes
+        recipes.set_choice(self.p, "plugins", "BA-1 FX Strip", rendering="dxvk")
+        with mock.patch.object(vendors, "all", return_value=[]):
+            full = compat.problem_log(self.p, "VST3", "BA-1 FX Strip", log_dir=self.logs)
+            other = compat.problem_log(self.p, "VST3", "Somebody Else's Synth", log_dir=self.logs)
+        self.assertRegex(full, r'(?m)^tried +.*"rendering": \["auto", "dxvk"\]'); self.assertNotRegex(other, r"(?m)^tried ")
+
     def test_the_story_goes_between_the_facts_and_the_own_log(self):
         with mock.patch.object(vendors, "all", return_value=[NativeInstruments()]):
             full = compat.problem_log(self.p, "App", "Native Access", exe="Native Access.exe", log_dir=self.logs)
