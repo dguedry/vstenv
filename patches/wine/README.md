@@ -1877,6 +1877,41 @@ interpolation. Pixel test on a dark grey ground: white at 25 % as a gradient was
 ffffff, now 585858, the same as the solid brush; opaque gradients are unchanged.
 Upstream master had the same code on 2026-12-26.
 
+## d2d1-zzzzzzzzz-layers-and-smooth-fills-<version>.patch
+
+A Works? report on Baby Audio's BA-1 FX Strip (JUCE 8): odd marks when the mouse
+moves over a slider, and oddly drawn oscillator shapes. Both reproduced with the
+trial, and both are gaps in Direct2D.
+
+Layers. Over a slider its name fades out and its value fades in, each in a layer
+with an opacity. PushLayer and PopLayer were stubs but for one opacity brush, so
+both were drawn in full, on top of each other. A layer now has a surface of its
+own, limited to what it can touch, and PopLayer puts it on the target through the
+layer's shape, opacity and opacity brush. This replaces the code of
+`d2d1-zz-layer-opacity-mask` (Cubase's menu icon, drawn to a WIC bitmap as Cubase
+does: 0 of 169 pixels wrong). Layer options are still ignored.
+
+Fills. A pixel was either in a shape or not, so letters and symbols with lines
+thinner than a pixel had pieces missing. The part of each pixel that a fill covers
+is worked out exactly from its triangles and curves, on the CPU, and drawn as
+rectangles that carry their coverage. A first version used an opacity mask texture
+per shape; Squash draws some 20,000 small ellipses a second and went from 132 % to
+593 % of a core. This one is at 103 %. Aliased mode, the copy blend, whole-pixel
+rectangles and upright ones over 65536 pixels are filled as before.
+
+Outlines (DrawGeometry) are not smoothed. Cubic curves are still approximated by
+too few quadratic ones: a crescent of 405 square pixels came out at 292 before and
+300 now.
+
+Checked: 46 pixel tests of layers (nested, empty, left open, a collapsed transform,
+192 dpi, alpha-only and opaque targets) and of coverage; the areas of an ellipse and
+a rounded rectangle to 0.2 %; memory level over 79200 fills and layers. BA-1 and
+BA-1 FX Strip as programs, and the FX Strip, Squash, Serum 2 and Janggo in REAPER
+(the last three look as before). CPU, all on Xvfb without a GPU: BA-1 at rest 38 %
+before and after, 156 % and 190 % with the mouse racing over its sliders. An ellipse
+400 pixels wide takes 440 us against 73 there; not measured on a GPU. Not tested:
+Serum's own editor pages (no content here) and Cubase.
+
 ## dcomp-zzzzzzzz-foreign-window-surface-<version>.patch
 
 Splice INSTRUMENT flickered between its interface and its loading picture, as a
