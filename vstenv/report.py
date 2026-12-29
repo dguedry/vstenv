@@ -29,6 +29,12 @@ REDACT = [
     (re.compile(r"eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]+"), "<token>"),
     (re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}\b"), "<email>"),
     (re.compile(r"(\b(?:machine|device|hardware|computer)[ _-]?(?:id|identifier|fingerprint)\b[\"']?[ :=]{1,3}[\"']?)[0-9a-f]{16,}\b", re.I), r"\1<id>"),
+    # What a licence is tied to, as Spitfire Audio's app writes it down on every start: the network
+    # card's address, fingerprints of the hardware, and the number of the account.
+    (re.compile(r"(?<![0-9a-f:-])[0-9a-f]{2}([:-])(?:[0-9a-f]{2}\1){4}[0-9a-f]{2}(?![0-9a-f:-])", re.I), "<network card>"),
+    (re.compile(r"\b[0-9a-f]{8}(?:-[0-9a-f]{8}){3,}\b", re.I), "<id>"),
+    (re.compile(r"\b[0-9a-f]{41,}\b", re.I), "<id>"),                # 40 is a git commit: yabridge's says which build it is
+    (re.compile(r"\b\d{4,}(?= (?:is )?(?:logged|signed) in\b)", re.I), "<account>"),
 ]
 
 # The person's own name, as programs greet or name whoever is signed in ("Welcome Jane Doe.").

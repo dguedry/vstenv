@@ -12,6 +12,16 @@ class ScrubTest(unittest.TestCase):
              mock.patch.dict(os.environ, {"USER": "alexandra", "LOGNAME": "alexandra"}):
             return report.scrub(text)
 
+    def test_what_a_licence_is_tied_to_does_not_travel(self):
+        for said, want in (("[1212] [I] wlan0: 02-00-5e-10-00-ff", "[1212] [I] wlan0: <network card>"),
+                           ("ether 02:00:5E:10:00:FF up", "ether <network card> up"),
+                           ("REQUEST0: " + "-".join(["BEFD4F84"] * 16), "REQUEST0: <id>"),
+                           ('<X Fs="' + "a3" * 32 + '"/>', '<X Fs="<id>"/>'),
+                           ("[I] 1234567 logged in", "[I] <account> logged in")):
+            self.assertEqual(self.scrub(said), want)
+        for keep in ("yabridge (git 6a48d8cff59263a650e2b48d421580695a8efdb5)", "2026-12-27 21:14:10.333233 [1212]",
+                     "at address 00006FFFFF6B9E82 (thread 01a8)", "3 users logged in"): self.assertEqual(self.scrub(keep), keep)
+
     def test_the_login_name_is_removed_in_every_form(self):
         out = self.scrub("open C:\\users\\alexandra\\Temp\\x.log\n"
                          "open C:\\Users\\Alexandra\\AppData\\y\n"
