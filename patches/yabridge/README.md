@@ -31,4 +31,15 @@ whenever a patch is added or changed, so installed builds get replaced.
   and the DAW side ends a host that has not gone after 3 seconds with SIGKILL.
   Reproduced with a small VST2 plugin that waits like this, not with Kontakt.
 
+- `socket-message-in-one-write.patch`: a message between the DAW side and the
+  Wine host is an 8-byte size and then the contents, sent with two `write()`
+  calls. The size alone could wake up the reader, which then went back to sleep
+  until the rest came, and this happens twice for every audio buffer. Both now
+  go out in one call; the bytes on the socket are the same. Measured 2026-12-28
+  with a small VST2 plugin: one plugin 19.1 to 15.7 us a buffer, ten plugins
+  179 to 162 us, with less processor time; no difference once the plugins
+  themselves do real work. Waiting in a busy loop for the answer was quicker
+  still, but took up to twice the processor time, so it is not done.
+  Dexed (VST3 and CLAP) renders the same audio in REAPER with and without it.
+
 These patches modify yabridge and are under its licence, GPL-3.0-or-later.

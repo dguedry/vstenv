@@ -63,7 +63,9 @@ WINE_NEEDS_MASTER = (9, 22)
 # 5: CLAP plugins' notifications (params rescan, request_restart, ...) no longer wait for
 #    the DAW's main thread: Bitwig said "Plug-in host is not responding" (WideFire).
 # 6: a plugin host stuck while exiting (Kontakt 8 online, #59) no longer keeps the DAW from closing.
-BUILD_REV = 6
+# 7: each message between the DAW and a plugin goes out in one write: handing over an audio
+#    buffer takes about a tenth less time and processor.
+BUILD_REV = 7
 
 def build_rev(marker: dict | None) -> int:
     try: return int((marker or {}).get("vstenv_build_rev", 1))
