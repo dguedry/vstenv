@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.341" date="2026-12-29">
+      <description>
+        <p>See-through layers are drawn and filled shapes have smooth edges, so Baby Audio's BA-1 no longer draws values over names or letters with pieces missing</p>
+      </description>
+    </release>
     <release version="0.1.340" date="2026-12-29">
       <description>
         <p>Restart Wine and copying stop a Wine session whose lock file a /tmp cleaner deleted (open for more than 10 days or so)</p>
