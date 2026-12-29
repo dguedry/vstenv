@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.339" date="2026-12-29">
+      <description>
+        <p>Plugins take a little less time and processor for every audio buffer: yabridge sends each message in one write</p>
+      </description>
+    </release>
     <release version="0.1.338" date="2026-12-29">
       <description>
         <p>An update no longer leaves the old yabridge in place, and Health says which build you have (#59)</p>
