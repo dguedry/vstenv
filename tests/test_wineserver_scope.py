@@ -1,4 +1,4 @@
-import unittest
+import subprocess, tempfile, time, unittest
 from pathlib import Path
 from unittest import mock
 from vstenv import host
@@ -27,12 +27,13 @@ class Scope(unittest.TestCase):
 
 class Kill(unittest.TestCase):
     """`wineserver -k` is silent when the server outlives it (2026-12-28: Restart Wine said "restarted")."""
-    def kill(self, holders):
+    def kill(self, holders, code=0):
         p = Prefix(Path("/nonexistent/prefix"), WineBuild(Path("/nonexistent/wine")))
         seen = iter(holders); last = holders[-1]
         p.lock_holders = lambda: next(seen, last)
         p.wine_env = lambda *a, **k: {}
-        cp = mock.Mock(returncode=0, stderr="")
+        cp = mock.Mock(returncode=code, stderr=""); self.sent = []
+        p.kill_pids = lambda pids, sig="TERM", wait=2.0: self.sent.append((sorted(pids), sig))
         with mock.patch.object(host, "run", return_value=cp), mock.patch.object(host, "sh", return_value="State:\tD (disk sleep)\n"), \
              mock.patch("vstenv.wine.time.sleep"): return p.kill()
     def test_gone(self): self.assertEqual(self.kill([[7], []]), "")
@@ -41,6 +42,37 @@ class Kill(unittest.TestCase):
     def test_unreadable_locks_are_not_a_failure(self): self.assertEqual(self.kill([None]), "")
     def test_still_there(self):
         said = self.kill([[7]]); self.assertIn("process 7", said); self.assertIn("disk sleep", said)
+
+    def test_a_server_the_command_did_not_find_is_stopped_here(self):
+        self.assertEqual(self.kill([[7]] * 9 + [[]], code=1), ""); self.assertEqual(self.sent, [([7], "INT")])
+    def test_and_ended_when_it_does_not_listen(self):
+        self.assertIn("process 7", self.kill([[7]], code=1)); self.assertEqual([x for _, x in self.sent], ["INT", "KILL"])
+    def test_a_server_that_got_the_signal_is_left_alone(self):
+        self.kill([[7]], code=0); self.assertEqual(self.sent, [])
+
+class DeletedLock(unittest.TestCase):
+    """/tmp cleaners delete the lock of a server that runs for weeks, and leave its socket."""
+    def setUp(self):
+        t = tempfile.TemporaryDirectory(); self.addCleanup(t.cleanup); self.d = Path(t.name).resolve()
+        self.p = Prefix(self.d, WineBuild(Path("/nonexistent/wine"))); self.p.wineserver_dir = lambda: self.d
+    def server(self):
+        exe = self.d / "wineserver"; exe.write_text("#!/bin/sh\nread x\n"); exe.chmod(0o755)   # a script's comm is its name
+        proc = subprocess.Popen([str(exe)], cwd=self.d, stdin=subprocess.PIPE)
+        self.addCleanup(proc.stdin.close); self.addCleanup(proc.wait); self.addCleanup(proc.kill)
+        for _ in range(100):
+            if Path(f"/proc/{proc.pid}/comm").read_text().strip() == "wineserver": break
+            time.sleep(0.02)
+        return proc.pid
+    def test_found_by_its_folder(self):
+        pid = self.server(); (self.d / "socket").touch()
+        for lock in (False, True):      # deleted, then made again by a `wineserver -k` that found nobody
+            if lock: (self.d / "lock").touch()
+            self.assertTrue(self.p.wineserver_running()); self.assertEqual(self.p.lock_holders(), [pid])
+    def test_no_socket_no_server(self):
+        self.server(); self.assertFalse(self.p.wineserver_running()); self.assertEqual(self.p.lock_holders(), [])
+    def test_a_socket_left_by_a_crash(self):
+        (self.d / "socket").touch(); (self.d / "lock").touch()
+        self.assertFalse(self.p.wineserver_running()); self.assertEqual(self.p.lock_holders(), [])
 
 class LockHolders(unittest.TestCase):
     def make(self, tmp):

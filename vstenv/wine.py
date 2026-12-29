@@ -373,10 +373,18 @@ class Prefix:
         before = set(self.lock_holders() or [])
         cp = host.run([str(self.build.wineserver), "-k"], env=self.wine_env(), timeout=60,
                       capture_output=True, text=True, errors="replace")
-        for _ in range(8):
-            left = before & set(self.lock_holders() or [])
-            if not left: return ""
-            time.sleep(0.25)
+        def left_after(tries):
+            for _ in range(tries):
+                left = before & set(self.lock_holders() or [])
+                if not left: break
+                time.sleep(0.25)
+            return left
+        left = left_after(8)
+        if left and cp.returncode:
+            # It signalled nobody (see servers_without_lock): do what it does, INT and after 10 s KILL
+            self.kill_pids(left, "INT", wait=0); left = left_after(40)
+            if left: self.kill_pids(left, "KILL", wait=0); left = left_after(8)
+        if not left: return ""
         said = " ".join((cp.stderr or "").split())[:200]
         return (f"the Wine server is still running ({self.process_state(min(left))}); "
                 f"wineserver -k ended with {cp.returncode}" + (f": {said}" if said else ""))
@@ -430,15 +438,34 @@ done"""
         write lock on <dir>/lock for its lifetime; visible even from another
         Flatpak instance (processes are namespaced, /tmp is shared)."""
         lock = self.wineserver_dir() / "lock"
-        if not lock.exists(): return False
+        if not lock.exists(): return bool(self.servers_without_lock())
         import fcntl
         try:
             with open(lock, "r+b") as f:
                 try:
                     fcntl.lockf(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                    fcntl.lockf(f, fcntl.LOCK_UN); return False   # nobody held it
+                    fcntl.lockf(f, fcntl.LOCK_UN)   # nobody held it
                 except OSError: return True
         except OSError: return False
+        return bool(self.servers_without_lock())
+
+    # wineserver's working folder is its server dir for as long as it runs
+    SERVER_SCAN = r"""grep -lx wineserver /proc/[0-9]*/comm 2>/dev/null | while IFS= read -r f; do
+  p=${f%/comm}; [ "$(readlink "$p/cwd" 2>/dev/null)" = "$VSTENV_SERVER_DIR" ] && echo "${p#/proc/}"
+done"""
+
+    def servers_without_lock(self) -> list[int]:
+        """Pids of this prefix's wineserver when nobody holds the lock file: distributions
+        delete what is older than 10 days or so in /tmp (systemd-tmpfiles), the lock of a
+        running server too, but not its socket. Programs still reach that server, while
+        `wineserver -k` finds no holder and stops nothing (a DAW open for two weeks,
+        2026-12-28). A server that ended removed its socket, so then nothing is scanned."""
+        try:
+            d = self.wineserver_dir()
+            if not (d / "socket").exists(): return []
+        except OSError: return []      # no prefix
+        out = host.sh(self.SERVER_SCAN, env={"VSTENV_SERVER_DIR": str(d)})
+        return [int(x) for x in out.split() if x.isdigit()]
 
     def lock_holders(self) -> list[int] | None:
         """Pids holding this prefix's wineserver lock, read from the host's
@@ -447,7 +474,7 @@ done"""
         namespace the host cannot see (shown as 0); None when /proc/locks could
         not be read, so the caller can tell 'no holder' from 'no answer'."""
         try: st = (self.wineserver_dir() / "lock").stat()
-        except OSError: return []
+        except OSError: return self.servers_without_lock()
         key = f"{os.major(st.st_dev):02x}:{os.minor(st.st_dev):02x}:{st.st_ino}"
         out = host.sh("cat /proc/locks && echo __locks_read__")
         if "__locks_read__" not in out: return None
@@ -455,7 +482,7 @@ done"""
         for line in out.splitlines():
             f = line.split()          # "1: POSIX ADVISORY WRITE <pid> <maj>:<min>:<ino> <start> <end>"; waiters start with "->"
             if len(f) >= 6 and f[0].endswith(":") and f[5] == key and f[4].isdigit() and int(f[4]) > 0: pids.append(int(f[4]))
-        return pids
+        return pids or self.servers_without_lock()
 
     def wineserver_scope(self) -> str:
         """Where this prefix's wineserver lives relative to us:
