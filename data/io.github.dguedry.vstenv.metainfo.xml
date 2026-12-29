@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.338" date="2026-12-29">
+      <description>
+        <p>An update no longer leaves the old yabridge in place, and Health says which build you have (#59)</p>
+      </description>
+    </release>
     <release version="0.1.337" date="2026-12-28">
       <description>
         <p>Softube Central, UA Connect and the UJAM App can check their own updates, so they can install them</p>
