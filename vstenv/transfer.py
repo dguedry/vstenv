@@ -352,6 +352,12 @@ def copied_away() -> dict | None:
     try: return json.loads(MARKER.read_text())
     except (OSError, ValueError): return None
 
+def dismiss_copied_away():
+    """The person has read that the environment was copied: the window stops saying it. The
+    marker stays, for Health; another copy writes a new one, and the message is back."""
+    c = copied_away()
+    if c: paths.write_atomic(MARKER, json.dumps({**c, "dismissed": time.strftime("%Y-%m-%d %H:%M")}))
+
 LICENCE_WARNING = ("After copying, you can no longer use the environment on this computer. The copy keeps "
                    "this computer's Windows identity and your activations, so the licence systems (iLok, Native Access, "
                    "Steinberg, Arturia and others) see the new computer as this one, and running both copies can get "
@@ -786,6 +792,7 @@ def import_copy(source: Path, lib_dest: dict[str, str] | None = None, lib_found:
     lib_new = {**{k: v for k, v in (lib_found or {}).items() if v}, **dests}
     mv = moves_for(man, lib_new)
     stats = relocate(man, mv, lib_new, r)
+    MARKER.unlink(missing_ok=True)          # what was copied away from here before is not what is here now
     if source.is_dir():
         if source.resolve() == INCOMING.resolve(): shutil.rmtree(source, ignore_errors=True)
         else:

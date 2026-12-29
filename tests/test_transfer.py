@@ -122,13 +122,19 @@ class TransferTest(unittest.TestCase):
             libs = transfer.find_libraries(e.prefix)
             parts = transfer.export_archive(FakePrefix(e.prefix), self.root, libs, set(take), part_limit=part_limit)
             self.assertTrue(transfer.copied_away())
+            transfer.dismiss_copied_away()
+            self.assertTrue(transfer.copied_away()["dismissed"]); self.assertTrue(transfer.copied_away()["when"])
+            transfer.mark_copied_away("again")                  # another copy says it again
+            self.assertNotIn("dismissed", transfer.copied_away())
         dst = Env(self.root / "b", "bob")
         # The new computer already ran setup once: a fresh prefix to set aside
         (dst.prefix / "drive_c/windows").mkdir(parents=True)
         with dst:
+            transfer.mark_copied_away("elsewhere, long ago")       # this one had been copied away before
             man = transfer.read_manifest(parts[0])
             self.assertEqual((man.user, man.home), ("alice", str(self.src.home)))
             res = transfer.import_copy(parts[0], lib_found=found, finish=False)
+            self.assertIsNone(transfer.copied_away())
         return parts, dst, res
 
     def test_archive_roundtrip_relocates_to_another_user_and_home(self):

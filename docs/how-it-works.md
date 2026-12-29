@@ -589,7 +589,10 @@ devices (`d::`) are dropped, and Wine's mount manager makes its own.
 Binary registry values are left alone. The registry is otherwise kept
 whole, MachineGuid included, so activations carry over. That is why the
 source computer gets a marker (`copied-away.json`): it drives a banner and
-a Health check saying the old copy must not be used. An environment already
+a Health check saying the old copy must not be used. Dismiss on the banner
+adds `dismissed` to the marker, which hides the banner and turns the check
+into a plain note; a new copy writes a new marker, and bringing a copy in
+removes it. An environment already
 on the new computer is renamed to `prefix.before-copy-<time>`, not deleted,
 and is put back if unpacking fails. Then setup and the after-install pass
 run as on any start.

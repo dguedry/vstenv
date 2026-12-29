@@ -41,8 +41,9 @@ def run(p: wine.Prefix | None = None, on_check=None) -> list[Check]:
     from . import transfer
     gone = transfer.copied_away()
     if gone:
-        c.append(Check("environment not copied to another computer", False,
-                       f"copied on {gone.get('when', '?')}: both copies carry the same licences, use the plugins only on the new computer",
+        c.append(Check("environment not copied to another computer", bool(gone.get("dismissed")),       # a dismissed message is not a problem to report for ever
+                       f"copied on {gone.get('when', '?')}: both copies carry the same licences, use the plugins only on the new computer"
+                       + (". You dismissed the message about it" if gone.get("dismissed") else ""),
                        fix="vstenv remove-environment, once the new computer works"))
     try:
         exes = dcomp.program_exes(p); missing = [e for e in exes if not dcomp.program_fix_applied(p, e)]

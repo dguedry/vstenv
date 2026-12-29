@@ -515,6 +515,7 @@ def _menu_row(title, subtitle, icon, cb, items):
 
 _CSS = b"""
 label.pill { padding: 1px 8px; border-radius: 99px; background: alpha(currentColor, 0.12); font-weight: bold; }
+box.copied { padding: 6px 12px; background: alpha(@accent_bg_color, 0.25); }
 """
 
 class Window(Adw.ApplicationWindow):
@@ -546,8 +547,14 @@ class Window(Adw.ApplicationWindow):
         tv.add_top_bar(header); tv.set_content(self.stack)
         # After the environment was copied to another computer (transfer.py): both
         # now carry the same activations, so this one should not be used any more.
-        self.copied_banner = Adw.Banner(button_label="Remove…")
-        self.copied_banner.connect("button-clicked", lambda *_: self.remove_environment())
+        # Adw.Banner has room for one button; this needs two, Remove and Dismiss.
+        self.copied_label = Gtk.Label(wrap=True, xalign=0, hexpand=True)
+        remove = Gtk.Button(label="Remove…", valign=Gtk.Align.CENTER); remove.connect("clicked", lambda *_: self.remove_environment())
+        dismiss = Gtk.Button(label="Dismiss", valign=Gtk.Align.CENTER, tooltip_text="Keep the environment on this computer and hide this message")
+        dismiss.connect("clicked", lambda *_: self.dismiss_copied_banner())
+        row = Gtk.Box(spacing=6, css_classes=["copied"])
+        for w in (self.copied_label, remove, dismiss): row.append(w)
+        self.copied_banner = Gtk.Revealer(child=row, reveal_child=False)
         tv.add_top_bar(self.copied_banner); self.update_copied_banner()
         # A newer version (checkin.py asks once a day): install it here, then restart (selfupdate.py)
         self._update = {"installing": False, "installed": False}
@@ -630,11 +637,17 @@ class Window(Adw.ApplicationWindow):
         from . import transfer
         c = transfer.copied_away()
         def go():
-            if c: self.copied_banner.set_title(GLib.markup_escape_text(
+            if c: self.copied_label.set_text(
                 f"Copied to another computer on {c.get('when', '?')}. Use your plugins only there now: "
-                "both copies carry the same licences."))
-            self.copied_banner.set_revealed(bool(c))
+                "both copies carry the same licences.")
+            self.copied_banner.set_reveal_child(bool(c) and not c.get("dismissed"))
         ui(go)
+    def dismiss_copied_banner(self):
+        from . import transfer
+        try: transfer.dismiss_copied_away()
+        except OSError as e: self.toast(f"Could not save that: {e}"); return
+        self.update_copied_banner()
+        self.toast("Message hidden. To remove the environment later, use the ☰ menu.", timeout=8)
     def show_changelog(self):
         """Every release's notes, newest first, from the app's metainfo file (changelog.py)."""
         from . import changelog

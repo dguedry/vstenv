@@ -198,8 +198,8 @@ class ImportDialog(Adw.Dialog):
         src, dest, found, win = self.source, dict(self.dest), dict(self.found), self.win
         self.close()
         def done(res, err):
-            if err or res is None:
-                win.update_copied_banner(); return
+            win.update_copied_banner()
+            if err or res is None: return
             b = wine.installed_build()
             if b: win.prefix = wine.Prefix(paths.PREFIX, b)
             body = "Everything is set up for this computer. A vendor that also checks the hardware may ask you to sign in once."
