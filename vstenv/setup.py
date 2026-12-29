@@ -33,6 +33,9 @@ def prepare(p: Prefix, reporter=None):
     patched Wine DLLs, DXVK, yabridge, then each vendor's own prerequisites. Safe to re-run."""
     r = null_reporter(reporter)
     _guarded(r, "7-Zip", lambda: tools.ensure(r))
+    # Before the slow steps: the pass takes minutes, and who opened the window only to
+    # update and closed it early went on with the old one (#59). Needs no Wine.
+    if yabridge.outdated(): _guarded(r, "Updating yabridge", lambda: yabridge.install(r))
     _timed(r, "Wine prefix", lambda: p.create(r)); _timed(r, "Wine version", lambda: p.declare_wine(r))
     _timed(r, "Wine's own DLLs", lambda: p.refresh_builtins(r)); _timed(r, "C runtime", lambda: runtime.install(p, r))
     _guarded(r, "Windows install date", lambda: winid.ensure(p, r))   # XLN's computer code: one per setup, not one for all
@@ -119,7 +122,15 @@ def catch_up_fixes(p: Prefix, reporter=None, wait: float = 30.0, sleep=time.slee
     too, nothing has the old files open. Only the patched files (no Wine call, no
     registry): the window's full pass still runs at its next start. Returns what
     happened, for the log."""
-    if p is None or p.build is None or not needs_upgrade_pass(): return "up to date"
+    if p is None or p.build is None: return "up to date"
+    bridged = ""
+    if yabridge.outdated():        # needs no Wine, and a running DAW keeps the files it has open
+        try: yabridge.install(reporter); bridged = "" if yabridge.outdated() else "yabridge updated; "
+        except Exception as e: bridged = f"yabridge not updated ({str(e)[:80]}); "
+    return bridged + _catch_up_wine_fixes(p, reporter, wait, sleep, now)
+
+def _catch_up_wine_fixes(p: Prefix, reporter, wait, sleep, now) -> str:
+    if not needs_upgrade_pass(): return "up to date"
     t0 = now()
     while p.wineserver_running():
         if now() - t0 >= wait: return "Wine still running"

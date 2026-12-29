@@ -38,8 +38,8 @@ def _yctl_env(p: Prefix) -> dict:
 
 def installed() -> str | None:
     if not YCTL.exists(): return None
-    if (m := build_marker()):
-        return f"{m.get('yabridge_commit', '?')} (git {m.get('yabridge_ref', 'master')}, built for wine {m.get('wine_version', '?')})"
+    if (m := build_marker()):          # the build number: vstenv's own fixes change without the commit changing (#59)
+        return f"{m.get('yabridge_commit', '?')} build {build_rev(m)} (git {m.get('yabridge_ref', 'master')}, built for wine {m.get('wine_version', '?')})"
     try: return subprocess.run([str(YCTL), "--version"], capture_output=True, text=True, timeout=20).stdout.strip()
     except Exception: return "unknown"
 
@@ -68,6 +68,15 @@ BUILD_REV = 6
 def build_rev(marker: dict | None) -> int:
     try: return int((marker or {}).get("vstenv_build_rev", 1))
     except (TypeError, ValueError): return 1
+
+def outdated() -> bool:
+    """True when the installed yabridge is our build for this Wine, but without the
+    fixes this version of the app brings. The update pass installs those once; when
+    that download failed, or the window was closed first, nothing tried again before
+    the next release, and Health showed the same commit for both (#59: a DAW still
+    hung on quit with 0.1.335, on the yabridge of 0.1.333)."""
+    m = build_marker(); pinned = pinned_wine_version()
+    return bool(YCTL.exists() and m and pinned and str(m.get("wine_version", "")).startswith(pinned) and build_rev(m) < BUILD_REV)
 
 def _tarball_marker(tgz: Path) -> dict | None:
     try:
@@ -110,6 +119,8 @@ def compatibility() -> tuple[bool, str]:
     if not YCTL.exists(): return False, "not installed"
     pinned = pinned_wine_version()
     if (m := build_marker()):
+        if outdated(): return False, (f"build {build_rev(m)} is installed, but this version of VST Environment brings build {BUILD_REV}: "
+                                      "its fixes for plugins in your DAW are missing")
         if pinned and str(m.get("wine_version", "")).startswith(pinned): return True, f"CI build {m.get('yabridge_commit', '?')} for wine {pinned}"
         return False, f"built for wine {m.get('wine_version', '?')}, but this app pins wine {pinned}"
     if not needs_master(pinned): return True, f"upstream release; fine with wine {pinned}"
@@ -180,9 +191,17 @@ def _install_tarball(tgz: Path, r):
 def install(reporter=None, force=False) -> str:
     """Install yabridge, or replace an upstream release that cannot work with the
     pinned Wine by our CI build of yabridge master; then make sure its
-    host launcher runs each prefix with the wine it records. Idempotent."""
+    host launcher runs each prefix with the wine it records. Idempotent. One at a
+    time: the window and a DAW that just closed (setup.catch_up_fixes) may both start."""
+    import fcntl
     r = null_reporter(reporter)
-    res = _install(r, force)
+    try: paths.DATA.mkdir(parents=True, exist_ok=True); lock = open(paths.DATA / "yabridge-install.lock", "a")
+    except OSError: lock = None
+    try:
+        if lock is not None: fcntl.flock(lock, fcntl.LOCK_EX)
+        res = _install(r, force)
+    finally:
+        if lock is not None: lock.close()
     ensure_host_launchers(r)
     return res
 

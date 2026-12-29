@@ -33,7 +33,7 @@ class YabridgeInstallTest(unittest.TestCase):
                 yabridge.YCTL.write_text("")
                 ok, detail = yabridge.compatibility()                          # upstream release, new wine
                 self.assertFalse(ok); self.assertIn("mouse clicks", detail)
-                yabridge.MARKER.write_text(json.dumps({"yabridge_commit": "abc1234", "wine_version": yabridge.pinned_wine_version()}))
+                yabridge.MARKER.write_text(json.dumps({"yabridge_commit": "abc1234", "vstenv_build_rev": yabridge.BUILD_REV, "wine_version": yabridge.pinned_wine_version()}))
                 ok, detail = yabridge.compatibility()
                 self.assertTrue(ok); self.assertIn("abc1234", detail)
                 self.assertIn("abc1234", yabridge.installed())
@@ -149,6 +149,17 @@ class BuildRevisionTest(unittest.TestCase):
             yabridge._install(mock.MagicMock(), False)
         self.assertTrue(find.call_args.kwargs.get("fresh"), "a cached tarball of the same name may be the old build")
         self.assertEqual(yabridge.build_rev(yabridge.build_marker()), yabridge.BUILD_REV)
+
+    def test_health_says_when_the_fixes_are_missing(self):
+        yabridge.MARKER.write_text(json.dumps(self._marker(yabridge.BUILD_REV - 1)))
+        self.assertTrue(yabridge.outdated())
+        ok, detail = yabridge.compatibility()
+        self.assertFalse(ok); self.assertIn(f"brings build {yabridge.BUILD_REV}", detail)
+        yabridge.MARKER.write_text(json.dumps(self._marker(yabridge.BUILD_REV)))
+        self.assertFalse(yabridge.outdated()); self.assertTrue(yabridge.compatibility()[0])
+        self.assertIn(f"build {yabridge.BUILD_REV}", yabridge.installed())
+        yabridge.MARKER.write_text(json.dumps({**self._marker(1), "wine_version": "10.0"}))
+        self.assertFalse(yabridge.outdated(), "another Wine's build is replaced by its own rule")
 
     def test_older_build_is_kept_until_the_new_one_is_published(self):
         yabridge.MARKER.write_text(json.dumps(self._marker(1)))

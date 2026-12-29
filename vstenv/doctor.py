@@ -230,7 +230,7 @@ def run(p: wine.Prefix | None = None, on_check=None) -> list[Check]:
         c.append(Check("no second yabridge installed system-wide", True, f"not checked: {str(e)[:70]}"))
     if yv is not None:
         yok, ydetail = yabridge.compatibility()
-        c.append(Check("yabridge matches this wine", yok, ydetail, fix="vstenv sync (installs the build for this wine)"))
+        c.append(Check("yabridge matches this wine", yok, ydetail, fix="close and open VST Environment (it installs the right one), or vstenv setup"))
     left = yabridge.nilinux_leftovers()
     c.append(Check("no machine-wide Wine redirection left by nilinux", not left,
                    "" if not left else ", ".join(str(f) for f in left) + " sends every Wine process on this machine, including plugins in your other prefixes, to one Wine",

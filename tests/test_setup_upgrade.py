@@ -26,6 +26,28 @@ class UpgradePassTest(unittest.TestCase):
                 self.assertFalse(setup.needs_upgrade_pass())
 
 
+class YabridgeIsNotLeftBehindTest(unittest.TestCase):
+    """#59: the app was 0.1.335, its yabridge still the one of 0.1.333, and nothing said so."""
+    def test_comes_before_the_slow_steps(self):
+        class Stop(Exception): pass
+        p = mock.Mock(); p.create.side_effect = Stop
+        with mock.patch.object(setup.yabridge, "outdated", return_value=True), mock.patch.object(setup.tools, "ensure"), \
+             mock.patch.object(setup.yabridge, "install") as inst:
+            with self.assertRaises(Stop): setup.prepare(p)
+            inst.assert_called_once()
+
+    def test_a_closed_daw_brings_it_even_after_the_pass_ran(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(setup, "STAMP", Path(tmp) / "stamp"):
+            setup.mark_version_ran()
+            with mock.patch.object(setup.yabridge, "outdated", side_effect=[True, False]), \
+                 mock.patch.object(setup.yabridge, "install") as inst:
+                self.assertEqual(setup.catch_up_fixes(mock.Mock()), "yabridge updated; up to date")
+                inst.assert_called_once()
+            with mock.patch.object(setup.yabridge, "outdated", return_value=True), \
+                 mock.patch.object(setup.yabridge, "install", side_effect=OSError("offline")):
+                self.assertEqual(setup.catch_up_fixes(mock.Mock()), "yabridge not updated (offline); up to date")
+
+
 class CatchUpFixesTest(unittest.TestCase):
     """Updated, window never opened since: the Wine fixes still land once Wine has stopped
     (two 0.1.307 reports on 2026-12-23 ran the 0.1.292 and 0.1.294 fixes)."""

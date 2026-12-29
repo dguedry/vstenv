@@ -591,6 +591,9 @@ class Window(Adw.ApplicationWindow):
             # first launch after an update: land the new fixes (patched DLLs,
             # launcher blocks, registry keys) without waiting for a manual repair
             self.run_bg("Applying this update's fixes", lambda r: setup.upgrade_pass(self.prefix, r))
+        elif yabridge.outdated():
+            # the update pass ran, but its yabridge download failed: try again rather than wait for the next version
+            self.run_bg("Updating yabridge", lambda r: yabridge.install(r))
         else: self.refresh_all()
         # The recipe table, once a day: a recipe shared anywhere reaches this app by tomorrow
         if self.prefix is not None: threading.Thread(target=recipes.update_if_stale, daemon=True).start()
