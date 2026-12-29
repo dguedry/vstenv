@@ -1347,7 +1347,10 @@ class Window(Adw.ApplicationWindow):
         d.set_default_response("cancel"); d.set_close_response("cancel")
         def go(_d, resp):
             if resp != "restart": return
-            self.run_bg("Restarting Wine", lambda r: wedge.clear(self.prefix, r),
+            def work(r):
+                if not wedge.clear(self.prefix, r):
+                    raise RuntimeError("Wine did not stop. Restart your computer, then open the program again.")
+            self.run_bg("Restarting Wine", work,
                         lambda res, err: (not err) and (self.toast("Wine restarted: open the program again"), self.refresh_health(), self.check_wine_session()))
         d.connect("response", go)
         d.present(self)

@@ -25,6 +25,23 @@ class Scope(unittest.TestCase):
     def test_unreadable_locks_but_server_in_scan_is_ours(self):
         self.assertEqual(self.make(True, [(1, "/x/bin/wineserver")], holders=None).wineserver_scope(), "ours")
 
+class Kill(unittest.TestCase):
+    """`wineserver -k` is silent when the server outlives it (2026-12-28: Restart Wine said "restarted")."""
+    def kill(self, holders):
+        p = Prefix(Path("/nonexistent/prefix"), WineBuild(Path("/nonexistent/wine")))
+        seen = iter(holders); last = holders[-1]
+        p.lock_holders = lambda: next(seen, last)
+        p.wine_env = lambda *a, **k: {}
+        cp = mock.Mock(returncode=0, stderr="")
+        with mock.patch.object(host, "run", return_value=cp), mock.patch.object(host, "sh", return_value="State:\tD (disk sleep)\n"), \
+             mock.patch("vstenv.wine.time.sleep"): return p.kill()
+    def test_gone(self): self.assertEqual(self.kill([[7], []]), "")
+    def test_none_ran(self): self.assertEqual(self.kill([[]]), "")
+    def test_a_new_server_is_not_the_old_one(self): self.assertEqual(self.kill([[7], [9]]), "")
+    def test_unreadable_locks_are_not_a_failure(self): self.assertEqual(self.kill([None]), "")
+    def test_still_there(self):
+        said = self.kill([[7]]); self.assertIn("process 7", said); self.assertIn("disk sleep", said)
+
 class LockHolders(unittest.TestCase):
     def make(self, tmp):
         p = Prefix(Path(tmp), WineBuild(Path("/nonexistent/wine")))

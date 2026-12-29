@@ -83,6 +83,10 @@ class WedgeDetectTest(unittest.TestCase):
         self.assertTrue(p.killed)
         self.assertIn(["wineboot"], p.runs)
 
+    def test_a_server_that_would_not_stop_is_not_called_restarted(self):
+        p = FakePrefix(); p.kill = lambda: "the Wine server is still running (process 7)"
+        self.assertFalse(wedge.clear(p)); self.assertNotIn(["wineboot"], p.runs)
+
     def test_clear_still_counts_when_the_boot_fails(self):
         import subprocess
         def run(args, timeout):

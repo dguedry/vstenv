@@ -308,6 +308,13 @@ class IdleCheckTest(unittest.TestCase):
             self.assertIn("plugins in your DAW", str(e.exception)); self.assertIn("Kontakt 8", str(e.exception))
             self.assertIn("msiexec", str(e.exception)); self.assertEqual(p.killed, 0)
 
+    def test_a_server_that_would_not_stop_says_restart_the_computer(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = self.prefix(d, [(1, "C:\\windows\\system32\\services.exe")])
+            p.kill = lambda: "the Wine server is still running (process 7, State: D)"
+            with self.assertRaises(RuntimeError) as e: transfer._check_idle(p)
+            self.assertIn("Restart your computer", str(e.exception))
+
     def test_nothing_running_does_nothing(self):
         with tempfile.TemporaryDirectory() as d:
             p = self.prefix(d, []); transfer._check_idle(p); self.assertEqual(p.killed, 0)

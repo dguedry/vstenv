@@ -366,8 +366,29 @@ class Prefix:
         try: host.run([str(self.build.wineserver), "-w"], env=self.wine_env(), timeout=timeout)
         except subprocess.TimeoutExpired: pass
 
-    def kill(self):
-        host.run([str(self.build.wineserver), "-k"], env=self.wine_env(), timeout=60)
+    def kill(self) -> str:
+        """Stop this prefix's Wine. '' when the wineserver that ran is gone, else what is
+        known about why it is not: `wineserver -k` asks it to stop, and ends it after 10
+        seconds, but says nothing when the signal could not be sent or had no effect."""
+        before = set(self.lock_holders() or [])
+        cp = host.run([str(self.build.wineserver), "-k"], env=self.wine_env(), timeout=60,
+                      capture_output=True, text=True, errors="replace")
+        for _ in range(8):
+            left = before & set(self.lock_holders() or [])
+            if not left: return ""
+            time.sleep(0.25)
+        said = " ".join((cp.stderr or "").split())[:200]
+        return (f"the Wine server is still running ({self.process_state(min(left))}); "
+                f"wineserver -k ended with {cp.returncode}" + (f": {said}" if said else ""))
+
+    @staticmethod
+    def process_state(pid: int) -> str:
+        """One line on a process that would not stop. State D is waiting inside the kernel
+        (a disk or network drive that does not answer): no signal ends that. SigPnd and
+        ShdPnd show signals that were sent and not taken yet."""
+        out = host.sh(f"grep -E '^(State|SigPnd|ShdPnd|NSpid):' /proc/{int(pid)}/status; "
+                      f"printf 'waiting in: '; cat /proc/{int(pid)}/wchan; echo; printf 'program: '; readlink /proc/{int(pid)}/exe")
+        return ", ".join([f"process {pid}"] + [" ".join(x.split()) for x in out.splitlines() if x.strip()])
 
     # /proc is scanned on the host: the sandbox's /proc shows only the sandbox,
     # and every Wine process of ours now lives on the host.

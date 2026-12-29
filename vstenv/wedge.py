@@ -225,9 +225,12 @@ def clear(p, reporter=None) -> bool:
     r = null_reporter(reporter)
     r.step("Clearing the wedge (restarting the Wine session)")
     try:
-        p.kill()
+        left = p.kill()
     except Exception as e:
         r.fail(str(e)[:100]); return False
+    if left:
+        # wineboot would only join the old session, and this used to say "restarted"
+        r.fail("Wine did not stop"); r.log(left); return False
     try:
         p.run(["wineboot"], timeout=300)
         r.ok("Wine session restarted and booted; reopen the program")

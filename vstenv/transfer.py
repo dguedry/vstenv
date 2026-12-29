@@ -332,11 +332,16 @@ def _check_idle(p, reporter=None):
                            "their latest settings.")
     if not p.processes() and not p.wineserver_running(): return
     r.step("Stopping Wine's background services (they start again when you next open a program)")
-    p.kill()
-    for _ in range(30):
+    left = p.kill()
+    for _ in range(0 if left else 30):
         if not p.wineserver_running() and not [c for _x, c in p.processes() if _exe_of(c)]: r.ok(); return
         time.sleep(0.5)
     r.fail("Wine did not stop")
+    if left:
+        r.log(left)
+        raise RuntimeError("Wine's background services did not stop. Restart your computer, then copy again before "
+                           "you open your DAW.")
+    r.log("Still running: " + ", ".join(f"{_exe_of(c)} ({x})" for x, c in p.processes() if _exe_of(c))[:400])
     raise RuntimeError("Wine's background services did not stop. Use Health → Restart Wine, then copy again.")
 
 def mark_copied_away(where: str):
