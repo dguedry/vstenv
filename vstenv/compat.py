@@ -785,8 +785,8 @@ def problem_context(p, fmt: str, name: str, exe: str | None = None, log_dir: Pat
         s = host.sh("xrandr --current 2>/dev/null | grep ' connected' | cut -d'(' -f1", timeout=5)
         dpi = None
         if p is not None:
-            m = re.search(r'^"LogPixels"=dword:([0-9a-f]{8})', (p.path / "user.reg").read_text(errors="replace"), re.M | re.I)
-            dpi = int(m.group(1), 16) if m else 96
+            from . import scaling
+            dpi = scaling._registry_dpi(p)
         return "; ".join(" ".join(l.split()) for l in s.splitlines()) + (f"; Wine scaling {round(dpi / 0.96)}%" if dpi else "")
     fact("screens", screens)
     fact("session", lambda: f"{os.environ.get('XDG_SESSION_TYPE', '?')} / {os.environ.get('XDG_CURRENT_DESKTOP', '?')}"

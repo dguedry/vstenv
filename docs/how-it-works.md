@@ -308,6 +308,15 @@ Health lists every check behind these; when one fails it names the fix.
   it is also available from Health and from `vstenv ntsync enable`.
   `wineserver` opens the device only when it starts, so a session already
   running keeps the slow path until it restarts.
+- **High-resolution screens.** The desktop tells X11 programs its scale through
+  the X resource `Xft.dpi` (192 is 200%). Wine doesn't read it and draws at 100%,
+  so plugins came out tiny. `vstenv` writes the same scale to Wine's `LogPixels`,
+  in steps of 25%, and looks again whenever a program or plugin starts, so a copy
+  moved to another computer or a laptop on another monitor is right too. Many DAWs
+  ask every plugin for 100% whatever the desktop's scale is, and some plugins
+  believe the DAW; the bundled yabridge gives those the desktop's scale instead.
+  **Health → Display** or `vstenv size 150` sets a fixed size. A size already
+  set with `winecfg` is kept. Some plugins ignore all this and have their own size setting.
 - **Troubleshoot, per program and per plugin** — most of the fixes above are
   the same few settings turned one way or another, keyed by the program's
   exe name in Wine's registry: which Direct3D it gets (DXVK; Wine's own; none,

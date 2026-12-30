@@ -463,6 +463,10 @@ def program_log(prog: Program) -> Path | None:
 def run(p: Prefix, prog: Program, reporter=None):
     """Start the program detached; returns the Popen (ends when the program exits)."""
     r = null_reporter(reporter)
+    try:                                        # another computer, or a laptop docked since: as large as the desktop is now
+        from . import scaling
+        scaling.apply(p, r)
+    except Exception: pass
     from . import vendors
     v = vendors.for_program(prog)
     if v is not None and "vendor" in prog.sources and v.is_manager_program(prog):

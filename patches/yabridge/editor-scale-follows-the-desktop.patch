@@ -1,0 +1,66 @@
+diff --git a/src/wine-host/bridges/clap.cpp b/src/wine-host/bridges/clap.cpp
+index f988ddca..7fb73136 100644
+--- a/src/wine-host/bridges/clap.cpp
++++ b/src/wine-host/bridges/clap.cpp
+@@ -484,7 +484,8 @@ void ClapBridge::run() {
+                     return do_mutual_recursion_on_gui_thread(
+                         [&, plugin = instance.plugin.get(),
+                          gui = instance.extensions.gui]() {
+-                            return gui->set_scale(plugin, request.scale);
++                            return gui->set_scale(
++                                plugin, editor_scale_factor(request.scale));
+                         });
+                 }
+             },
+diff --git a/src/wine-host/bridges/vst3.cpp b/src/wine-host/bridges/vst3.cpp
+index c9fe10b9..ab48ba27 100644
+--- a/src/wine-host/bridges/vst3.cpp
++++ b/src/wine-host/bridges/vst3.cpp
+@@ -1286,7 +1286,12 @@ void Vst3Bridge::run() {
+ 
+                                     return instance.plug_view_instance
+                                         ->plug_view_content_scale_support
+-                                        ->setContentScaleFactor(request.factor);
++                                        ->setContentScaleFactor(
++                                            static_cast<Steinberg::
++                                                            IPlugViewContentScaleSupport::
++                                                                ScaleFactor>(
++                                                editor_scale_factor(
++                                                    request.factor)));
+                                 })
+                                 .get();
+                         }
+diff --git a/src/wine-host/utils.cpp b/src/wine-host/utils.cpp
+index 4a9302f6..46acd0b6 100644
+--- a/src/wine-host/utils.cpp
++++ b/src/wine-host/utils.cpp
+@@ -211,3 +211,12 @@ void MainContext::async_handle_watchdog_timer(
+         async_handle_watchdog_timer(30s);
+     });
+ }
++
++double editor_scale_factor(double requested) noexcept {
++    const unsigned int dpi = GetDpiForSystem();
++    if (requested > 1.0 || dpi <= USER_DEFAULT_SCREEN_DPI) {
++        return requested;
++    }
++
++    return static_cast<double>(dpi) / USER_DEFAULT_SCREEN_DPI;
++}
+diff --git a/src/wine-host/utils.h b/src/wine-host/utils.h
+index 0d78539f..92f518d0 100644
+--- a/src/wine-host/utils.h
++++ b/src/wine-host/utils.h
+@@ -430,3 +430,12 @@ class MainContext {
+      */
+     Win32Thread watchdog_handler_;
+ };
++
++/**
++ * vstenv: The scale factor to hand to a plugin's editor when the host asks for
++ * `requested`. Most Linux hosts do not scale their own windows and always say
++ * 1.0, also on a desktop scaled to 200%. A plugin that believes the host over
++ * Windows then draws at half the size it should have. Wine's DPI is what the
++ * desktop is scaled to, so that is used when the host doesn't ask for scaling.
++ */
++double editor_scale_factor(double requested) noexcept;

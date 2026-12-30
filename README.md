@@ -337,6 +337,13 @@ Inside the Windows folder, the big parts are usually `drive_c/Program Files`
 (programs and plugins), `drive_c/ProgramData` and
 `drive_c/users/Public/Documents` (where Native Access puts libraries).
 
+### Plugin windows too small or too large
+
+Windows programs and plugins are drawn at the same scale as the rest of your
+desktop. To pick a size yourself, use **Health → Display**. Close and reopen the
+program or plugin to see the change. A few plugins ignore this and have a size or
+zoom setting of their own.
+
 ### Making plugins run faster
 
 Linux 6.14 and later include a driver called ntsync that lets Wine run plugin

@@ -65,7 +65,8 @@ WINE_NEEDS_MASTER = (9, 22)
 # 6: a plugin host stuck while exiting (Kontakt 8 online, #59) no longer keeps the DAW from closing.
 # 7: each message between the DAW and a plugin goes out in one write: handing over an audio
 #    buffer takes about a tenth less time and processor.
-BUILD_REV = 7
+# 8: a DAW that asks for plugins at 100% on a desktop scaled to more gets them at the desktop's size.
+BUILD_REV = 8
 
 def build_rev(marker: dict | None) -> int:
     try: return int((marker or {}).get("vstenv_build_rev", 1))
@@ -586,6 +587,17 @@ if [ -z "$DISPLAY" ] && [ -z "$WAYLAND_DISPLAY" ] && command -v systemctl >/dev/
 fi
 '''
 
+# Plugins as large as the desktop shows everything else, checked before each host starts (scaling.py).
+# After the display block: xrdb needs one. Not for `yabridge-host.exe --version` (one argument).
+LAUNCHER_SCALE_MARK = "# vstenv: the plugin's size follows the desktop's scale (scaling.sh)"
+_OUR_SCALE = f'''{LAUNCHER_SCALE_MARK}
+_vstenv_scale="${{XDG_DATA_HOME:-$HOME/.local/share}}/vstenv/scaling.sh"
+if [ -n "$HOME" ] && [ -n "$WINEPREFIX" ] && [ -x "$_vstenv_scale" ] && [ "$#" -ge 2 ]; then
+    _vstenv_said=$(WINELOADER="$WINELOADER" "$_vstenv_scale" 2>/dev/null)
+    if [ -n "$_vstenv_log" ] && [ -n "$_vstenv_said" ]; then echo "$_vstenv_said"; fi
+fi
+'''
+
 def write_plugin_overrides(entries: list[tuple[str, str]]) -> Path:
     """Write the per-plugin overrides file the launcher reads (one `pattern|value` per line)."""
     PLUGIN_OVERRIDES_FILE.parent.mkdir(parents=True, exist_ok=True)
@@ -681,7 +693,7 @@ from .diag import LAUNCHER_TRACE_MARK, LAUNCHER_TRACE as _OUR_TRACE, LAUNCHER_WA
 
 _BLOCKS = ((LAUNCHER_LOG_MARK, _OUR_LOG[:-len(_UPSTREAM_EXEC)]), (LAUNCHER_OVERRIDES_MARK, _OUR_OVERRIDES), (LAUNCHER_ENV_MARK, _OUR_ENV),
            (LAUNCHER_QUIET_MARK, _OUR_QUIET), (LAUNCHER_AFTER_MARK, _OUR_AFTER), (LAUNCHER_TRACE_MARK, _OUR_TRACE), (LAUNCHER_WATCH_MARK, _OUR_WATCH),
-           (LAUNCHER_DISPLAY_MARK, _OUR_DISPLAY))
+           (LAUNCHER_DISPLAY_MARK, _OUR_DISPLAY), (LAUNCHER_SCALE_MARK, _OUR_SCALE))
 
 def _refresh_blocks(txt: str) -> str:
     """Replace a block an older app version wrote with the current text. A block
@@ -719,6 +731,8 @@ def patch_host_launcher(script: Path) -> str:
         txt = txt.replace(_UPSTREAM_EXEC, _OUR_WATCH + _UPSTREAM_EXEC, 1)
     if LAUNCHER_DISPLAY_MARK not in txt and txt.count(_UPSTREAM_EXEC) == 1:
         txt = txt.replace(_UPSTREAM_EXEC, _OUR_DISPLAY + _UPSTREAM_EXEC, 1)
+    if LAUNCHER_SCALE_MARK not in txt and txt.count(_UPSTREAM_EXEC) == 1:
+        txt = txt.replace(_UPSTREAM_EXEC, _OUR_SCALE + _UPSTREAM_EXEC, 1)
     txt = _refresh_blocks(txt)
     if txt == orig: return "already"
     tmp = script.with_name(f".{script.name}.new")
@@ -741,6 +755,10 @@ def ensure_host_launchers(reporter=None) -> bool:
         from . import diag
         diag.write_watch_script(r)              # what the launcher's load-watch block starts
     except Exception as e: r.log(f"plugin load watcher: {e}")
+    try:
+        from . import scaling
+        scaling.write_script(r)                 # what the launcher's size block starts
+    except Exception as e: r.log(f"plugin size: {e}")
     bad = [n for n, st in res.items() if st == "unrecognised"]
     if bad: r.fail(f"{', '.join(bad)}: not the winegcc launcher this app knows -- plugins would run with the host's wine"); return False
     (r.ok if "patched" in res.values() else r.skip)(", ".join(f"{n} {st}" for n, st in res.items()))

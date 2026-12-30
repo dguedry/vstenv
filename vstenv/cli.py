@@ -87,6 +87,17 @@ def cmd_ntsync(a):
     s = ntsync.status(); ok, why = ntsync.summary(s); print(why)
     if ntsync.can_enable(s): print(f"Turn it on: {APP_NAME} ntsync enable (asks for your password once)")
 
+def cmd_size(a):
+    """How large Windows programs and plugins are drawn: the desktop's scale, or a percentage."""
+    from . import scaling
+    p = _prefix()
+    if a.size:
+        size = a.size.rstrip("%").lower()
+        if size != scaling.AUTO and not (size.isdigit() and 100 <= int(size) <= 400): sys.exit("a size is auto, or a percentage from 100 to 400")
+        r = ConsoleReporter(); changed = scaling.apply(p, r, size); _fail_if(r)
+        if changed: print("Close and reopen programs and plugins to see the new size.")
+    print(scaling.words(p))
+
 def cmd_wineasio(a):
     """WineASIO: an ASIO driver over JACK/PipeWire, off until asked for."""
     from . import wineasio, winefixes
@@ -867,6 +878,7 @@ def main(argv=None):
     sp.add_parser("prefixes", help="which vstenv prefixes exist, who owns a vendor daemon, what yabridge points at").set_defaults(f=cmd_prefixes)
     s = sp.add_parser("url-handlers", help="desktop handlers for the vendors' sign-in callback links"); s.add_argument("action", nargs="?", default="register", choices=["register", "unregister", "status"]); s.set_defaults(f=cmd_url_handlers)
     s = sp.add_parser("report", help="write a diagnostic bundle to send with a bug report"); s.add_argument("-o", "--output"); s.add_argument("--summary-only", action="store_true"); s.set_defaults(f=cmd_report)
+    s = sp.add_parser("size", help="how large Windows programs and plugins are drawn: auto (the desktop's scale) or a percentage"); s.add_argument("size", nargs="?"); s.set_defaults(f=cmd_size)
     s = sp.add_parser("ntsync", help="Wine's fast thread synchronization (kernel ntsync driver): show it, or turn it on"); s.add_argument("action", nargs="?", default="status", choices=["status", "enable"]); s.set_defaults(f=cmd_ntsync)
     s = sp.add_parser("helpers", help="what keeps a vendor's update from replacing its files: its helpers and loaded plugins; close stops the helpers"); s.add_argument("action", nargs="?", default="status", choices=["status", "close"]); s.set_defaults(f=cmd_helpers)
     s = sp.add_parser("device-access", help="USB devices Wine cannot open (NI controllers, the eLicenser key): show them, or allow them (udev rule, asks for the password)"); s.add_argument("action", nargs="?", default="status", choices=["status", "enable"]); s.add_argument("kind", nargs="?", choices=["ni", "elicenser"]); s.set_defaults(f=cmd_device_access)

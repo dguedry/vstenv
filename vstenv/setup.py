@@ -2,7 +2,7 @@
 every vendor module's own, in one idempotent pass."""
 import time
 from pathlib import Path
-from . import paths, runtime, dxvk, yabridge, menu, urlschemes, vendors, tools, winefixes, winid, wineasio, shim, dcomp, desktopfix, webview2, programs, runtimedir, recipes, filemanager, desktoplinks, winsw, crashlog
+from . import paths, runtime, dxvk, yabridge, menu, urlschemes, vendors, tools, winefixes, winid, wineasio, shim, dcomp, desktopfix, webview2, programs, runtimedir, recipes, filemanager, desktoplinks, winsw, crashlog, scaling
 from .progress import null_reporter
 from .wine import Prefix
 
@@ -41,6 +41,7 @@ def prepare(p: Prefix, reporter=None):
     _guarded(r, "Windows install date", lambda: winid.ensure(p, r))   # XLN's computer code: one per setup, not one for all
     _guarded(r, "Wine fixes (patched DLLs)", lambda: winefixes.install(p.build, r))   # dcomp for Steinberg; needs the release asset
     _guarded(r, "Windows Runtime classes", lambda: winefixes.register_classes(p, r))   # classes a fix adds (Calendar: Cubase Pro, #48)
+    _guarded(r, "Size of Windows programs", lambda: scaling.apply(p, r))   # a high-resolution screen: LogPixels as the desktop's scale
     _guarded(r, "WineASIO", lambda: wineasio.refresh(p, r))   # opt-in: only an existing registration is kept current
     _guarded(r, "Installing DXVK", lambda: dxvk.install(p, r))     # skipped without a hardware Vulkan driver
     _timed(r, "Waiting for Wine to settle", p.wait_idle)

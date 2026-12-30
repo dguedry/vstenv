@@ -42,6 +42,7 @@ vstenv menu remove                           # take away the menu and file manag
 vstenv webview2 software-gl on               # software rendering for WebView2 apps
 vstenv recipe set plugin NAME hide_wine=on   # a Troubleshoot setting, from a terminal
 vstenv ntsync [enable]                       # Wine's fast thread synchronization: show it, or turn it on (password prompt)
+vstenv size [auto|150]                       # how large Windows programs and plugins are drawn: the desktop's scale, or a percentage
 vstenv wineasio enable                       # the WineASIO driver, for ASIO-only programs that need less delay (Cubase)
 vstenv wineasio set fixed-buffer 0 && vstenv wineasio set buffer 256   # let the program pick the buffer, and offer 256
 vstenv recipe set plugin NAME force_dnd=on   # files dropped onto the plugin reach it (needed in REAPER)

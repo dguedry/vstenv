@@ -627,7 +627,10 @@ def plugin_force_dnd(p: Prefix) -> list[str]:
 
 def plugin_yabridge_options(p: Prefix) -> dict[str, dict[str, bool]]:
     """{plugin name: {yabridge.toml option: value}} for yabridge.write_config."""
-    return {name: {"editor_force_dnd": True} for name in plugin_force_dnd(p)}
+    from . import scaling
+    out = {name: {"editor_force_dnd": True} for name in plugin_force_dnd(p)}
+    for name in scaling.scales_twice(p): out.setdefault(name, {})["editor_disable_host_scaling"] = True
+    return out
 
 
 def in_effect(p: Prefix) -> list[str]:

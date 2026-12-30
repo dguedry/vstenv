@@ -1226,6 +1226,30 @@ class Window(Adw.ApplicationWindow):
             if again.get_active(): storenotice.hide()
             go()
         d.connect("response", picked); d.present(self)
+    def _size_row(self):
+        """Health ▸ Display: how large Windows programs and plugins are drawn (scaling.py)."""
+        from . import scaling
+        b = wine.installed_build(); p = wine.Prefix(paths.PREFIX, b) if b else None      # as the switch below: self.prefix comes later
+        choice = scaling.state(p)[0] if p is not None and p.exists else scaling.AUTO
+        keys = list(scaling.CHOICES)
+        if choice not in keys: keys.append(choice)             # a size set with winecfg or the command line
+        row = self.size_row = Adw.ComboRow(title="Size of programs and plugins",
+                                           subtitle="Automatic follows your desktop. Reopen a program or plugin to see a change.",
+                                           model=Gtk.StringList.new(["Automatic" if k == scaling.AUTO else f"{k}%" for k in keys]))
+        row.set_selected(keys.index(choice)); row.vstenv_keys = keys
+        row.connect("notify::selected", lambda w, *_: self.set_size(w.vstenv_keys[w.get_selected()]))
+        return row
+
+    def set_size(self, choice):
+        from . import scaling
+        if self.prefix is None or not self.prefix.exists:
+            if choice != scaling.AUTO: self.toast("Run setup first"); self.size_row.set_selected(0)
+            return
+        if choice == scaling.state(self.prefix)[0]: return
+        def work(r):
+            if scaling.apply(self.prefix, r, choice): self.toast("Close and reopen programs and plugins to see the new size", 8)
+        self.run_bg("Size of Windows programs and plugins", work)
+
     def set_software_gl(self, on):
         """Health ▸ Repair's switch: software GL for every WebView2 app, their
         flags rewritten now, so the next launch has them -- no setup run needed."""
@@ -1832,6 +1856,8 @@ class Window(Adw.ApplicationWindow):
         g.add(_row("Speed up plugins", "Turns on the kernel's ntsync driver, so plugins with many threads (Kontakt) waste less CPU. Asks for your password once.",
                    "power-profile-performance-symbolic", lambda: self.enable_ntsync()))
         page.add(search.watch(g))
+        g = Adw.PreferencesGroup(title="Display")
+        g.add(self._size_row()); page.add(search.watch(g))
         g = Adw.PreferencesGroup(title="Repair")
         g.add(_row(RESTART_WINE, "When Windows programs no longer open, or open without a window. "
                    "Closes every Windows program and plugin, then starts Wine again.",

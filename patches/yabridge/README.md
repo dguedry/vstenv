@@ -42,4 +42,11 @@ whenever a patch is added or changed, so installed builds get replaced.
   still, but took up to twice the processor time, so it is not done.
   Dexed (VST3 and CLAP) renders the same audio in REAPER with and without it.
 
+- `editor-scale-follows-the-desktop.patch`: most Linux DAWs don't scale their
+  windows and ask every VST3 and CLAP editor for a factor of 1.0, also on a desktop
+  at 200%. A plugin that follows the DAW rather than Windows (Dexed, Janggo,
+  Serum 2) then stayed at half its size after vstenv had set Wine's DPI to
+  the desktop's. When the DAW asks for no more than 1.0 and Wine's DPI is above 96,
+  the plugin is given Wine's scale. A larger factor from the DAW is passed on as is.
+
 These patches modify yabridge and are under its licence, GPL-3.0-or-later.
