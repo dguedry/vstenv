@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.344" date="2026-12-30">
+      <description>
+        <p>Windows programs and plugins are drawn as large as the rest of the desktop, so plugin windows are no longer tiny on high-resolution screens</p>
+      </description>
+    </release>
     <release version="0.1.343" date="2026-12-29">
       <description>
         <p>The "Copied to another computer" message can be dismissed, and goes away when a copy is brought back in</p>
