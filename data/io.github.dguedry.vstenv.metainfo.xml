@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.345" date="2026-12-31">
+      <description>
+        <p>A years-old WebView2 left by a vendor's installer is replaced, so plugins and programs that show web pages get a current one</p>
+      </description>
+    </release>
     <release version="0.1.344" date="2026-12-30">
       <description>
         <p>Windows programs and plugins are drawn as large as the rest of the desktop, so plugin windows are no longer tiny on high-resolution screens</p>
