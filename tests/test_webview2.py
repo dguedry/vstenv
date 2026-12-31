@@ -77,6 +77,22 @@ class WebView2DetectTest(unittest.TestCase):
             with mock.patch.object(webview2, "installed", return_value=False):
                 self.assertFalse(webview2.needed(p))
 
+    def test_an_older_runtime_is_replaced_and_a_newer_one_kept(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = self._prefix(tmp)
+            for pv, old in (("96.0.1054.29", True), (webview2.VERSION, False), ("154.0.4258.48", False), ("", False), ("odd", False)):
+                with mock.patch.object(Prefix, "reg_query", return_value={"pv": pv} if pv else {}), \
+                     mock.patch.object(webview2, "apps_present", return_value=["App"]):
+                    self.assertEqual(webview2.outdated(p), old, pv)
+                    self.assertEqual(webview2.needed(p), old or not pv, pv)
+            # an installer that changes nothing is reported, not called a success
+            (p.drive_c / "users/someone").mkdir(parents=True)
+            exe = Path(tmp) / "setup.exe"; exe.write_bytes(b"MZ")
+            with mock.patch.object(Prefix, "reg_query", return_value={"pv": "96.0.1054.29"}), \
+                 mock.patch.object(webview2, "fetch", return_value=exe), \
+                 mock.patch.object(Prefix, "run", return_value=mock.Mock(returncode=0)) as run:
+                self.assertFalse(webview2.install(p)); run.assert_called_once()
+
     def test_installed_reads_the_client_registry_key(self):
         with tempfile.TemporaryDirectory() as tmp:
             p = self._prefix(tmp)

@@ -205,7 +205,9 @@ software rendering, set for it alone — see "Minimal Audio" above):
 
 - **The WebView2 runtime is installed on demand** when an app that needs it is
   detected; without one these apps crash at startup rather than failing politely
-  (`vstenv webview2` installs it by hand; Health flags it).
+  (`vstenv webview2` installs it by hand; Health flags it). Some vendor
+  installers bring a years-old runtime, which nothing updates under Wine: one
+  older than ours is replaced, a newer one is kept.
 - **A patched ole32.dll** survives the stale drag-drop target WebView2's
   embedded browser leaves behind at window teardown, which crashed these apps
   seconds after launch even with the runtime present.

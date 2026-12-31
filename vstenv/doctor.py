@@ -249,8 +249,9 @@ def run(p: wine.Prefix | None = None, on_check=None) -> list[Check]:
     users = ws["apps"] + ws["plugins"]
     if users:
         shown = ", ".join(users[:8]) + (f" and {len(users) - 8} more" if len(users) > 8 else "")
-        c.append(Check("WebView2 runtime for apps and plugins that show web pages", ws["installed"],
-                       f"present; used by: {shown}" if ws["installed"]
+        c.append(Check("WebView2 runtime for apps and plugins that show web pages", ws["installed"] and not ws["outdated"],
+                       f"version {ws['version']} is too old for some of them; used by: {shown}" if ws["outdated"]
+                       else f"present ({ws['version']}); used by: {shown}" if ws["installed"]
                        else f"missing; {shown} will not show a window without it",
                        fix="vstenv webview2  (or Re-run setup / repair)"))
         # A WebView2 window that downloads its page and then never paints at

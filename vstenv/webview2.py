@@ -35,15 +35,28 @@ from .wine import Prefix
 URL = ("https://msedge.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/"
        "79f5276c-391e-481d-9e0f-50d730ae66a9/MicrosoftEdgeWebView2RuntimeInstallerX64.exe")
 SHA256 = "91d82975e73cf4c0b1315679282c9f67e6cdbfeefc0ac6eaf2e68e5be71e982e"
+VERSION = "146.0.3856.62"      # what that installer puts in; raise it together with URL and SHA256
 # The runtime registers itself here (the GUID is Microsoft's WebView2 client id).
 CLIENT_KEY = r"HKLM\Software\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
 
+def version(p: Prefix) -> str:
+    """The registered runtime's version, "" when there is none."""
+    try:
+        return p.reg_query(CLIENT_KEY).get("pv") or ""
+    except Exception:
+        return ""
+
 def installed(p: Prefix) -> bool:
     """True if a WebView2 runtime is registered in the prefix."""
-    try:
-        return bool(p.reg_query(CLIENT_KEY).get("pv"))
-    except Exception:
-        return False
+    return bool(version(p))
+
+def outdated(p: Prefix) -> bool:
+    """A runtime older than ours is registered. Vendor installers bring their own
+    (96.0.1054.29, from 2021, on two reporters' computers), and under Wine nothing
+    updates it afterwards. A newer one is left alone."""
+    num = lambda v: tuple(int(x) for x in v.split("."))
+    try: return num(version(p)) < num(VERSION)
+    except ValueError: return False      # none, or not a plain version number
 
 # The WebView2 runtime installs itself under here; its own folders are not "apps".
 _RUNTIME_DIRS = ("Microsoft/EdgeWebView", "Microsoft/EdgeCore", "Microsoft/EdgeUpdate")
@@ -336,8 +349,8 @@ def write_dxvk_conf(p: Prefix, reporter=None) -> int:
     return n
 
 def needed(p: Prefix) -> bool:
-    """A WebView2 program or plugin is present but no runtime is installed."""
-    return not installed(p) and bool(apps_present(p) or plugins_present(p))
+    """A WebView2 program or plugin is present but no runtime, or an outdated one, is installed."""
+    return (not installed(p) or outdated(p)) and bool(apps_present(p) or plugins_present(p))
 
 def install(p: Prefix, reporter=None, force=False) -> bool:
     """Install the WebView2 runtime into the prefix. Idempotent. Returns True if it
@@ -345,7 +358,7 @@ def install(p: Prefix, reporter=None, force=False) -> bool:
     not make their content render or accept keys (a Wine limitation)."""
     r = null_reporter(reporter)
     r.step("Microsoft WebView2 runtime (for embedded-Edge apps)")
-    if installed(p) and not force:
+    if installed(p) and not outdated(p) and not force:
         r.skip("already"); return True
     exe = fetch(URL, paths.DOWNLOADS / "MicrosoftEdgeWebView2RuntimeInstallerX64.exe",
                 sha256=SHA256, reporter=r, label="WebView2 runtime (193 MB)")
@@ -360,9 +373,11 @@ def install(p: Prefix, reporter=None, force=False) -> bool:
     except OSError: pass
     if not installed(p):
         r.fail(f"installer exit {cp.returncode}; runtime not registered"); return False
+    if outdated(p):
+        r.fail(f"installer exit {cp.returncode}; still the old version {version(p)}"); return False
     r.ok(p.reg_query(CLIENT_KEY).get("pv", "installed") + " (apps launch; WebView2 UI may still not render under Wine)")
     write_dxvk_conf(p, r)
     return True
 
 def status(p: Prefix) -> dict:
-    return {"installed": installed(p), "apps": apps_present(p), "plugins": plugins_present(p)}
+    return {"installed": installed(p), "version": version(p), "outdated": outdated(p), "apps": apps_present(p), "plugins": plugins_present(p)}
