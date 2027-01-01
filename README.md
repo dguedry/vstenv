@@ -159,12 +159,17 @@ A DAW installed as a **Flatpak** runs closed off from the rest of your system, a
 start Windows plugins until you allow it. The sign of it is a message such as "Could not
 find 'libyabridge-vst2.so'". VST Environment asks when it finds such a DAW; you can also
 allow it, or undo that, under **Health**. Afterwards restart the DAW and rescan its plugins.
-This is new and **experimental**: it was tested with REAPER. The DAW does not get to run
+This is new and **experimental**: it works with REAPER, and a user confirmed Bitwig. The DAW does not get to run
 programs on your computer, only to ask for the plugins you installed here. The plugins
 themselves run outside the DAW's closed-off area, as they do for every other DAW. If it
 does not work for you, install the DAW as a normal package (.deb, .rpm, your
 distribution's own, or the maker's installer), and please
 [tell us](https://github.com/dguedry/vstenv/issues).
+
+**Studio One and Studio Pro** on Linux load the plugins but show a panel of plain knobs in
+place of their windows, however they are installed. PreSonus
+[lists this](https://support.presonus.com/hc/en-us/articles/19214558269581-Linux-Getting-Started)
+as a known issue of its Linux version, and VST Environment cannot change it.
 
 A DAW installed as a **Snap** is closed off too and is not supported: use a normal package.
 
