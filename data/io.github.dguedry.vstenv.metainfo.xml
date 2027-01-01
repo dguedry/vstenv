@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.346" date="2027-01-01">
+      <description>
+        <p>Plugins no longer crash on computers whose graphics chip is too old for DXVK: they get Wine's own renderer</p>
+      </description>
+    </release>
     <release version="0.1.345" date="2026-12-31">
       <description>
         <p>A years-old WebView2 left by a vendor's installer is replaced, so plugins and programs that show web pages get a current one</p>
