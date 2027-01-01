@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.348" date="2027-01-01">
+      <description>
+        <p>Flatpak DAWs their makers ship themselves, like Fender Studio Pro, are found too, and any Flatpak can be allowed by its id</p>
+      </description>
+    </release>
     <release version="0.1.347" date="2027-01-01">
       <description>
         <p>DAWs installed as Flatpaks can use your Windows plugins once you allow it (experimental)</p>
