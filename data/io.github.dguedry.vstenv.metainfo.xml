@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.350" date="2027-01-01">
+      <description>
+        <p>Restart Wine also ends programs left over from a crashed Wine; the app opens, and Health says why, when Flatpak lacks the computer's NVIDIA driver version</p>
+      </description>
+    </release>
     <release version="0.1.349" date="2027-01-01">
       <description>
         <p>Open in Native Access starts the product: PowerShell's start with a program's path is carried out</p>
