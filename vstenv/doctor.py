@@ -25,6 +25,13 @@ def run(p: wine.Prefix | None = None, on_check=None) -> list[Check]:
                    fix="vstenv setup"))
     try: import olefile; c.append(Check("python: olefile", True))
     except ImportError: c.append(Check("python: olefile", False, fix="pip install olefile"))
+    from . import gldriver
+    v = gldriver.missing()
+    c.append(Check("this app's graphics driver matches the computer's", not v,
+                   "yes, or none is needed" if not v else
+                   f"NVIDIA {v} is running, but Flatpak apps have no driver of that version, usually after a driver update. "
+                   "This window is drawn without the graphics card until then; Windows programs and plugins are not affected",
+                   fix="flatpak update, then open VST Environment again"))
     b = wine.installed_build()
     c.append(Check("wine build", b is not None, b.version() if b else "not provisioned", fix="vstenv setup"))
     if p is None:

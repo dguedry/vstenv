@@ -212,6 +212,28 @@ def trouble(p, probe=None) -> str:
     return ""
 
 
+# This prefix's processes that are Wine programs: they have Wine's ntdll.so loaded. A
+# shell or a DAW that merely has WINEPREFIX set does not.
+_LEFT_SCAN = r"""grep -lzxF -- "WINEPREFIX=$VSTENV_PREFIX" /proc/[0-9]*/environ 2>/dev/null | while IFS= read -r f; do
+  p=${f%/environ}; grep -q '/ntdll\.so' "$p/maps" 2>/dev/null && echo "${p#/proc/}"
+done"""
+
+def leftovers(p) -> list[int]:
+    """Pids of this prefix's Wine programs, asked once its server has gone."""
+    return [int(x) for x in host.sh(_LEFT_SCAN, env={"VSTENV_PREFIX": str(p.path)}).split() if x.isdigit()]
+
+def end_leftovers(p, tries: int = 8) -> int:
+    """End the programs that outlived their server. Most close by themselves at their
+    next request to it; one that is stuck makes none and stays, holding its files and
+    ports (#61: the banner came back until they were ended by hand). Returns how many."""
+    left = leftovers(p)
+    for _ in range(tries):
+        if not left: return 0
+        time.sleep(0.25); now = set(leftovers(p)); left = [x for x in left if x in now]
+    if left: p.kill_pids(left, "KILL", wait=0)
+    return len(left)
+
+
 def clear(p, reporter=None) -> bool:
     """Bounce the wineserver, which is the only thing that clears this, then
     boot the prefix so its auto-start services come back. Returns True if it
@@ -231,6 +253,10 @@ def clear(p, reporter=None) -> bool:
     if left:
         # wineboot would only join the old session, and this used to say "restarted"
         r.fail("Wine did not stop"); r.log(left); return False
+    try:
+        n = end_leftovers(p)
+        if n: r.log(f"ended {n} stuck program(s) that had stayed behind")
+    except Exception as e: r.log(f"programs left behind not checked: {str(e)[:80]}")
     try:
         p.run(["wineboot"], timeout=300)
         r.ok("Wine session restarted and booted; reopen the program")

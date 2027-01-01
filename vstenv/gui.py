@@ -2,6 +2,8 @@
 import os
 import os, re, subprocess, sys, threading, time, traceback
 from pathlib import Path
+from . import gldriver
+gldriver.prepare()          # before GTK opens the display
 import gi
 gi.require_version("Gtk", "4.0"); gi.require_version("Adw", "1")
 from gi.repository import Adw, GLib, Gtk, Gio, Gdk, Pango

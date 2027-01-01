@@ -87,6 +87,14 @@ class WedgeDetectTest(unittest.TestCase):
         p = FakePrefix(); p.kill = lambda: "the Wine server is still running (process 7)"
         self.assertFalse(wedge.clear(p)); self.assertNotIn(["wineboot"], p.runs)
 
+    def test_a_program_that_outlives_the_server_is_ended(self):
+        """#61: the banner came back until the stuck programs were ended by hand."""
+        p = FakePrefix(); p.kill_pids = mock.Mock()
+        scans = iter([[5, 6]] + [[6, 9]] * 8)       # 5 goes by itself, 9 is new, 6 stays
+        with mock.patch.object(wedge, "leftovers", lambda _p: next(scans)), mock.patch.object(wedge.time, "sleep"):
+            self.assertTrue(wedge.clear(p))
+        p.kill_pids.assert_called_once_with([6], "KILL", wait=0); self.assertIn(["wineboot"], p.runs)
+
     def test_clear_still_counts_when_the_boot_fails(self):
         import subprocess
         def run(args, timeout):
