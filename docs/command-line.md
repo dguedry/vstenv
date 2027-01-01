@@ -55,6 +55,7 @@ From source (Python 3.10+, GTK4/libadwaita for the GUI; 7-Zip is fetched if the 
 
 ```sh
 pip install -e .
+vstenv flatpak-daw [list|allow|undo] [id]              # let a DAW installed as a Flatpak use the plugins (experimental)
 vstenv setup                                          # prefix, fonts, C runtime, patched Wine DLLs, DXVK, yabridge, vendor prerequisites
 vstenv manager ni install ~/Downloads/Native-Access-latest.exe
 vstenv manager ni launch                              # sign in, install products; plugins are bridged as they appear

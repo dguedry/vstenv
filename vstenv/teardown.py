@@ -14,6 +14,7 @@ takes away, in order:
 4. ~/.local/share/vstenv and ~/.config/vstenv: the prefix with every installed
    program, plugin, library and login, the app's Wine, its patched DLLs, logs
    and settings;
+   and, before that, what Flatpak DAWs were allowed (flatpakdaws.py);
 5. with downloads=True, the cached downloads in ~/.cache/vstenv too.
 
 Left in place: yabridge itself (~/.local/share/yabridge; other setups may use it
@@ -61,7 +62,8 @@ def remove_environment(p, reporter=None, downloads: bool = False) -> None:
         try:
             for _v, s in urlschemes.all_schemes(p): urlschemes.unregister(s, r)
         except Exception as e: r.step("Removing URL handlers"); r.fail(str(e)[:100])
-    for step in (menu.remove_all, filemanager.remove, desktopfix.reset, shim.remove):
+    from . import flatpakdaws
+    for step in (flatpakdaws.undo_all, menu.remove_all, filemanager.remove, desktopfix.reset, shim.remove):
         try: step(r)
         except Exception as e: r.step(getattr(step, "__name__", "cleanup")); r.fail(str(e)[:100])
     targets = [paths.DATA, paths.CONFIG] + ([paths.CACHE] if downloads else [])

@@ -532,6 +532,24 @@ and every Wine process the app starts share the host's pid namespace
 sandbox also needs to see every host path Wine reaches through the prefix
 (Documents, sample libraries on other disks): Health reports what it cannot.
 
+**DAWs that are Flatpaks themselves (experimental).** Such a DAW has a data
+folder of its own, so it finds the bridged plugins but not yabridge; it has its
+own `/dev/shm`, and it cannot start Wine on the host. Allowing one
+(`flatpakdaws.py`; Health, or `vstenv flatpak-daw allow <id>`) adds to its
+Flatpak override shared memory, the folder `$XDG_RUNTIME_DIR/vstenv` and the
+right to contact `io.github.dguedry.vstenv.Bridge`, and links yabridge into its
+data folder. Inside the DAW, yabridge's host launcher then runs a small static
+helper (`tools/dawhelper`) instead of Wine. It asks that service
+(`dawbridge.py`, started on demand by D-Bus in vstenv's sandbox) for a plugin
+host. The service starts nothing but yabridge's launcher, for a plugin inside a
+vstenv prefix, and ends the host when the helper's connection drops. The DAW
+never gets `org.freedesktop.Flatpak`, which would let it run any command; the
+plugins do run outside its sandbox, like every other Wine process here. yabridge's
+plugin groups are refused. The narrow service is an idea from
+[Cabinet](https://github.com/Mark12870/cabinet), which also runs its Wine inside
+a sandbox. What was added is recorded and "undo" takes back exactly that. Log:
+`logs/flatpak-daws.log`.
+
 **Other Wines on the machine keep working.** Debian's and Ubuntu's Wine keep
 their sockets in `/run/user/<uid>/wine` and refuse to start if that folder is
 readable by others. Flatpaks before 0.1.99 created it that way (mode 0755) on

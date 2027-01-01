@@ -286,6 +286,12 @@ def run(p: wine.Prefix | None = None, on_check=None) -> list[Check]:
     for k in devaccess.KINDS if st else ():
         ok, detail = devaccess.summary(k, st[k.id])
         c.append(Check(k.check, ok, detail, fix=f"vstenv device-access enable {k.id}"))
+    from . import flatpakdaws
+    try:
+        for d in flatpakdaws.found() if flatpakdaws.available() else ():
+            ok, detail = flatpakdaws.summary(d)
+            c.append(Check(flatpakdaws.CHECK + d.name, ok, detail, fix=f"vstenv flatpak-daw allow {d.id}"))
+    except Exception as e: c.append(Check("Flatpak DAWs", True, f"not checked: {str(e)[:70]}"))
     from . import winid
     try: ok, detail, fix = winid.status(p); c.append(Check(winid.CHECK, ok, detail, fix=fix))
     except Exception as e: c.append(Check(winid.CHECK, True, f"not checked: {str(e)[:80]}"))

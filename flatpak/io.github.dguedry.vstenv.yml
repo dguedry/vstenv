@@ -59,6 +59,7 @@ finish-args:
   # on Flathub's documented exceptions list — request the exception at submission.
   # A narrower /tmp/.wine-<uid> can't be expressed without hardcoding the uid.)
   - --filesystem=/tmp
+  - --filesystem=xdg-run/vstenv:create   # sockets shared with the Flatpak DAWs the user allowed (vstenv/flatpakdaws.py)
   - --env=WINEDLLOVERRIDES=winemenubuilder.exe=d;mscoree=d;mshtml=d
 cleanup:
   - /include
@@ -92,6 +93,10 @@ modules:
       - SITE=$(python3 -c "import sysconfig; print(sysconfig.get_paths()['purelib'].replace('/usr', '/app'))"); mkdir -p "$SITE" && cp -r vstenv "$SITE/"
       - install -Dm755 flatpak/vstenv-gui /app/bin/vstenv-gui
       - install -Dm755 flatpak/vstenv /app/bin/vstenv
+      # Flatpak DAWs: the helper that runs in their sandbox, and the service it asks (vstenv/dawbridge.py)
+      - mkdir -p /app/lib/vstenv && gcc -O2 -Wall -static -s -o /app/lib/vstenv/vstenv-daw-helper tools/dawhelper/dawhelper.c
+      - install -Dm755 flatpak/vstenv-daw-bridge /app/bin/vstenv-daw-bridge
+      - install -Dm644 data/io.github.dguedry.vstenv.Bridge.service /app/share/dbus-1/services/io.github.dguedry.vstenv.Bridge.service
       - install -Dm644 data/io.github.dguedry.vstenv.desktop /app/share/applications/io.github.dguedry.vstenv.desktop
       - install -Dm644 data/io.github.dguedry.vstenv.metainfo.xml /app/share/metainfo/io.github.dguedry.vstenv.metainfo.xml
       - install -Dm644 data/io.github.dguedry.vstenv.svg /app/share/icons/hicolor/scalable/apps/io.github.dguedry.vstenv.svg

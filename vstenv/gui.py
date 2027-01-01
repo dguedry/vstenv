@@ -5,7 +5,7 @@ from pathlib import Path
 import gi
 gi.require_version("Gtk", "4.0"); gi.require_version("Adw", "1")
 from gi.repository import Adw, GLib, Gtk, Gio, Gdk, Pango
-from . import __version__, APP_ID, APP_NAME, selfupdate, paths, wine, yabridge, doctor, programs, setup, vendors, menu, runtime, dcomp, unmanaged, recipes, webview2, plugfiles, library, downloadslib, checkin, compat, storenotice, psscripts, questions, winid, devaccess, winefixes, tellothers
+from . import __version__, APP_ID, APP_NAME, selfupdate, paths, wine, yabridge, doctor, programs, setup, vendors, menu, runtime, dcomp, unmanaged, recipes, webview2, plugfiles, library, downloadslib, checkin, compat, storenotice, psscripts, questions, winid, devaccess, winefixes, tellothers, flatpakdaws
 from .progress import Reporter, OK, FAIL, SKIP, RUN
 from .filtering import Filter
 
@@ -2544,15 +2544,15 @@ class Window(Adw.ApplicationWindow):
     def offer_device_access(self):
         """Once per launch, in the background: a USB device Windows programs need is plugged
         in but this user cannot open its device files (devaccess.py): an NI controller, the
-        eLicenser key. One question per kind; a "no" is remembered per kind. Then the ntsync
-        offer, so two questions never open at once."""
-        if getattr(self, "_device_access_checked", False): return self.offer_ntsync()
+        eLicenser key. One question per kind; a "no" is remembered per kind. Then the Flatpak DAW
+        and ntsync offers, so two questions never open at once."""
+        if getattr(self, "_device_access_checked", False): return self.offer_flatpak_daw()
         self._device_access_checked = True
         from . import devaccess
         def work():
             st = devaccess.status()
             kinds = devaccess.to_offer(st)
-            if not kinds: ui(self.offer_ntsync); return
+            if not kinds: ui(self.offer_flatpak_daw); return
             k = kinds[0]
             who = ", ".join(devaccess.names(st[k.id])) or k.who[0].upper() + k.who[1:]
             def ask():
@@ -2565,6 +2565,29 @@ class Window(Adw.ApplicationWindow):
                 d.connect("response", lambda _d, resp: self.enable_device_access(k) if resp == "enable" else (devaccess.decline(k) if resp == "never" else None))
                 d.present(self)
             ui(ask)
+        threading.Thread(target=work, daemon=True).start()
+    def flatpak_daw(self, d, allow: bool):
+        """Allow a Flatpak DAW to use the plugins (explained first, by the caller), or take it back."""
+        def fn(r):
+            r.step(f"{'Allowing' if allow else 'Taking back what was allowed for'} {d.name}")
+            ok, msg = (flatpakdaws.allow if allow else flatpakdaws.undo)(d)
+            (r.ok if ok else r.fail)(msg); return ok, msg
+        self.run_bg(d.name, fn, lambda res, err: None if err or not res else self.toast(res[1], 10))
+    def ask_flatpak_daw(self, d, offered=False):
+        q = Adw.AlertDialog(heading=f"Let {d.name} use your Windows plugins?", body=flatpakdaws.EXPLAIN.format(name=d.name))
+        if offered: q.add_response("never", "Don't ask again")
+        q.add_response("later", "Not now"); q.add_response("allow", "Allow")
+        q.set_response_appearance("allow", Adw.ResponseAppearance.SUGGESTED); q.set_close_response("later")
+        q.connect("response", lambda _q, resp: self.flatpak_daw(d, True) if resp == "allow" else (flatpakdaws.decline(d) if resp == "never" else None))
+        q.present(self)
+    def offer_flatpak_daw(self):
+        """Once per launch: a DAW installed as a Flatpak cannot use the plugins until it is allowed
+        (flatpakdaws.py). Then the ntsync offer, so two questions never open at once."""
+        if getattr(self, "_flatpak_daws_checked", False): return self.offer_ntsync()
+        self._flatpak_daws_checked = True
+        def work():
+            daws = flatpakdaws.to_offer()
+            ui(lambda: self.ask_flatpak_daw(daws[0], offered=True) if daws else self.offer_ntsync())
         threading.Thread(target=work, daemon=True).start()
     def offer_ntsync(self):
         """Once per launch, in the background: offer the driver when the kernel has
@@ -2621,6 +2644,17 @@ class Window(Adw.ApplicationWindow):
             if dk and not c.ok and "rule is in place" not in c.detail:
                 row.set_subtitle(GLib.markup_escape_text(c.detail))
                 b = Gtk.Button(label="Allow\u2026", valign=Gtk.Align.CENTER); b.connect("clicked", lambda *_, k=dk: self.enable_device_access(k)); row.add_suffix(b)
+            if c.name.startswith(flatpakdaws.CHECK):
+                row.set_subtitle(GLib.markup_escape_text(c.detail)); did = c.fix.rsplit(" ", 1)[-1]
+                def act(_b, did=did, allow=True):       # read it again: the row may be old
+                    def work():
+                        d = next((x for x in flatpakdaws.found() if x.id == did), None)
+                        if d: ui(lambda: self.ask_flatpak_daw(d) if allow else self.flatpak_daw(d, False))
+                    threading.Thread(target=work, daemon=True).start()
+                if "may use" in c.detail:
+                    b = Gtk.Button(label="Undo", valign=Gtk.Align.CENTER); b.connect("clicked", act, did, False); row.add_suffix(b)
+                elif "of its own" not in c.detail:
+                    b = Gtk.Button(label="Allow\u2026", valign=Gtk.Align.CENTER); b.connect("clicked", act); row.add_suffix(b)
             if c.name == winid.CHECK and not c.ok:
                 row.set_subtitle(GLib.markup_escape_text(c.detail))
                 b = Gtk.Button(label="Give it its own\u2026", valign=Gtk.Align.CENTER); b.connect("clicked", lambda *_: self.new_winid()); row.add_suffix(b)

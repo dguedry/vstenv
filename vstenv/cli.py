@@ -163,6 +163,20 @@ def cmd_device_access(a):
         ok, line = devaccess.summary(k, s); print(f"{k.who}: {line}")
         if not ok and not s["rule"]: print(f"  Allow it with: {APP_NAME} device-access enable {k.id} (asks for your password once)")
 
+def cmd_flatpak_daw(a):
+    """DAWs installed as Flatpaks: which there are, allow one to use the bridged plugins, take it back."""
+    from . import flatpakdaws
+    daws = flatpakdaws.found()
+    if a.action == "list":
+        if not daws: print("No DAW installed as a Flatpak was found.")
+        for d in daws: print(f"  {d.id:<32} {d.name}: {flatpakdaws.summary(d)[1]}")
+        return
+    d = next((x for x in daws if x.id == a.id), None)
+    if d is None: raise SystemExit(f"Name one of these: {', '.join(x.id for x in daws) or '(no Flatpak DAW found)'}")
+    if a.action == "allow": print(flatpakdaws.EXPLAIN.format(name=d.name) + "\n")
+    ok, msg = (flatpakdaws.allow if a.action == "allow" else flatpakdaws.undo)(d); print(msg)
+    if not ok: raise SystemExit(1)
+
 def cmd_ni_access(a):
     """The 0.1.302 name of `device-access ... ni`."""
     a.kind = "ni"; cmd_device_access(a)
@@ -881,6 +895,7 @@ def main(argv=None):
     s = sp.add_parser("size", help="how large Windows programs and plugins are drawn: auto (the desktop's scale) or a percentage"); s.add_argument("size", nargs="?"); s.set_defaults(f=cmd_size)
     s = sp.add_parser("ntsync", help="Wine's fast thread synchronization (kernel ntsync driver): show it, or turn it on"); s.add_argument("action", nargs="?", default="status", choices=["status", "enable"]); s.set_defaults(f=cmd_ntsync)
     s = sp.add_parser("helpers", help="what keeps a vendor's update from replacing its files: its helpers and loaded plugins; close stops the helpers"); s.add_argument("action", nargs="?", default="status", choices=["status", "close"]); s.set_defaults(f=cmd_helpers)
+    s = sp.add_parser("flatpak-daw", help="DAWs installed as Flatpaks: list them, allow one to use your Windows plugins (experimental), or undo it"); s.add_argument("action", nargs="?", default="list", choices=["list", "allow", "undo"]); s.add_argument("id", nargs="?"); s.set_defaults(f=cmd_flatpak_daw)
     s = sp.add_parser("device-access", help="USB devices Wine cannot open (NI controllers, the eLicenser key): show them, or allow them (udev rule, asks for the password)"); s.add_argument("action", nargs="?", default="status", choices=["status", "enable"]); s.add_argument("kind", nargs="?", choices=["ni", "elicenser"]); s.set_defaults(f=cmd_device_access)
     s = sp.add_parser("ni-access", help="the same as device-access ... ni"); s.add_argument("action", nargs="?", default="status", choices=["status", "enable"]); s.set_defaults(f=cmd_ni_access)
     s = sp.add_parser("winid", help="this setup's own Windows install date (XLN Audio computer code): show it, or give it one"); s.add_argument("action", nargs="?", default="status", choices=["status", "new"]); s.set_defaults(f=cmd_winid)

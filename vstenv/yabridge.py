@@ -8,7 +8,7 @@ Vendor modules add their own plugin directories (Vendor.plugin_dirs).
 """
 import json, os, re, shutil, subprocess, tarfile
 from pathlib import Path
-from . import paths
+from . import APP_ID, paths
 from .download import fetch, text
 from .progress import null_reporter
 from .wine import Prefix
@@ -473,6 +473,25 @@ if [ ! -x "$WINELOADER" ] && [ -n "$WINEPREFIX" ] && [ -r "$WINEPREFIX/{Prefix.W
 fi
 {_UPSTREAM_LOADER}'''
 
+# Inside a Flatpak DAW there is no Wine to run: the helper asks vstenv's service for this plugin's
+# host and stands in for it (flatpakdaws.py, dawbridge.py). First in the script: nothing below it
+# makes sense in there. Not in vstenv's own sandbox, where yabridgectl tries the launcher out.
+SANDBOX_BEGIN = "# vstenv: inside a Flatpak DAW, ask vstenv's service for the plugin host"
+SANDBOX_END = "# vstenv: end of the Flatpak part"
+_OUR_SANDBOX = f'''{SANDBOX_BEGIN}
+if [ -e /.flatpak-info ] && [ "$FLATPAK_ID" != {APP_ID} ] && [ -n "$XDG_RUNTIME_DIR" ] && [ -d "$XDG_RUNTIME_DIR/vstenv" ]; then
+    case "$0" in */*) _vstenv_helper="${{0%/*}}/vstenv-daw-helper";; *) _vstenv_helper=vstenv-daw-helper;; esac
+    exec "$_vstenv_helper" "${{0##*/}}" "$@"
+fi
+{SANDBOX_END}
+'''
+
+def _with_sandbox_part(txt: str) -> str:
+    a, b = txt.find(SANDBOX_BEGIN), txt.find(SANDBOX_END)
+    if 0 <= a < b: return txt[:a] + _OUR_SANDBOX + txt[b + len(SANDBOX_END) + 1:]
+    first, nl, rest = txt.partition("\n")
+    return first + nl + _OUR_SANDBOX + rest if first.startswith("#!") else txt
+
 # Wine prints its crash report ("Unhandled exception ... at address ...") on the
 # plugin host's stderr, which yabridge relays to the DAW's stderr, i.e. usually
 # nowhere the user can see. The launcher sends the host's stdout and stderr to
@@ -497,7 +516,8 @@ if [ -n "$HOME" ] && mkdir -p "$_vstenv_logdir" 2>/dev/null && [ -w "$_vstenv_lo
         # yabridge's last argument is the pid of the program that asked for the plugin
         _vstenv_by=
         for _vstenv_by in "$@"; do :; done
-        case "$_vstenv_by" in ''|*[!0-9]*) ;; *) [ -r "/proc/$_vstenv_by/comm" ] && echo "opened by: $(cat "/proc/$_vstenv_by/comm" 2>/dev/null)";; esac
+        [ -n "$VSTENV_DAW" ] && echo "opened by: $VSTENV_DAW (Flatpak)"
+        case "$_vstenv_by" in ''|0|*[!0-9]*) ;; *) [ -r "/proc/$_vstenv_by/comm" ] && echo "opened by: $(cat "/proc/$_vstenv_by/comm" 2>/dev/null)";; esac
     fi
 fi
 {_UPSTREAM_EXEC}'''
@@ -560,7 +580,7 @@ _vstenv_after="${{XDG_DATA_HOME:-$HOME/.local/share}}/vstenv/after-daw.sh"
 if [ -n "$HOME" ] && [ -r "$_vstenv_after" ]; then
     _vstenv_daw=
     for _vstenv_daw in "$@"; do :; done
-    case "$_vstenv_daw" in ''|*[!0-9]*) ;; *)
+    case "$_vstenv_daw" in ''|0|*[!0-9]*) ;; *)        # 0: a Flatpak DAW, whose pid means nothing out here
         if command -v setsid >/dev/null 2>&1; then (setsid sh "$_vstenv_after" "$_vstenv_daw" </dev/null >/dev/null 2>&1 &)
         else (sh "$_vstenv_after" "$_vstenv_daw" </dev/null >/dev/null 2>&1 &); fi;;
     esac
@@ -733,7 +753,7 @@ def patch_host_launcher(script: Path) -> str:
         txt = txt.replace(_UPSTREAM_EXEC, _OUR_DISPLAY + _UPSTREAM_EXEC, 1)
     if LAUNCHER_SCALE_MARK not in txt and txt.count(_UPSTREAM_EXEC) == 1:
         txt = txt.replace(_UPSTREAM_EXEC, _OUR_SCALE + _UPSTREAM_EXEC, 1)
-    txt = _refresh_blocks(txt)
+    txt = _with_sandbox_part(_refresh_blocks(txt))
     if txt == orig: return "already"
     tmp = script.with_name(f".{script.name}.new")
     tmp.write_text(txt); tmp.chmod(script.stat().st_mode)
@@ -751,6 +771,10 @@ def ensure_host_launchers(reporter=None) -> bool:
         from . import afterdaw
         afterdaw.write_script(r)                # what the launcher's after-daw block starts
     except Exception as e: r.log(f"after-daw question: {e}")
+    try:
+        from . import flatpakdaws
+        flatpakdaws.install_helper(r)           # what the launcher's Flatpak block starts
+    except Exception as e: r.log(f"Flatpak DAW helper: {e}")
     try:
         from . import diag
         diag.write_watch_script(r)              # what the launcher's load-watch block starts

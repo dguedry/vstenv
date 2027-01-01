@@ -155,10 +155,18 @@ your distribution's packages, uninstall that package: your DAW may otherwise
 load the other copy, which runs plugins with your system's Wine instead.
 **Health** warns you when it finds one.
 
-A DAW installed as a **Flatpak** or **Snap** runs closed off from the rest of your system
-and cannot start Windows plugins. The sign of it is a message such as "Could not
-find 'libyabridge-vst2.so'". Install the DAW as a normal package instead
-(.deb, .rpm, your distribution's own, or the maker's installer).
+A DAW installed as a **Flatpak** runs closed off from the rest of your system, and cannot
+start Windows plugins until you allow it. The sign of it is a message such as "Could not
+find 'libyabridge-vst2.so'". VST Environment asks when it finds such a DAW; you can also
+allow it, or undo that, under **Health**. Afterwards restart the DAW and rescan its plugins.
+This is new and **experimental**: it was tested with REAPER. The DAW does not get to run
+programs on your computer, only to ask for the plugins you installed here. The plugins
+themselves run outside the DAW's closed-off area, as they do for every other DAW. If it
+does not work for you, install the DAW as a normal package (.deb, .rpm, your
+distribution's own, or the maker's installer), and please
+[tell us](https://github.com/dguedry/vstenv/issues).
+
+A DAW installed as a **Snap** is closed off too and is not supported: use a normal package.
 
 A plugin appears once for each format it comes in, so one with both VST2 and
 VST3 versions shows up twice. If your DAW only loads VST3, plugins that only
