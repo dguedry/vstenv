@@ -64,6 +64,17 @@ class Needs(unittest.TestCase):
         d = fd.Daw("a.b.C", "C", {"Environment": {"YABRIDGE_TEMP_DIR": f"/run/user/{os.getuid()}/yabridge"}})
         self.assertFalse([e for e in fd.missing(d) if e[0] == "Environment"])
 
+class Found(unittest.TestCase):
+    def test_marker_name_or_asked_for(self):
+        t = Path(tempfile.mkdtemp()); self.addCleanup(shutil.rmtree, t)
+        for i, text in (("org.a.Daw", "[Extension org.freedesktop.LinuxAudio.Plugins]"), ("com.fender.StudioPro8", ""), ("org.b.Editor", "")):
+            d = t / "app" / i / "current/active"; d.mkdir(parents=True); (d / "metadata").write_text(text)
+        b = t / "bin"; b.mkdir(); (b / "flatpak").write_text("#!/bin/sh\n"); (b / "flatpak").chmod(0o755)
+        with mock.patch.dict(os.environ, {"FLATPAK_USER_DIR": str(t), "HOME": str(t), "PATH": f"{b}:{os.environ['PATH']}"}):
+            mine = lambda *a: {d.id for d in fd.found(*a)} & {"org.a.Daw", "com.fender.StudioPro8", "org.b.Editor"}
+            self.assertEqual(mine(), {"org.a.Daw", "com.fender.StudioPro8"})
+            self.assertEqual(mine("org.b.Editor"), {"org.a.Daw", "com.fender.StudioPro8", "org.b.Editor"})
+
 class AllowUndo(unittest.TestCase):
     def setUp(self):
         self.t = Path(tempfile.mkdtemp()); self.addCleanup(shutil.rmtree, self.t)

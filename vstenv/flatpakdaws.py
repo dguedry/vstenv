@@ -34,6 +34,7 @@ CHECK = "Flatpak DAW: "                  # + the DAW's name, in Health
 _ID = re.compile(r"[A-Za-z_][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+){2,}")
 # Every music program on Flathub declares this extension point; so do a few that load no VST plugins
 _PLUGIN_POINT = "org.freedesktop.LinuxAudio.Plugins"
+_BY_NAME = "*[Ss]tudio[Pp]ro*|*[Ss]tudio-[Pp]ro*|*[Ss]tudio_[Pp]ro*|*[Pp]re[Ss]onus*|*[Ff]ender*|*[Bb]itwig*|*[Rr]eaper*"
 NOT_DAWS = {"com.github.wwmm.easyeffects", "org.shotcut.Shotcut", "org.kde.kdenlive", "com.obsproject.Studio", APP_ID}
 _UD = '"${FLATPAK_USER_DIR:-$HOME/.local/share/flatpak}"'
 
@@ -128,8 +129,10 @@ command -v flatpak >/dev/null 2>&1 || exit 0
 U={_UD}
 names=$(flatpak list --app --columns=application,name 2>/dev/null)
 for m in "$U"/app/*/current/active/metadata /var/lib/flatpak/app/*/current/active/metadata; do
-    [ -r "$m" ] && grep -q '{_PLUGIN_POINT}' "$m" || continue
+    [ -r "$m" ] || continue
     id=${{m%/current/active/metadata}}; id=${{id##*/}}
+    # makers that ship their DAW themselves may not declare the extension point
+    case "$id" in "$1"|{_BY_NAME}) ;; *) grep -q '{_PLUGIN_POINT}' "$m" || continue;; esac
     echo "@@id $id"
     printf '@@name %s\\n' "$(printf '%s\\n' "$names" | awk -F '\\t' -v i="$id" '$1==i{{print $2; exit}}')"
     l="$HOME/.var/app/$id/data/yabridge"
@@ -155,9 +158,9 @@ def parse_list(text: str) -> list[Daw]:
     finish(); seen = set()
     return [d for d in out if d.id not in NOT_DAWS and _ID.fullmatch(d.id) and not (d.id in seen or seen.add(d.id))]
 
-def found() -> list[Daw]:
-    """The music programs installed as Flatpaks."""
-    return parse_list(host.sh(_LIST, timeout=30))
+def found(named: str = "") -> list[Daw]:
+    """The music programs installed as Flatpaks, and the program `named` by its id, whatever it is."""
+    return parse_list(host.sh(f"set -- {shlex.quote(named)}\n{_LIST}", timeout=30))
 
 def _write(d: Daw, text: str) -> bool:
     script = f'f={_UD}/overrides/{shlex.quote(d.id)}; mkdir -p "${{f%/*}}" && ' + (
@@ -239,7 +242,7 @@ def undo_all(reporter=None):
     rec = _record().get("daws", {})
     if not rec: return
     r = null_reporter(reporter); r.step("Taking back what Flatpak DAWs were allowed")
-    done = [undo(d)[0] for d in found() if d.id in rec]
+    done = [undo(d)[0] for i in rec for d in found(i) if d.id == i]
     (r.ok if all(done) else r.fail)(f"{sum(done)} program(s)")
 
 

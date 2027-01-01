@@ -166,7 +166,7 @@ def cmd_device_access(a):
 def cmd_flatpak_daw(a):
     """DAWs installed as Flatpaks: which there are, allow one to use the bridged plugins, take it back."""
     from . import flatpakdaws
-    daws = flatpakdaws.found()
+    daws = flatpakdaws.found(a.id or "")       # an id names any Flatpak, also one the app does not take for a DAW
     if a.action == "list":
         if not daws: print("No DAW installed as a Flatpak was found.")
         for d in daws: print(f"  {d.id:<32} {d.name}: {flatpakdaws.summary(d)[1]}")
