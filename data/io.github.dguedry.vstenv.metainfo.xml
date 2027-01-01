@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.349" date="2027-01-01">
+      <description>
+        <p>Open in Native Access starts the product: PowerShell's start with a program's path is carried out</p>
+      </description>
+    </release>
     <release version="0.1.348" date="2027-01-01">
       <description>
         <p>Flatpak DAWs their makers ship themselves, like Fender Studio Pro, are found too, and any Flatpak can be allowed by its id</p>
