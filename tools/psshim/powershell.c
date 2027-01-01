@@ -500,6 +500,50 @@ static int start_process_script(void)
     return run_start_processes(text, TRUE);
 }
 
+/* `start "C:\\folder\\program.exe"`: the program without -FilePath in front, under any of the
+   command's names. Native Access opens an installed product this way, with a stray slash
+   in the path (`start "C:\\Program Files\\...\\Kontakt 8\\/Kontakt 8.exe"`); the stub said
+   it had worked and nothing opened. The command must be that and nothing else, with a full
+   path; only -Wait, -Verb, -WindowStyle and -ArgumentList may follow. -1 if it is not. */
+static int start_path(const wchar_t *text)
+{
+    static const wchar_t *names[] = { L"Start-Process", L"start", L"saps", NULL };
+    while (iswspace(*text) || *text == L'&') text++;
+    const wchar_t *p = NULL;
+    for (const wchar_t **k = names; *k && !p; k++)
+    {
+        size_t n = wcslen(*k);
+        if (!_wcsnicmp(text, *k, n) && iswspace(text[n])) p = text + n;
+    }
+    if (!p) return -1;
+    while (iswspace(*p)) p++;
+    const wchar_t *rest = NULL;
+    wchar_t *path = ps_string(p, &rest);
+    if (!path)
+    {
+        size_t n = wcscspn(p, L" \t\r\n;'\"");
+        if (!(path = calloc(n + 1, sizeof(wchar_t)))) return -1;
+        wcsncpy(path, p, n); rest = p + n;
+    }
+    BOOL full = (iswalpha(path[0]) && path[1] == L':' && (path[2] == L'\\' || path[2] == L'/')) || !wcsncmp(path, L"\\\\", 2);
+    while (iswspace(*rest)) rest++;
+    if (!full || wcspbrk(path, L"$`*?<>|") || wcspbrk(rest, L";|&\n") || (*rest && *rest != L'-')) { free(path); return -1; }
+    size_t out = 0;                                 /* one backslash between names, a UNC path's first two kept */
+    for (size_t i = 0; path[i]; i++)
+    {
+        wchar_t c = path[i] == L'/' ? L'\\' : path[i];
+        if (c == L'\\' && out > 1 && path[out - 1] == L'\\') continue;
+        path[out++] = c;
+    }
+    path[out] = 0;
+    wchar_t *args = param(rest, L"-ArgumentList");
+    int rc;
+    if (out > 4 && !_wcsicmp(path + out - 4, L".exe")) rc = start_process(path, args, find_ci(rest, L"-Wait") != NULL);
+    else rc = (INT_PTR)ShellExecuteW(NULL, L"open", path, args, NULL, SW_SHOWNORMAL) > 32 ? 0 : 1;   /* a folder, a document */
+    free(path); free(args);
+    return rc < 0 ? 1 : rc;
+}
+
 /* `-Command "... Start-Process -FilePath '<exe>' ... [-Wait] ..."`, or the same
    command with no -Command in front of it, as given on the command line (after
    CommandLineToArgvW, so \" is already "). */
@@ -531,8 +575,8 @@ static int start_process_command(void)
     wchar_t *text = calloc(len, sizeof(wchar_t));
     if (!text) return -1;
     for (int j = i + 1; j < argc; j++) { wcscat(text, argv[j]); if (j < argc - 1) wcscat(text, L" "); }
-    if (!find_ci(text, L"Start-Process")) { free(text); return -1; }
-    int rc = run_start_processes(text, find_ci(text, L"-Wait") != NULL);
+    int rc = find_ci(text, L"Start-Process") ? run_start_processes(text, find_ci(text, L"-Wait") != NULL) : -1;
+    if (rc < 0) rc = start_path(text);
     free(text);
     return rc;
 }

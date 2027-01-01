@@ -38,6 +38,11 @@ class PowerShellShimTest(unittest.TestCase):
                        "StartServiceW", "DeleteService", 'quoted_after(text, L"$name")', 'quoted_after(text, L"$pace")'):
             self.assertIn(needle, src)
 
+    def test_start_with_a_path_is_carried_out(self):
+        """`start "C:\\...\\Kontakt 8\\/Kontakt 8.exe"`: Native Access opening a product."""
+        src = self.SRC.read_text()
+        self.assertIn("static int start_path(", src); self.assertIn("rc = start_path(text)", src)
+
     def test_start_process_is_carried_out(self):
         """Minimal Hub installs its products through `Start-Process` in a script
         it runs elevated via PowerShell (2026-11-04); the stub's success meant
