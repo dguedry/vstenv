@@ -61,6 +61,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.1.347" date="2027-01-01">
+      <description>
+        <p>DAWs installed as Flatpaks can use your Windows plugins once you allow it (experimental)</p>
+      </description>
+    </release>
     <release version="0.1.346" date="2027-01-01">
       <description>
         <p>Plugins no longer crash on computers whose graphics chip is too old for DXVK: they get Wine's own renderer</p>
