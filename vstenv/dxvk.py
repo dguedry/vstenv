@@ -45,6 +45,8 @@ BACKUP_SUFFIX = ".wine-builtin"       # Wine's own DLL, kept next to the DXVK on
 # --- is Vulkan usable here? ---------------------------------------------------------------------
 SOFTWARE_RENDERERS = ("llvmpipe", "lavapipe", "swiftshader", "softpipe")
 
+VULKAN_1_3 = 1 << 22 | 3 << 12           # the least DXVK 2 and 3 work with
+
 _vulkan_memo: list[dict] | None = None
 
 def vulkan_devices() -> list[dict]:
@@ -55,7 +57,8 @@ def vulkan_devices() -> list[dict]:
     return [dict(x) for x in _vulkan_memo]
 
 def _vulkan_devices() -> list[dict]:
-    """Vulkan devices this machine reports: [{'name', 'type', 'software'}]. Empty
+    """Vulkan devices this machine reports: [{'name', 'type', 'software'}], and 'lacks'
+    for one DXVK cannot use (what it is missing). Empty
     when Vulkan is unavailable. Uses vulkaninfo when present, otherwise reads the
     ICD manifests, which at least tells us a driver is installed."""
     out: list[dict] = []
@@ -79,7 +82,12 @@ def _vulkan_devices() -> list[dict]:
                 elif (m := re.search(r"deviceType\s*=\s*(\S+)", line)): cur["type"] = m.group(1).strip()
                 elif (m := re.search(r"driverName\s*=\s*(.+)", line)): cur["driver"] = m.group(1).strip()
             flush()
-            if out: return out
+            if out:
+                # The summary does not say what a GPU can do; the loader does.
+                lacks = {d["name"]: d["lacks"] for d in _devices_via_loader() if d.get("lacks")}
+                for d in out:
+                    if d["name"] in lacks: d["lacks"] = lacks[d["name"]]
+                return out
         except (OSError, subprocess.SubprocessError): pass
     # No vulkaninfo (it lives in vulkan-tools and is often absent). Ask the Vulkan
     # loader itself through ctypes: enumerate physical devices and read their type.
@@ -120,10 +128,25 @@ def _devices_via_loader() -> list[dict]:
                     ("pipelineCacheUUID", ctypes.c_uint8 * 16), ("limits", ctypes.c_uint8 * 504),
                     ("sparseProperties", ctypes.c_uint8 * 20)]
 
-    app = AppInfo(0, None, b"vstenv", 1, b"vstenv", 1, 1 << 22)      # VK_API_VERSION_1_0
+    class Vulkan12(ctypes.Structure):                                    # VkPhysicalDeviceVulkan12Features
+        _fields_ = [("sType", ctypes.c_int), ("pNext", ctypes.c_void_p), ("on", ctypes.c_uint32 * 47)]
+    class Features2(ctypes.Structure):                                   # VkPhysicalDeviceFeatures2
+        _fields_ = [("sType", ctypes.c_int), ("pNext", ctypes.c_void_p), ("on", ctypes.c_uint32 * 55)]
+
+    def lacks(dev, api: int) -> str:
+        """What DXVK needs and this GPU cannot do; "" when it is fine, or not known."""
+        if api < VULKAN_1_3: return f"Vulkan 1.3 (it has {api >> 22 & 0x7f}.{api >> 12 & 0x3ff})"
+        if not modern: return ""
+        v12 = Vulkan12(51, None); f2 = Features2(1000059000, ctypes.cast(ctypes.pointer(v12), ctypes.c_void_p))
+        lib.vkGetPhysicalDeviceFeatures2(dev, ctypes.byref(f2))
+        return "" if v12.on[9] else "a Vulkan feature (descriptor indexing)"     # Intel before Skylake
+
+    inst, modern = ctypes.c_void_p(), True
+    app = AppInfo(0, None, b"vstenv", 1, b"vstenv", 1, VULKAN_1_3)
     info = InstInfo(1, None, 0, ctypes.pointer(app), 0, None, 0, None)  # INSTANCE_CREATE_INFO
-    inst = ctypes.c_void_p()
-    if lib.vkCreateInstance(ctypes.byref(info), None, ctypes.byref(inst)) != 0: return []
+    if lib.vkCreateInstance(ctypes.byref(info), None, ctypes.byref(inst)) != 0:
+        modern, app.apiVersion = False, 1 << 22                         # a loader from Vulkan 1.0 takes no more
+        if lib.vkCreateInstance(ctypes.byref(info), None, ctypes.byref(inst)) != 0: return []
     try:
         n = ctypes.c_uint32(0)
         if lib.vkEnumeratePhysicalDevices(inst, ctypes.byref(n), None) != 0 or n.value == 0: return []
@@ -136,7 +159,8 @@ def _devices_via_loader() -> list[dict]:
             name = pr.deviceName.decode(errors="replace").strip("\x00")
             # VK_PHYSICAL_DEVICE_TYPE_CPU == 4
             found.append({"name": name, "type": f"type {pr.deviceType}",
-                          "software": pr.deviceType == 4 or any(sw in name.lower() for sw in SOFTWARE_RENDERERS)})
+                          "software": pr.deviceType == 4 or any(sw in name.lower() for sw in SOFTWARE_RENDERERS),
+                          "lacks": lacks(ctypes.c_void_p(d), pr.apiVersion)})
         return found
     except Exception:
         return []
@@ -145,7 +169,7 @@ def _devices_via_loader() -> list[dict]:
         except Exception: pass
 
 def vulkan_ok() -> tuple[bool, str]:
-    """(usable, detail). Usable means at least one hardware Vulkan device."""
+    """(usable, detail). Usable means at least one hardware Vulkan device that DXVK takes."""
     devs = vulkan_devices()
     if not devs:
         return False, "no Vulkan driver found (install mesa-vulkan-drivers for AMD/Intel, or your GPU vendor's driver)"
@@ -153,7 +177,15 @@ def vulkan_ok() -> tuple[bool, str]:
     if not hw:
         names = ", ".join(d["name"] for d in devs)
         return False, f"only software rendering available ({names}): DXVK would draw plugin GUIs on the CPU"
-    return True, ", ".join(d["name"] for d in hw)
+    fit = [d for d in hw if not d.get("lacks")]
+    if not fit: return False, "; ".join(f"{d['name']} lacks {d['lacks']}, which DXVK needs" for d in hw)
+    return True, ", ".join(d["name"] for d in fit)
+
+def too_old() -> bool:
+    """There is a graphics card, and DXVK can use none. (Not: no driver was found, which
+    can be a passing fault and is no reason to take DXVK out again.)"""
+    hw = [d for d in vulkan_devices() if not d["software"]]
+    return bool(hw) and all(d.get("lacks") for d in hw)
 
 # --- install ------------------------------------------------------------------------------------
 def marker(p: Prefix) -> dict | None:
@@ -202,6 +234,9 @@ def install(p: Prefix, reporter=None, force=False) -> dict:
     ok, detail = vulkan_ok()
     if not ok:
         r.step("Installing DXVK (Direct3D on Vulkan)"); r.skip(detail)
+        # With DXVK in place and no card it takes, a plugin gets no Direct3D at all, and
+        # Kontakt 8 crashes as its window opens (Intel HD 6000, 2026-12-31).
+        if marker(p) and too_old(): uninstall(p, r)
         return {"installed": False, "reason": detail}
     if complete(p) and not force:
         return {"installed": True, "version": DXVK["version"], "reason": "already installed"}

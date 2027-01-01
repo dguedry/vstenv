@@ -180,7 +180,7 @@ def run(p: wine.Prefix | None = None, on_check=None) -> list[Check]:
     if not d["vulkan_ok"]:
         c.append(Check("DXVK (plugin GUI rendering)", True,
                        f"not used: {d['vulkan']}; Wine's own renderer is fine for most plugins, but some (JUCE/Direct3D GUIs) will not repaint until their window is resized",
-                       fix="install a Vulkan driver for your GPU, then: vstenv dxvk install"))
+                       fix="" if dxvk.too_old() else "install a Vulkan driver for your GPU, then: vstenv dxvk install"))
     else:
         c.append(Check("DXVK (plugin GUI rendering)", d["installed"] and d["complete"],
                        (f"{d['version']} on {d['vulkan']}" + ("" if d["complete"] else

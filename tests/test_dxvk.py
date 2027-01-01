@@ -40,9 +40,41 @@ def _vulkaninfo(stdout):
     return (mock.patch.object(dxvk.shutil, "which", return_value="/usr/bin/vulkaninfo"),
             mock.patch.object(dxvk.subprocess, "run", return_value=mock.Mock(stdout=stdout, returncode=0)))
 
+OLD_INTEL = """Devices:
+========
+GPU0:
+\tdeviceType         = PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU
+\tdeviceName         = Intel(R) HD Graphics 6000 (BDW GT3)
+\tdriverName         = Intel open-source Mesa driver
+"""
+OLD_INTEL_LOADER = [{"name": "Intel(R) HD Graphics 6000 (BDW GT3)", "type": "type 1", "software": False,
+                     "lacks": "a Vulkan feature (descriptor indexing)"}]
+
+def _loader(devices):
+    return mock.patch.object(dxvk, "_devices_via_loader", return_value=devices)
+
 class VulkanDetectionTest(unittest.TestCase):
     def setUp(self):
         dxvk._vulkan_memo = None          # each test mocks vulkaninfo anew
+        m = _loader([]); m.start(); self.addCleanup(m.stop)      # nor this computer's own GPU
+
+    def test_a_gpu_dxvk_refuses_is_not_usable(self):
+        """Intel before Skylake has Vulkan 1.3 but not what DXVK needs of it: no Direct3D
+        at all, and Kontakt 8 crashed as its window opened (2026-12-31)."""
+        w, s = _vulkaninfo(OLD_INTEL)
+        with w, s, _loader(OLD_INTEL_LOADER):
+            ok, detail = dxvk.vulkan_ok()
+            self.assertFalse(ok); self.assertIn("descriptor indexing", detail); self.assertTrue(dxvk.too_old())
+
+    def test_a_newer_gpu_beside_an_old_one_is_used(self):
+        w, s = _vulkaninfo(OLD_INTEL + VULKANINFO.split("========\n")[1].replace("GPU1", "GPU2").replace("GPU0", "GPU1"))
+        with w, s, _loader(OLD_INTEL_LOADER):
+            ok, detail = dxvk.vulkan_ok()
+            self.assertTrue(ok); self.assertEqual(detail, "NVIDIA GeForce RTX 4060"); self.assertFalse(dxvk.too_old())
+
+    def test_no_driver_is_not_a_gpu_that_is_too_old(self):
+        with mock.patch.object(dxvk.shutil, "which", return_value=None):
+            self.assertFalse(dxvk.vulkan_ok()[0]); self.assertFalse(dxvk.too_old())
 
     def test_hardware_gpu_alongside_software_is_usable(self):
         w, s = _vulkaninfo(VULKANINFO)
@@ -109,9 +141,9 @@ class InstallTest(unittest.TestCase):
 
     def tearDown(self): self.tmp.cleanup()
 
-    def _install(self, vulkan_stdout=VULKANINFO, **kw):
+    def _install(self, vulkan_stdout=VULKANINFO, loader=(), **kw):
         w, s = _vulkaninfo(vulkan_stdout)
-        with w, s, mock.patch.object(dxvk, "fetch", return_value=self.tgz), \
+        with w, s, _loader(list(loader)), mock.patch.object(dxvk, "fetch", return_value=self.tgz), \
              mock.patch.object(dxvk.paths, "DOWNLOADS", Path(self.tmp.name) / "dl"):
             return dxvk.install(self.p, **kw)
 
@@ -126,6 +158,19 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(self.reg[0][r"HKCU\Software\Wine\DllOverrides"]["d3d11"], ("REG_SZ", "native,builtin"))
         self.assertEqual(dxvk.installed_version(self.p), dxvk.DXVK["version"])
         self.assertEqual(res["arches"], ["x64", "x32"]); self.assertTrue(dxvk.complete(self.p))
+
+    def test_taken_out_again_where_the_gpu_cannot_run_it(self):
+        self._install(); dxvk._vulkan_memo = None
+        res = self._install(OLD_INTEL, OLD_INTEL_LOADER)
+        self.assertFalse(res["installed"]); self.assertIsNone(dxvk.marker(self.p))
+        for _, sub in dxvk.ARCHES:
+            for dll in dxvk.DLLS: self.assertTrue((self.p.drive_c / sub / f"{dll}.dll").read_bytes().startswith(b"wine builtin"))
+        self.assertEqual(self.reg[-1][r"HKCU\Software\Wine\DllOverrides"]["d3d11"], ("REG_SZ", "builtin"))
+
+    def test_kept_when_no_gpu_is_seen(self):
+        self._install(); dxvk._vulkan_memo = None
+        self._install("")
+        self.assertIsNotNone(dxvk.marker(self.p))
 
     def test_idempotent(self):
         self._install(); before = len(self.reg)

@@ -155,6 +155,11 @@ your distribution's packages, uninstall that package: your DAW may otherwise
 load the other copy, which runs plugins with your system's Wine instead.
 **Health** warns you when it finds one.
 
+A DAW installed as a **Flatpak** or **Snap** runs closed off from the rest of your system
+and cannot start Windows plugins. The sign of it is a message such as "Could not
+find 'libyabridge-vst2.so'". Install the DAW as a normal package instead
+(.deb, .rpm, your distribution's own, or the maker's installer).
+
 A plugin appears once for each format it comes in, so one with both VST2 and
 VST3 versions shows up twice. If your DAW only loads VST3, plugins that only
 come as VST2 won't appear in it.

@@ -647,7 +647,10 @@ Electron bundle make it work (accept Wine's `ver` output in its os-info module;
 disable GPU acceleration in the app itself, since a plugin may start it), and it
 launches with `--disable-gpu`. IK's JUCE plugin GUIs draw through Direct3D and
 need DXVK to repaint; the app installs DXVK when the machine has a real Vulkan
-driver and says so in Health when it does not. Both the 64-bit and the 32-bit
+driver and says so in Health when it does not. A driver alone is not enough:
+DXVK refuses a GPU without descriptor indexing (Intel before Skylake) or Vulkan
+1.3, and a plugin then gets no Direct3D at all (Kontakt 8 crashed as its window
+opened). There the app leaves DXVK out, or takes it out again. Both the 64-bit and the 32-bit
 DLLs go in: Wine's DLL override is per name, not per bitness, so with only the
 64-bit set a 32-bit program that imports Direct3D (Rayzoon's Jamstix 4
 Manager) could not start at all.
