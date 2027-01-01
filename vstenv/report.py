@@ -147,7 +147,7 @@ def summary(p: wine.Prefix | None = None) -> str:
                     w("interrupted installs:\n")
                     for x in st:
                         size = sum(f.stat().st_size for f in x.dir.rglob("*") if f.is_file()) // (1024 * 1024)
-                        w(f"  {x.name}: {size} MB staged in {x.dir.name}, download {'kept' if x.download else 'gone'}\n")
+                        w(f"  {x.name}: {size} MB staged in {x.dir.name}, download {'kept' if getattr(x, 'download', None) else 'gone'}\n")
             except Exception as e: w(f"(failed: {e})\n")
             w("\n")
         w("## yabridge\n")
