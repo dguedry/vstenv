@@ -539,8 +539,19 @@ the lookup fails DXVK keeps a granularity of zero and sleeps the whole wait,
 which is right under Wine: `NtDelayExecution` is a `select()`. That was the
 behaviour while Wine's function was a stub that failed; DXVK 3.2 is the same.
 
-The patch makes `LdrGetProcedureAddress` not find `NtQueryTimerResolution` when
-`WINE_HIDE_TIMER_RESOLUTION` is set (same shape as `ntdll-hide-wine-version`).
+When `WINE_HIDE_TIMER_RESOLUTION` is set, the patch makes `LdrGetProcedureAddress`
+answer a lookup of `NtQueryTimerResolution` with a function that fills in the
+same numbers but returns an informational status (0x40000025, a success code
+that is not 0). DXVK accepts only 0, so it treats that as a failed call.
+
+Until 0.1.350 the lookup failed instead. That crashed Kontakt 8 now and then
+(two Fedora computers, a jump to address 0): its Boost.Interprocess looks the
+function up as soon as two threads or processes want the same lock, and calls
+the result without a check. Komplete Kontrol, NTKDaemon, SINE Player and the
+Waves shells contain the same name. Tested 2027-01-02 with a small program on a
+60 Hz display, DXVK 3.1, `WaitForVBlank` in a loop: function found, 0.5% of a
+core (0.5% while the lookup failed, 40% with the variable at 0).
+
 vstenv sets it for every program and plugin host; `WINE_HIDE_TIMER_RESOLUTION=0`
 in the environment, or a line in `plugin-host-env`, turns it off.
 

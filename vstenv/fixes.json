@@ -491,6 +491,7 @@
       "status": "fixed",
       "fixed_in": "0.1.341",
       "note": "With the mouse over a slider, its value was drawn on top of its name, and small letters and the wave symbols beside the oscillators had pieces missing. Wine did not draw see-through layers or smooth the edges of shapes. Since 0.1.341 it does both, which makes other plugins that draw the same way look better too. We tried the trial: both programs, and the FX Strip as a VST3 in REAPER. If it still looks wrong for you, please answer Works? again and say what you see. Update, open VST Environment once, then load the plugin again."
-    }
+    },
+  {"names": ["Kontakt 8", "Kontakt"], "formats": ["VST3", "VST2", "CLAP", "App"], "status": "fixed", "fixed_in": "0.1.351", "note": "Kontakt 8 crashed now and then, after working many times. It asked Wine for a function that VST Environment had hidden to save processor time, and only needed it when two of its parts wanted the same thing at the same moment. Since 0.1.351 the function is there again, without costing processor time. We found this in two crash reports and could not make the crash happen ourselves, so please answer Works? again if it still crashes. Update, open VST Environment once, then load the plugin again."}
   ]
 }

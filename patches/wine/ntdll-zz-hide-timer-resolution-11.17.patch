@@ -1,19 +1,29 @@
 --- a/dlls/ntdll/loader.c
 +++ b/dlls/ntdll/loader.c
-@@ -2179,6 +2179,32 @@
+@@ -2179,6 +2179,42 @@
      return cached;
  }
  
 +/* DXVK asks GetProcAddress( ntdll, "NtQueryTimerResolution" ) and, when the call
-+ * works, takes the answer (1 ms) as how far a sleep can overshoot: every wait
++ * returns 0, takes the answer (1 ms) as how far a sleep can overshoot: every wait
 + * of its own then ends in a busy loop of 4 ms plus a sixth of the wait.  Its
 + * IDXGIOutput::WaitForVBlank is such a wait, and JUCE calls it in a loop from a
 + * thread of its own for as long as a plugin has a window: 40% of a core, per
 + * plugin host, with nothing on screen changing.  Wine sleeps through select()
-+ * and does not overshoot like that, and without the function DXVK sleeps the
++ * and does not overshoot like that, and without the answer DXVK sleeps the
 + * whole wait (what it did while Wine's version was a stub that failed).
-+ * WINE_HIDE_TIMER_RESOLUTION=1 hides that one export from a process. */
-+static BOOL hide_timer_resolution_export(void)
++ * With WINE_HIDE_TIMER_RESOLUTION=1, GetProcAddress gives a function that fills
++ * in the same numbers and returns a success code other than 0, which DXVK does
++ * not accept.  The function itself must be there: Boost.Interprocess (Kontakt 8,
++ * Komplete Kontrol) calls what GetProcAddress gave it without a check as soon as
++ * two threads want the same lock, and jumped to address 0 while it was hidden. */
++static NTSTATUS WINAPI query_timer_resolution_informational( ULONG *min_res, ULONG *max_res, ULONG *current_res )
++{
++    NTSTATUS status = NtQueryTimerResolution( min_res, max_res, current_res );
++    return status ? status : STATUS_TIMER_RESUME_IGNORED;
++}
++
++static BOOL hide_timer_resolution(void)
 +{
 +    static int cached = -1;
 +
@@ -33,14 +43,17 @@
  /******************************************************************
   *		LdrGetProcedureAddress  (NTDLL.@)
   */
-@@ -2194,6 +2220,10 @@
+@@ -2194,6 +2230,13 @@
          && !memcmp( name->Buffer, "wine_get_version", 16 )
          && hide_wine_version_export())
          return STATUS_PROCEDURE_NOT_FOUND;
 +    if (name && name->Buffer && name->Length == 22
 +        && !memcmp( name->Buffer, "NtQueryTimerResolution", 22 )
-+        && hide_timer_resolution_export())
-+        return STATUS_PROCEDURE_NOT_FOUND;
++        && hide_timer_resolution())
++    {
++        *address = query_timer_resolution_informational;
++        return STATUS_SUCCESS;
++    }
  
      RtlEnterCriticalSection( &loader_section );
  

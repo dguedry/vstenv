@@ -226,7 +226,7 @@ class Prefix:
         # DXVK ends each of its waits in a busy loop when ntdll tells it how
         # coarse sleeping is; JUCE waits for the next screen refresh that way
         # all the time a window is open: 40% of a core per program or plugin
-        # host. The patched ntdll hides that one function from DXVK when asked
+        # host. The patched ntdll gives DXVK an answer it does not accept when asked
         # (patches/wine: ntdll-zz-hide-timer-resolution). Set it to 0 to opt out.
         if "WINE_HIDE_TIMER_RESOLUTION" not in os.environ:
             e["WINE_HIDE_TIMER_RESOLUTION"] = "1"
